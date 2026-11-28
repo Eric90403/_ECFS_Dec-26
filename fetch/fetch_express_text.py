@@ -28,9 +28,12 @@ def done_ids() -> set[str]:
     for f in root.glob("*.jsonl"):
         for line in f.open():
             try:
-                done.add(json.loads(line)["id_submission"])
+                d = json.loads(line)
             except Exception:
-                pass
+                continue
+            if "error" in d:   # error markers are retried on later passes
+                continue
+            done.add(d["id_submission"])
     return done
 
 def pending_express(limit: int | None = None, docket: str | None = None):
