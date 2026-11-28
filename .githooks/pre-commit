@@ -1,0 +1,18 @@
+#!/bin/bash
+# Docs-drift gate: code changes must carry their doc updates in the same commit.
+# Escape hatch: git commit --no-verify (say why in the commit message).
+set -u
+changed=$(git diff --cached --name-only)
+code_hit() { printf '%s\n' "$changed" | grep -qE '^(lib|fetch|load|tools|queries)/' ; }
+doc_hit()  { printf '%s\n' "$changed" | grep -qE '^(docs/|NOTES\.md$|README\.md$)' ; }
+if code_hit && ! doc_hit; then
+  cat >&2 <<MSG
+pre-commit: code staged (lib/fetch/load/tools/queries) without docs.
+Rule: any commit that changes code, counts, workers, or a decision updates
+docs/ (or NOTES.md) in the SAME commit — no catch-up edits later.
+Fix: run venv/bin/python tools/sync_doc_counts.py, update docs/PROGRESS.md,
+stage, and re-commit — or use --no-verify with a stated reason.
+MSG
+  exit 1
+fi
+exit 0
