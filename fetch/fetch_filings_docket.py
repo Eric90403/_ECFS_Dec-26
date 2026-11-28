@@ -183,12 +183,18 @@ def main():
     if not dockets:
         print(__doc__)
         sys.exit(1)
+    failed = []
     for d in dockets:
         try:
             fetch_docket(d)
         except Exception as e:
+            # one docket's transient failure must not kill the whole
+            # sequential pass — record it, keep walking (D25/D26 resumable)
             print(f"FAIL {d}: {e}", file=sys.stderr)
-            sys.exit(2)
+            failed.append(d)
+    if failed:
+        print(f"failed dockets ({len(failed)}): {', '.join(failed)}", file=sys.stderr)
+        sys.exit(2)
 
 if __name__ == "__main__":
     main()

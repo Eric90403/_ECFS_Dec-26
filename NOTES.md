@@ -294,6 +294,19 @@ quarantined ids re-fetch naturally (done-ledger ignores error rows). All
 14,332 text hashes loaded; campaigns stay empty until the grind reaches the
 2014-2015 deadline waves (chronological walk — expected, not a failure).
 
+**D30 — Reconciliation truth source.** Per-docket counts reconcile against
+`aggregations.filingstatus_description` (total) as primary truth;
+`express_comment` buckets give the split but drop edge-case records (02-278:
+filingstatus 112,169 = walk total exactly; express buckets sum 112,168 —
+one filing falls out of the express/std buckets). All complete dockets
+reconcile exactly: 03-185, 12-268, 12-269, 14-252, 14-191, 15-78, 24-626,
+15-137, 17-314, 02-278 (+15-1183 = 0 by D27).
+
+**D31 — Sequential workers don't fail-fast.** A transient HTTP 400 on one
+docket killed the whole `--starter` pass (exit 2 at 18-152). main() now
+records per-docket failures and continues; failed dockets re-walk from their
+watermark on the next run (resumable by design).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
