@@ -1,0 +1,157 @@
+# ECFS Knowledge Graph v1 — NOTES.md
+
+Project: local Neo4j knowledge graph of the FCC policy universe (proceedings,
+filings, filers, rulemakings, rule sections, statutes, bureaus) with a
+Federal Register / eCFR truth spine, daily ETL, read-only research API.
+
+Plan: `/home/eric/.local/share/kilo/plans/1795807766453-ecfs-graph-v1-plan.md` (source of truth).
+Code: `~/_ECFS_/` (this dir). Raw cache + Neo4j DB + backups: `/mnt/data/_ECFS_/`.
+Raw caches are append-only and never re-fetched by any loader step.
+
+Every decision gets a number. New decisions append; do not rewrite history.
+
+---
+
+## Task-0 empirical probe (2026-11-28, from ers76)
+
+All findings below were verified live from this host with curl, responses saved
+under `raw/probe/2026-11-28/`. **D1**–**D13**.
+
+**D1 — Akamai header gate on all fcc.gov hosts.** `ecfsapi.fcc.gov`,
+`www.fcc.gov`, `publicapi.fcc.gov`, `docs.fcc.gov` reject any request that does
+not carry the full browser header set: Chrome UA + `Accept` + `Accept-Language`
++ `Accept-Encoding` (send `--compressed` in curl). Chrome UA alone is NOT
+enough (403 Access Denied from `errors.edgesuite.net`). Python urllib with the
+same headers is also denied → **all fetchers must use curl or a client whose
+TLS+headers match the tested profile**. The pinned fetch client is
+`lib/fetch.py` (curl subprocess, full headers, gzip, Akamai-deny detector).
+Planning-session 403s were this gate, not a network block.
+
+**D2 — ECFS base hosts.** Keyless gateway: `https://ecfsapi.fcc.gov` (no API
+key, no `/v2` prefix). Keyed gateway: `https://publicapi.fcc.gov/ecfs` with
+`api_key=` query param. The `/v2/...` paths return
+`{"message":"Missing Authentication Token"}` (dead routes — the v2 prefix from
+older scrapers is gone). `Reid-n0rc/fcc-ecfs-mcp` dist confirms
+`https://publicapi.fcc.gov/ecfs` as the official keyed base.
+
+**D3 — DEMO_KEY works.** `publicapi.fcc.gov/ecfs/...?api_key=DEMO_KEY`
+returns 200. Rate-limited (api.data.gov DEMO defaults: 30 req/h / 1000/day).
+Good for schema pinning; production still uses Eric's registered key
+(fcc.gov/ecfs/help/public_api → api.data.gov). Fallback ladder in the plan
+simplifies: keyless ecfsapi works today from ers76, so even a missing key does
+not block ingestion (but keyless has slightly throttled/limited filters — see
+D5).
+
+**D4 — Keyed vs keyless response parity.** For `filings` search and
+`/filing/{id}`, the keyed and keyless responses carry the SAME schema (field
+diff: none observed). The plan's expectation of richer keyed fields
+(`rule_parts[]`, `contact_email`, addresses) is WRONG for today's API — see
+D6.
+
+**D5 — Filter/paging syntax (pinned).**
+- Works: `proceedings.name=17-108`, `filers.name=<exact full name>`, `q=<free text>`,
+  `submissiontype.description=COMMENT`, `sort=date_received,ASC`,
+  `limit=` (100 seen working; MCP caps 100), `offset=`.
+- Date ranges: `date_submission=[gte]2023-01-01T00:00:00.000Z[lte]2023-03-01T00:00:00.000Z`
+  and the same shape on `date_received` work (single param, bracket-encode `[` `]`).
+- BROKEN: `date_received[since]=…` / `[until]=…` and `date_received_since=`
+  return bare `Failed to get filing` (20 bytes, HTTP 200) — a silent failure
+  mode. The MCP client's date params are shaped for a different era; our
+  fetchers use ONLY the `[gte]/[lte]` range syntax.
+- `express_comment=0` is not a functioning server-side filter (returned staff
+  R&O when expected commenter filings). Filter express/standard client-side via
+  the `express_comment` field.
+- No total-count field in search responses; counts come from `aggregations`
+  (see D7) and `type=downloadplan` buckets (D8).
+
+**D6 — Filing schema (pinned live; raw samples in raw/probe/2026-11-28/).**
+Search-result record keys:
+`submissiontype{id,description,short,abbreviation,type}, id_submission,
+documents[{filename,src,description}], attachments, bureaus[], lawfirms[],
+filers[{name}], authors[{name}], proceedings[{name,id_proceeding,description,
+bureau_code,bureau_name,dates…}], express_comment (0/1), is_staff_upload,
+date_received/date_submission/date_disseminated/date_last_modified (ISO 8601
+Z), filingstatus{id,description}, viewingstatus, total_page_count,
+file_number, report_number, entity, presented_to, exparte_or_late_filed,
+exparte_or_late_filed, _index (filings.YYYY.M date partition)`.
+Staff/FCC-issued docs additionally: `id_edocs`, `delegated_authority_number`
+(e.g. FCC-26-14), `fcc_record`, `reg_flex_analysis`, `small_business_impact`,
+`bureaus[{code,name,edocs_bureau_code}]`.
+Express text: `text_data` present ONLY on the single-record endpoint
+`/filing/{id_submission}` (confirmed live: express filing 26110084303 →
+`text_data:"1099s\nCOPYA..."`); search responses omit it → campaign
+hashing requires a per-filing detail fetch (or accept text only at detail
+stage). **Absent everywhere:** `rule_parts[]`, `contact_email`, address
+fields, `disposition` (D4 corollary) → v1 ADDRESSES edges must come from
+`chunks_meta.jsonl` signals (plan task 8 already names this source) and
+express/standard `description` field when present; contact-based ER
+corroboration is unavailable — corroboration uses lawfirm + co-docket
+overlap instead (plan §ER layer 4 adjusted).
+
+**D7 — Aggregations.** Search responses include `aggregations`:
+`express_comment` buckets (exact express/standard counts per query),
+`bureaus_description`, `submissiontype.description` (live enum sample for
+17-108: COMMENT 23,980,207; COMPLAINT; NOTICE OF EXPARTE; OPPOSITION; LETTER;
+REPLY TO COMMENTS; …), `filers.name`-style buckets (per-docket top filers).
+17-108 totals measured: 23,952,024 express + 13,614 standard. Aggregations are
+the validation source for per-docket counts (plan validation §).
+
+**D8 — downloadplan works keyless.**
+`/filings?type=downloadplan&proceedings.name=02-278` → `{download_plan:{buckets:[{key_as_string:"[gte]…[lte]…",doc_count,suggested_api_call:[urls on publicapi with api_key echoed]}]}}`. Buckets adapt; large buckets emit multiple calls with
+`limit=10000&offset=…`. Sum of doc_count = docket filing count. The echoed
+key in suggested_api_call must be replaced (and never logged) — use our own
+client (D1) with `[gte]/[lte]` + `sort=date_submission,ASC` + limit ≤ 10000
+paging. 02-278 (robocall campaign docket, plan validation target) bucketed
+fine.
+
+**D9 — Proceedings endpoint.** `/proceedings?limit=1` (keyless) → full
+docket record: `name, id_proceeding, description, description_display,
+id_bureau (often blank), flag_rulemaking_or_docket (R/D), flag_exparte_allowed,
+sunshine_start_date/end_date, date_proceeding_created, date_closed (2099 =
+open), date_nprm/date_reporting_and_order/…, filed_by (FCC staff contact),
+face_card_id, flag_archived, location, callsign…`. `?name=17-108` filters
+exact docket. No total; page with offset. Aggregations also present here.
+
+**D10 — documents + inbox.** `/documents?id_submission=X` → attachment
+metadata: `file_name, file_description, page_count, native_app_byte_size,
+ocr_flag, parseStatus (QUEUE seen), flag_migrated_from_rips,
+transmission_start/end_date, id_document, edocs_link,
+location:https://www.fcc.gov/ecfs/document/{id}/{n}`. `/inbox` → list of
+non-docketed inboxes (INBOX-1.2 Petition for Declaratory Ruling, INBOX-1.3
+Petition for Waiver, pole-attachment 224 complaint inboxes, …) with
+id_proceeding/name/description/date_closed.
+
+**D11 — Document binaries: docs.fcc.gov is open; ecfs web still 403.**
+- FCC-issued attachments: `https://docs.fcc.gov/public/attachments/FCC-25-64A1.txt`
+  and `.pdf` fetch 200 with browser headers (range requests OK: 206). `.txt`
+  versions exist for most orders/PNs — plain text, no headless Chrome needed.
+  Same for `DOC-xxxxxxA1.txt`.
+- Individual filings: `https://www.fcc.gov/ecfs/document/{id_submission}/{n}`
+  still 403s non-browser clients (matches MCP README). v2 Chrome work only.
+
+**D12 — EDOCS access.** `apps.fcc.gov/edocs_public` (the legacy path) is
+503/degraded from here. Working fallback: `www.fcc.gov/edocs/search-results?edocs_query=<term>`
+— server-rendered HTML with `<article>` cards carrying DOC-ids (parseable).
+Best v1 path avoids EDOCS entirely: ECFS filings search returns FCC-issued
+documents themselves (`is_staff_upload=1` + `id_edocs` + docs.fcc.gov URLs)
+→ edocs-sync sources Document nodes from ECFS filings by submissiontype
+(R&O/PN/NOTICE/…), with EDOCS HTML as cross-check only. No official EDOCS API
+exists (plan statement verified empirically).
+
+**D13 — FR + eCFR truth spine (live from ers76).**
+- FR API fully open: `https://www.federalregister.gov/api/v1/documents.json?conditions[agencies][]=federal-communications-commission&conditions[term]="Quadrennial Regulatory Review"` → 70 hits. Per-doc record carries `docket_ids` as TEXT STRINGS (`"MB Docket No. 22-459"`, `"FCC 25-64"`, `"FR ID 317689"`) — needs parsing; `cfr_references` [{title:47, part:"73"}]; `regulation_id_numbers` often EMPTY for FCC docs (verified on the 2022 QRR NPRM). Consequence (decision): Rulemaking nodes key on RIN when present, else on the FR doc-cluster (use the FR `docket_ids` group + FCC doc number); never fabricate a RIN. `search_after_cursor` paging in responses.
+- eCFR API: `GET /api/versioner/v1/titles.json` (title 47 latest_issue_date), `GET /api/versioner/v1/full/{date}/title-47.xml?section=73.3572` (requires Accept-Encoding compression header; returns DIV8 section XML), `GET /api/versioner/v1/versions/title-47.json?section=73.3572` (per-section amendment history: date, amendment_date, issue_date, removed, part, name — the AMENDED_BY chain source). The `/ams/{date}/...` endpoint 404s — do not use. Amendment events join to FR docs by amendment_date ↔ FR publication_date + CFR part.
+- QRR empirically resolved (first component): FCC 25-64 NPRM, FR 2025-11-17
+  (90 FR 51291, comments closed 2026-01-16), **MB Docket No. 22-459**,
+  title "2022 Quadrennial Regulatory Review—Review of the Commission's
+  Broadcast Ownership Rules…". Full QRR docket set (there are more, incl. the
+  original 2018/2024 rounds) resolves at truth-spine ingest via FR query, not
+  from memory.
+
+---
+
+## Probe raw cache
+
+`/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
+(filenames `p-*.json`, `fr-qrr.json`, `fr-full.json`, `ecfr-*.json`,
+`edocs.html`). Re-pinning anything: read those before re-hitting the API.
