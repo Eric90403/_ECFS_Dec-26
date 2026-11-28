@@ -66,8 +66,16 @@ def rulemaking_dossier(key: str):
         "<-[:REPRESENTED_BY]-(:Filing)<-[:REPRESENTED_BY]-(lf:Filer {kind:'law_firm'}) "
         "RETURN lf.canonical_name AS law_firm, count(DISTINCT p) AS dockets "
         "ORDER BY dockets DESC LIMIT 15", k=k)
+    # no-RIN rulemakings are per-doc (D15); sibling rulemakings sharing a
+    # docket are surfaced here rather than silently merged
+    siblings = q(
+        "MATCH (r:Rulemaking {key:$k})-[:COMPRISES]->(p:Proceeding)"
+        "<-[:COMPRISES]-(r2:Rulemaking) WHERE r2 <> r "
+        "RETURN r2.key AS key, r2.rin AS rin, r2.name AS name, "
+        "collect(DISTINCT p.bureau_id) AS shared_dockets ORDER BY key LIMIT 10", k=k)
     return {"rulemaking": rm[0], "dockets": dockets, "document_chain": docs,
             "stakeholders": filings, "law_firms": counsel,
+            "sibling_rulemakings": siblings,
             "provenance": "edges carry source tags; documents chain FR -> eCFR via AMENDED_BY"}
 
 @app.get("/docket/{bureau_id}/dossier")

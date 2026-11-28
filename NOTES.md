@@ -262,6 +262,38 @@ the REVIEW queue exists for). Target ≥90% revisit after all starter dockets
 load (more corroboration available). Eric reviews via
 `queries/09-er-review-queue.cypher`; approvals append to `aliases.csv`.
 
+**D27 — Workspace names are DOCUMENT ids, not dockets (category fix).**
+`/mnt/data/docs/fcc-*` dirs are named for their FCC document (FCC-14-50,
+DA-15-1183, DA-17-314, …), not an ECFS docket — `proceedings?name=15-1183`
+returns empty because DA-15-1183 is a Public Notice, not a docket. Its real
+dockets (from the doc headers): DA-15-1183 → AU 14-252, GN 12-268, WT
+12-269; DA-17-314 → 14-252, 12-268, 12-269, MB 16-306; FCC-14-191 → 14-252 +
+12-268; FCC-15-78 → 14-252/12-268/12-269; FCC-14-50 → 12-268/12-269;
+FCC-17-29 → 03-185/15-137/12-268. Consequences: (a) starter docket list
+gains AU 14-252 (9,194 filings) and WT 12-269 (9,352) — the auction-procedure
+proceedings the corpus work is actually anchored on; (b)
+`load_truth_spine.WORKSPACE_DOC/WORKSPACE_DOCKETS` now carry the corrected
+doc ids and header-derived docket lists, and every workspace document gets
+IN_PROCEEDING edges (chunks_meta `dockets` fields are noisy text signals,
+never used as assignments); (c) fcc-15-1183's 47 rule-section signals +
+10 statute cites wired (were skipped before the fix).
+
+**D28 — FR complete history via year windows.** The unfiltered FCC FR query
+caps at exactly 10,000 docs; the real history is 21,101 (1994→2026, ~400-1000
+per year). `fetch_fr.py` walks one window per year, each with its own
+next_page_url cursor chain. All 21,101 loaded (7,807 Rulemakings). First
+pass at 10k was NOT a failure to notice silently — it counted exactly at the
+cap, which is the tell.
+
+**D29 — Express error rows quarantined.** The Akamai burst (D25) left 3,433
+`"error"` rows inside `raw/ecfs-filing-text/2026-11-28.jsonl` (3,431 Akamai
+denials, 1 HTTP 400, 1 non-JSON). Repair: error markers moved to
+`2026-11-28.errors.jsonl` (sidecar), main JSONL now holds 14,332 pure source
+rows; `fetch_express_text.py` writes errors to the sidecar permanently, and
+quarantined ids re-fetch naturally (done-ledger ignores error rows). All
+14,332 text hashes loaded; campaigns stay empty until the grind reaches the
+2014-2015 deadline waves (chronological walk — expected, not a failure).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
