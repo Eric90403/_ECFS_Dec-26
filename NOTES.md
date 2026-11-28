@@ -440,6 +440,18 @@ Scope after D41+addendum: 9 corpus/auction dockets + 22 MB-priority dockets
 VALIDATION PASSED post-purge (8/8). Kept spot checks exact: 12-268 13,937;
 03-185 627; 14-252 9,194; 12-269 9,352; 22-459 2,243 (against its raw).
 
+**D42 — ER review workflow + post-purge re-block (2026-11-28 night).** The
+owner asked for review instructions; built the worksheet flow:
+`tools/export_review_queue.py` → `review_queue_open.csv` (open pairs,
+score-desc, decision + canonical_name columns) → owner marks `same`/`diff`/
+blank → `tools/apply_review_decisions.py` (same → aliases.csv row + alias
+merge + pair approved; diff → pair status rejected, never re-queued at top;
+blank stays open). Blocking re-scoped post-purge: only Filers backing ≥1
+STANDARD filing (D36 alignment; express-name individuals were drowning the
+queue). Old pre-purge queue cleared; fresh block on 9,792 standard-backed
+Filers → 807 open pairs (453 at score ≥60). Owner workload estimate: top 450
+at 10–20s/pair ≈ 1.5–2.5 h, or top-100 first pass.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

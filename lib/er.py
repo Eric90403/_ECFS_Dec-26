@@ -76,10 +76,15 @@ def block_candidates(limit: int = 2000, threshold: float = 88.0) -> int:
     Junk keys (bare 'ATTORNEY AT LAW', street addresses) are skipped.
     """
     from .graph import run
+    # D42: ER reviews party entities — Filers backing >=1 standard filing
+    # (express-name individuals are out per D36 and would drown the queue)
     filers = run(
-        "MATCH (x:Filer) WHERE x.norm_key IS NOT NULL "
-        "RETURN x.norm_key AS nk, x.canonical_name AS name, x.kind AS kind LIMIT $limit",
-        limit=limit)
+        """
+        MATCH (x:Filer) WHERE x.norm_key IS NOT NULL
+        MATCH (:Filing {kind:'standard'})-[:FILED_BY]->(x)
+        WITH DISTINCT x LIMIT $limit
+        RETURN x.norm_key AS nk, x.canonical_name AS name, x.kind AS kind
+        """, limit=limit)
     by_key = [f for f in ((f["nk"], f["name"], f["kind"]) for f in filers)
               if not is_junk(f[0])]
     by_key.sort(key=lambda t: t[0] or "")
