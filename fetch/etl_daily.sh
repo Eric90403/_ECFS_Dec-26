@@ -24,9 +24,10 @@ fail() { echo "ETL FAIL at $1: $2" >> "$LOG/etl-run.log"; systemctl --user list-
 /home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/load/load_filings.py \
   >> "$LOG/etl-load-filings.log" 2>&1 || fail load-filings "$?"
 
-# 5. campaigns recompute
-/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/load/compute_campaigns.py \
-  >> "$LOG/etl-campaigns.log" 2>&1 || fail campaigns "$?"
+# 5. campaigns recompute — DISABLED (D38: express detail fetches are out of
+#    scope; no new text_data arrives, so there is nothing to aggregate).
+#    load/compute_campaigns.py remains as an on-demand tool for the
+#    already-cached 14,332 express texts.
 
 # 6. invariant validation (D34): graph must pass all checks before the run
 #    is trusted; failures are loud in etl-validation.log AND the run log

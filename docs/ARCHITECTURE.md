@@ -100,7 +100,7 @@ point to its decision number.
 |---|---|---|---|
 | `neo4j-ecfs.service` | service | always | Neo4j 5.26 + GDS 2.20, bind 127.0.0.1 |
 | `ecfs-research.service` | service | always | read-only API :8005 |
-| `ecfs-etl-daily.timer` → `.service` | oneshot | 05:30 | filings walk (resumable), FR sync, load_filings, campaigns |
+| `ecfs-etl-daily.timer` → `.service` | oneshot | 05:30 | filings walk (resumable), FR sync, load_filings, validation suite (campaign step disabled, D38) |
 | `ecfs-etl-weekly.timer` → `.service` | oneshot | Mon 04:30 | proceedings refresh, eCFR section sync, truth-spine reload |
 | `ecfs-backup.timer` → `.service` | oneshot | 03:30 | stop neo4j → `neo4j-admin dump` → start; keep 14 |
 
@@ -112,6 +112,11 @@ Scripts: `fetch/etl_daily.sh`, `fetch/etl_weekly.sh`, `load/backup_db.sh`
 - **Express omission (D36, owner directive):** every analytical path —
   research API endpoints, `queries/*.cypher` — filters `kind='standard'`;
   express data surfaces only via Campaign aggregates. Verified in code.
+- **Express detail fetches retired (D38, owner scope correction):** nothing
+  fetches express `text_data` — the fetchers were deleted and the campaign
+  step disabled in the daily ETL; `compute_campaigns.py` is an on-demand
+  tool for the 14,332 cached texts. Express metadata (summary records +
+  `kind='express'` Filing nodes) stays in scope.
 - **Docket priority (D37):** `tools/priority_dockets.py` derives the
   MB/broadcast/cable docket ranking from the truth spine (47 CFR parts
   73/74/76/78/79); re-run as the FR spine grows.

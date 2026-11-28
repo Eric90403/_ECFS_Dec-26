@@ -15,7 +15,7 @@ Data model: `DATA_MODEL.md`. Last updated: 2026-11-28 ~11:12 PST.
 | 2 — ontology/schema | **done; W1–W3 fixed** | 9 constraints + 17 indexes; node/edge catalog in `DATA_MODEL.md`; audit wrongs W1 (Bureau absent), W2 (staff pseudo-Filers), W3 (RuleSection truncation) all resolved (D32/D33) and pinned by `tools/validate_graph.py` (D34, nightly in ETL) |
 | 3 — Neo4j provisioning | **done** | Neo4j 5.26.0 + GDS 2.20.0 + Temurin 21 under `/mnt/data/_ECFS_/opt/`; `neo4j-ecfs.service` enabled; D14 gotchas (G1+ZGC clash, set-initial-password ordering) |
 | 4 — Tier 1 proceedings | **done** | 20,283 rows fetched, 20,279 unique → 20,480 nodes (FR/ECFS added); loader idempotent (double-run verified) |
-| 5 — Tier 2 filings | **in progress** | 11 of 18 starter dockets COMPLETE and reconciled EXACTLY against `aggregations.filingstatus_description` (D30): 03-185, 12-268, 12-269, 14-252, 02-278, 15-137, 15-78, 14-191, 24-626, 17-314, 15-1183=0 (document, not docket — D27). In flight: 18-152 (84,406+/308,943, inside a >10k identical-timestamp block drain; worker bgp_22386095d001aeU2mlGrxSAHFB). Queued: 16-106, 16-42, 96-45, 06-121, 15-149, 26-131, 14-57. Deferred by plan: 17-108 (23.95M), 14-28 (2.19M). Loaded so far: 303,581 Filing nodes |
+| 5 — Tier 2 filings | **in progress** | 11 of 18 starter dockets COMPLETE and reconciled EXACTLY against `aggregations.filingstatus_description` (D30): 03-185, 12-268, 12-269, 14-252, 02-278, 15-137, 15-78, 14-191, 24-626, 17-314, 15-1183=0 (document, not docket — D27). In flight: 16-42 (worker bgp_22412fcb7001eQRwY2VPjF6JnR, single-worker D25); 16-106 DONE 289,579/289,579; 18-152 DONE 309,209/309,209 (reconciled D30). Queued: 96-45, 06-121, 15-149, 26-131, 14-57 + MB_PRIORITY_DOCKETS 25 appended (D39). Deferred by plan: 17-108 (23.95M), 14-28 (2.19M). Loaded so far: ~769k Filing nodes |
 | 6 — campaigns + config | **built; activation pending** | `lib/text_hash.py` (pinned spec), `load/compute_campaigns.py` (recompute-from-scratch), per-docket threshold map; 0 campaigns yet — chronological grind hasn't reached 2014-2015 deadline waves; 14,332 express rows hashed |
 | 7 — entity resolution | **v1 built** | normalizer + exact norm_key merge; alias CSV seeded (14 rows, applied — NAB variants merged: 213 filings canonical); REVIEW queue 200 candidates, junk-filtered, corroboration-scored (D24); precision baseline ~70% obvious-same + 15% plausible; ≥90% target revisited after full load |
 | 8 — truth spine | **done (v1 depth)** | FR: 21,101 docs (full history via year windows, D28) → 7,807 Rulemakings, 8,356 COMPRISES; eCFR: 183 RuleSections w/ history+text, 438 AMENDED_BY (heuristic, W5); chunks_meta CITES 241; staff-doc Documents 539; doc-vs-docket category fix applied (D27) |
@@ -33,6 +33,7 @@ Data model: `DATA_MODEL.md`. Last updated: 2026-11-28 ~11:12 PST.
 - Exact FR→eCFR changed-text mapping (v2; FR amendment XML).
 - No-RIN Rulemaking clustering (v2 derivation; W4).
 - Beard-entity/front-group layer (v2; funding truth not in FCC sources).
+- **Express detail fetches + scheduled Campaign aggregation (D38, owner scope correction; on-demand tooling kept).**
 - Headless-Chrome express attachments (`www.fcc.gov/ecfs/document`, v2;
   FCC-issued docs already fetchable via docs.fcc.gov, D11).
 

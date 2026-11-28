@@ -370,6 +370,33 @@ Act commercial availability), 03-185 (done), 05-231 (captioning), 16-142
 mostly 10²-10³ per docket, ~35k standard filings for the top-25 universe.
 Historical lineage visible (87-268 → 92-260 → 96-... → 16-142).
 
+**D38 — Express detail fetches are OUT OF SCOPE (owner correction).** The
+plan's express text_data grind + Campaign aggregation over it was a scope
+error by the owner ("I shouldn't have included it"). Actions: fetch/express
+fetchers deleted (`fetch_express_text.py`, `express_grind.sh`); campaign
+recompute disabled in `etl_daily.sh` (`compute_campaigns.py` stays as an
+on-demand tool for the 14,332 already-cached express texts); already-fetched
+express raw rows stay (append-only cache). Express METADATA stays in scope
+(summary records are part of docket ingest; `kind='express'` Filing nodes
+index the filings for specialized express analysis — D36). Nothing in the
+build fetches express text going forward.
+
+**D39 — MB/broadcast priority list (owner-directed re-derivation).** Volume
+ranking was the wrong priority metric (D37 finding); the owner set the
+final ranking: Tier 1 = broadcast ownership limits + Quadrennial Reviews
+(current QRR 22-459 — Dec 17, 2026 Open Meeting on the calendar, agenda not
+yet published — plus lineage 18-349, 14-50, 09-182, 02-277, 07-294, 01-235,
+04-256, 00-244, 99-360; 06-121 already queued); Tier 2 = TV technical
+(87-268, 16-142, 98-120, 00-167, 00-39, 01-75, 93-177); Tier 3 = cable/MVPD
+(05-311, 92-260, 92-264, 95-184, 00-96); Tier 4 = part 79 accessibility
+(11-43, 11-154, 95-176). De-emphasized per owner: 13-249 (AM), 05-231
+(captioning), 97-80 (nav devices), 00-67 (Plug & Play), 99-25 (LPFM).
+Docket-number traps resolved: 14-50 = 2014 QRR docket (NOT the FCC-14-50
+incentive-auction document, NOT 14-57 = Comcast/TWC merger, NOT 14-28 =
+Open Internet monster). `MB_PRIORITY_DOCKETS` in
+`fetch/fetch_filings_docket.py` + `--priority` flag; sizes probed (largest
+std: 92-264 17,123; QRR dockets all ≤3,530 std).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
