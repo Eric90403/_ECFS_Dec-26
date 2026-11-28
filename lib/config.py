@@ -48,6 +48,6 @@ NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
 NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "")
 
 # --- starter dockets (6 existing from /mnt/data corpus work + computed top-N) ---
-KNOWN_DOCKETS = ["03-185", "15-137", "12-268", "17-108", "02-278", "24-626"]
+KNOWN_DOCKETS = ["03-185", "15-137", "12-268", "12-269", "14-252", "17-108", "02-278", "24-626"]
 TOP_N_FILL = 50            # computed at task 5 from Tier 1 (filing-count rank)
 EXCLUDE_FILING_CAP = 1_000_000  # >~1M-filing monsters excluded until campaign probe

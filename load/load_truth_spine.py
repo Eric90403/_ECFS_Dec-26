@@ -22,7 +22,19 @@ WORKSPACE_DOC = {  # /mnt/data/docs dir -> FCC document number (cite key)
     "fcc-14-50": "FCC-14-50",
     "fcc-14-191": "FCC-14-191",
     "fcc-15-78": "FCC-15-78",
+    "fcc-15-1183": "DA-15-1183",
     "fcc-17-29": "FCC-17-29",
+    "fcc-17-314": "DA-17-314",
+}
+# authoritative docket list per document, from the document headers
+# (chunks_meta 'dockets' are noisy text-mined signals, NOT assignments)
+WORKSPACE_DOCKETS = {
+    "fcc-14-50": ["12-268", "12-269"],
+    "fcc-14-191": ["14-252", "12-268"],
+    "fcc-15-78": ["14-252", "12-268", "12-269"],
+    "fcc-15-1183": ["14-252", "12-268", "12-269"],
+    "fcc-17-29": ["03-185", "15-137", "12-268"],
+    "fcc-17-314": ["14-252", "12-268", "12-269", "16-306"],
 }
 
 def stat_section(s: str) -> str:
@@ -62,39 +74,52 @@ def load_chunks_cites() -> None:
         for ws_dir, fcc_doc in WORKSPACE_DOC.items():
             meta = docs_root / ws_dir / "chunks_meta.jsonl"
             if not meta.exists():
-                continue
-            rules, statutes = set(), set()
-            for line in meta.open():
-                m = json.loads(line)["meta"]
-                for r in m.get("rules", []):
-                    rules.add(r.split()[0].rstrip(","))
-                for st in m.get("statutes", []):
-                    statutes.add(st)
-            rows = []
-            for sec in sorted(rules):
-                rows.append({"doc": f"fcc:{fcc_doc}",
-                             "sec": f"47 CFR {sec}"})
-            s.execute_write(lambda tx: tx.run(
-                """
-                UNWIND $rows AS row
-                MERGE (d:Document {document_key: row.doc})
-                  ON CREATE SET d.doc_source = 'ecfs', d.title = $fccdoc
-                MERGE (rs:RuleSection {ecfr_id: row.sec})
-                MERGE (d)-[:CITES]->(rs)
-                """, rows=rows, fccdoc=fcc_doc))
-            if statutes:
-                strows = [{"doc": f"fcc:{fcc_doc}", "cite": st,
-                           "sec": stat_section(st)} for st in sorted(statutes)]
+                print(f"{ws_dir}: no chunks_meta, skipping signals")
+            else:
+                rules, statutes = set(), set()
+                for line in meta.open():
+                    m = json.loads(line)["meta"]
+                    for r in m.get("rules", []):
+                        rules.add(r.split()[0].rstrip(","))
+                    for st in m.get("statutes", []):
+                        statutes.add(st)
+                rows = []
+                for sec in sorted(rules):
+                    rows.append({"doc": f"fcc:{fcc_doc}",
+                                 "sec": f"47 CFR {sec}"})
                 s.execute_write(lambda tx: tx.run(
                     """
                     UNWIND $rows AS row
                     MERGE (d:Document {document_key: row.doc})
                       ON CREATE SET d.doc_source = 'ecfs', d.title = $fccdoc
-                    MERGE (t:Statute {usc_cite: '47 USC ' + row.sec})
-                      ON CREATE SET t.usc_subcite = row.cite
-                    MERGE (d)-[:CITES]->(t)
-                    """, rows=strows, fccdoc=fcc_doc))
-            print(f"{ws_dir}: {len(rules)} rule sections, {len(statutes)} statute cites")
+                    MERGE (rs:RuleSection {ecfr_id: row.sec})
+                    MERGE (d)-[:CITES]->(rs)
+                    """, rows=rows, fccdoc=fcc_doc))
+                if statutes:
+                    strows = [{"doc": f"fcc:{fcc_doc}", "cite": st,
+                               "sec": stat_section(st)} for st in sorted(statutes)]
+                    s.execute_write(lambda tx: tx.run(
+                        """
+                        UNWIND $rows AS row
+                        MERGE (d:Document {document_key: row.doc})
+                          ON CREATE SET d.doc_source = 'ecfs', d.title = $fccdoc
+                        MERGE (t:Statute {usc_cite: '47 USC ' + row.sec})
+                          ON CREATE SET t.usc_subcite = row.cite
+                        MERGE (d)-[:CITES]->(t)
+                        """, rows=strows, fccdoc=fcc_doc))
+                print(f"{ws_dir}: {len(rules)} rule sections, {len(statutes)} statute cites")
+            # primary-document IN_PROCEEDING edges from the doc headers
+            dockets = WORKSPACE_DOCKETS.get(ws_dir) or []
+            if dockets:
+                s.execute_write(lambda tx: tx.run(
+                    """
+                    UNWIND $dk AS dk
+                    MERGE (d:Document {document_key: $doc})
+                      ON CREATE SET d.doc_source = 'ecfs', d.title = $fccdoc
+                    MERGE (p:Proceeding {bureau_id: dk})
+                    MERGE (d)-[:IN_PROCEEDING]->(p)
+                    """, dk=dockets, doc=f"fcc:{fcc_doc}", fccdoc=fcc_doc))
+                print(f"{ws_dir}: IN_PROCEEDING -> {dockets}")
 
 def load_amended_by() -> int:
     """Join section amendment dates to FR docs: exact (part, publication_date)."""

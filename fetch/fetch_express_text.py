@@ -57,21 +57,23 @@ def fetch_texts(ids: list[str], max_n: int | None = None) -> None:
     root = config.RAW_ROOT / "ecfs-filing-text"
     root.mkdir(parents=True, exist_ok=True)
     out = root / f"{day}.jsonl"
+    err_out = root / f"{day}.errors.jsonl"  # error markers live HERE, never
+    # in the main JSONL (2026-11-28 repair: 3,433 Akamai-burst error rows
+    # quarantined out of the main cache; raw cache keeps source data only)
     done = done_ids()
     todo = [i for i in ids if i not in done]
     if max_n:
         todo = todo[:max_n]
     print(f"{len(done)} already fetched; {len(todo)} to fetch")
     fetched = 0
-    with out.open("a") as fh:
+    with out.open("a") as fh, err_out.open("a") as efh:
         for i, sid in enumerate(todo):
             try:
                 d = fetch_json(f"{config.ECFS_BASE}/filing/{sid}")
             except Exception as e:
-                print(f"FAIL {sid}: {e}", file=sys.stderr)
-                # write an error marker line so it is not retried forever
-                fh.write(json.dumps({"id_submission": sid, "error": str(e)}) + "\n")
-                fh.flush()
+                efh.write(json.dumps({"id_submission": sid, "error": str(e),
+                                      "ts": datetime.now(timezone.utc).isoformat()}) + "\n")
+                efh.flush()
                 continue
             fh.write(json.dumps({"id_submission": sid,
                                  "text_data": d.get("text_data")}) + "\n")
