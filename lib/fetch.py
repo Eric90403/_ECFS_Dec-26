@@ -4,12 +4,17 @@ All fcc.gov hosts sit behind Akamai (NOTES.md D1): requests must carry the full
 browser header set, and are best sent through curl (Python urllib gets denied
 even with matching headers). Every response is checked for the Akamai
 "Access Denied" shell; denial raises instead of returning a fake-200 body.
+
+Pacing (D25, after Akamai rate-limit denials on 2026-11-28): a process-global
+token bucket spaces requests out (PACE_SECONDS); Akamai denials trigger long
+escalating cooldowns (AKAMAI_COOLDOWNS) respected by every caller in the
+process, because the limit appears to be per-client/per-host, not per-request.
 """
 from __future__ import annotations
 
 import json
 import subprocess
-import sys
+import threading
 import time
 from pathlib import Path
 
@@ -21,6 +26,22 @@ BASE_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
+PACE_SECONDS = 0.5          # min spacing between requests (≈2 req/s per process)
+AKAMAI_COOLDOWNS = [60, 120, 240, 600, 900]  # escalating sleeps on denial
+RETRY_LIMIT = 8             # attempts per request (5xx/timeouts + cooldowns)
+
+_lock = threading.Lock()
+_next_ok = 0.0
+
+def _pace():
+    global _next_ok
+    with _lock:
+        now = time.monotonic()
+        wait = _next_ok - now
+        if wait > 0:
+            time.sleep(wait)
+        _next_ok = time.monotonic() + PACE_SECONDS
+
 class FetchError(RuntimeError):
     def __init__(self, message: str, *, status: int | None = None, url: str | None = None):
         super().__init__(message)
@@ -31,9 +52,11 @@ class AkamaiDenied(FetchError):
     pass
 
 def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
-          retries: int = 4, backoff: float = 2.0, raw: bool = False) -> bytes | str:
-    """GET url via curl with pinned headers. Retries on 5xx/timeouts; raises on
-    Akamai denial and persistent 4xx. Returns bytes (raw=True) or decoded str."""
+          retries: int = RETRY_LIMIT, backoff: float = 2.0, raw: bool = False) -> bytes | str:
+    """GET url via curl with pinned headers. Paces requests; on Akamai denial
+    cools down AKAMAI_COOLDOWNS[i] seconds (process-wide) before retrying.
+    Retries on 5xx/timeouts; raises on persistent denial and hard 4xx.
+    Returns bytes (raw=True) or decoded str."""
     hdr = dict(BASE_HEADERS)
     if headers:
         hdr.update(headers)
@@ -43,14 +66,21 @@ def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
         argv.insert(-2, "-H")
         argv.insert(-2, f"{k}: {v}")
     last_err: Exception | None = None
+    denial = 0
     for attempt in range(retries):
+        _pace()
         proc = subprocess.run(argv, capture_output=True, text=False)
         body, sep, tail = proc.stdout.rpartition(b"\n")
         tail = tail.strip()
         status = int(tail) if sep and tail.isdigit() else None
         out = body if sep else proc.stdout
         if status == 403 and b"Access Denied" in out:
-            raise AkamaiDenied(f"Akamai denied: {url}", status=403, url=url)
+            cooldown = AKAMAI_COOLDOWNS[min(denial, len(AKAMAI_COOLDOWNS) - 1)]
+            denial += 1
+            time.sleep(cooldown)
+            last_err = AkamaiDenied(f"Akamai denied (attempt {attempt + 1}): {url}",
+                                    status=403, url=url)
+            continue
         if status is not None and 200 <= status < 300:
             return out if raw else out.decode("utf-8", errors="replace")
         if status == 403 and b"API_KEY_MISSING" in out:

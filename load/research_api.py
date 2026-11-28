@@ -181,12 +181,12 @@ def coalition(seed: str, community_size: int = 40):
             raise HTTPException(404, "filer has no co-filing community")
         comm = louvain[0]["c"]
         members = [r.data() for r in s.run(
-            "CALL gds.louvain.stream($g, {}) YIELD nodeId, communityId "
-            "WITH gds.util.asNode(nodeId) AS x, communityId WHERE communityId = $c "
-            "CALL { WITH x OPTIONAL MATCH (x)-[:FILED_BY]-(:Filing {kind:'standard'})"
-            "-[:FILED_IN]->(p:Proceeding) WITH x, count(DISTINCT p) AS dockets "
-            "RETURN x, dockets } "
-            "RETURN x.norm_key AS norm_key, x.canonical_name AS name, dockets "
+            "CALL gds.louvain.stream($g) YIELD nodeId, communityId "
+            "WITH gds.util.asNode(nodeId) AS fx, communityId WHERE communityId = $c "
+            "CALL { WITH fx OPTIONAL MATCH (fx)-[:FILED_BY]-(:Filing {kind:'standard'})"
+            "-[:FILED_IN]->(p:Proceeding) WITH fx, count(DISTINCT p) AS dockets "
+            "RETURN dockets } "
+            "RETURN fx.norm_key AS norm_key, fx.canonical_name AS name, dockets "
             "ORDER BY dockets DESC LIMIT $sz", g=gname, c=comm, sz=community_size)]
         pr = [r.data() for r in s.run(
             "CALL gds.pageRank.stream($g) YIELD nodeId, score "

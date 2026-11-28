@@ -226,6 +226,29 @@ exact [ts,ts] window or records drop silently; (d) FR repeated-fields dict
 overwrite; (e) closed-session loader flush crashes hidden by 2>/dev/null —
 never pipe loader stderr to /dev/null when validating.
 
+**D25 — Akamai rate limiting + pacing (2026-11-28).** ~5 concurrent
+fetch processes (4 express shards + 2 summary walkers + manual probes) tripped
+Akamai into sustained 403-denial mode (transient: the identical request
+succeeds after ~90s quiet). Backoff + single-worker rules adopted:
+(a) `lib/fetch.py` paces ALL requests through a process-global token bucket
+(PACE_SECONDS=0.5, ≈2 req/s per process) and treats denials as retryable with
+escalating 60/120/240/600/900s cooldowns — never a fast retry;
+(b) ONE summary walker and ONE express worker run at a time, never both at
+full tilt; dockets proceed sequentially (`--starter` list);
+(c) v2 walk switched to date_SUBMISSION (D26). Re-learn the planning-session
+lesson: silent parallelism against a rate-limited endpoint wastes hours.
+
+**D26 — Walk field: date_submission, not date_received.** ES caps
+offset+limit ≤ 10,000 ("Parameters incorrectly formatted." text body past
+it — D16 family). Comment-deadline batches share ONE identical
+date_received timestamp (16-106: >10k-record block at 2016-05-23T04:00Z), so
+a date_received walk cannot drain those blocks by offset. date_submission is
+distinct per filing → identical-ts blocks stay small and the cap never binds
+on the watermark walk. Fallback drain cascade for pathological blocks:
+offset paging → date_disseminated watermark → loud failure. Validated:
+24-626 v2 walk = 20/20 unique vs agg; 03-185 kept its complete date_received
+walk (627 = agg).
+
 **D24 — ER v1 blocking tuned against the 30-pair precision bar.** First
 candidate sample scored ~67% obvious-same (junk keys: bare 'ATTORNEY AT LAW',
 street addresses, single-token first names, coalition blobs). Added

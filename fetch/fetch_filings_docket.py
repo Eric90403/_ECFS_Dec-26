@@ -1,14 +1,20 @@
 """Tier 2 fetch: per-docket filing summaries -> append-only raw cache.
 
-Paging (NOTES.md D5 + 2026-11-28 findings):
-- date filters ONLY work as `date_received=[gte]X[lte]Y` (a paired lte is
-  required; `[since]`/`[until]` fail with a bare "Failed to get filing").
-- Watermark walk: page ascending by date_received; drain the trailing
-  identical-timestamp block with offset paging inside an exact [ts,ts]
-  window (comment-deadline blocks can hold hundreds; a naive +1ms advance
-  drops them); advance watermark to ts+1ms. Identical-ms overflow (a block
-  > drain-paging capacity, unobserved) would warn loudly.
-- Raw JSONL per docket per run day + .state.json for resume.
+Walk key (v2, 2026-11-28): sort/filter on date_SUBMISSION, not
+date_received. Reason: ECFS/ES enforces offset+limit <= 10000 ("Parameters
+incorrectly formatted" text body past that), and comment-deadline batches
+share one identical date_received timestamp (16-106 had a 10k+ block) — a
+date_received walk cannot drain those blocks. date_submission is
+distinct per filing, so identical-timestamp blocks stay small and the
+offset-cap never binds on the watermark walk.
+
+Drain cascade for a tail identical-timestamp block:
+  offset paging in exact [ts,ts] window -> if offset would exceed the 10k
+  cap, switch the drain to date_disseminated watermark -> if that also
+  collapses, loud failure (records skipped must be visible, never silent).
+
+Raw JSONL per docket per run day + .state.json for resume. Append-only;
+duplicate lines across strategies are fine (loader MERGEs by submission_id).
 
 Usage: fetch_filings_docket.py 02-278 [03-185 ...]
        fetch_filings_docket.py --starter
@@ -31,7 +37,10 @@ STARTER_DOCKETS = [
 ]
 # >1M monsters deferred per plan task 5: 17-108, 14-28
 
+WALK_FIELD = "date_submission"
+DRAIN_FALLBACKS = ["date_disseminated"]
 LTE_SENTINEL = "2999-12-31T00:00:00.000Z"
+OFFSET_CAP = 9900  # ES max_result_window 10000 with limit 100
 
 def to_utc(ts: str) -> str:
     """Canonical UTC ms-precision form of an ECFS timestamp (records mix Z
@@ -57,11 +66,12 @@ def docket_dir(docket: str) -> tuple[Path, Path]:
     d.mkdir(parents=True, exist_ok=True)
     return d / f"{day}.jsonl", d / f"{day}.state.json"
 
-def query_filings(docket: str, gte: str | None, lte: str, offset: int, limit: int) -> list:
-    params = (f"proceedings.name={docket}&sort=date_received,ASC"
+def _query(docket: str, sort_field: str, gte: str | None, lte: str,
+           date_field: str, offset: int, limit: int) -> list:
+    params = (f"proceedings.name={docket}&sort={sort_field},ASC"
               f"&limit={limit}&offset={offset}")
-    if gte is not None:  # [gte] only works paired with [lte]; none = open start
-        params += f"&date_received=%5Bgte%5D{gte}%5Blte%5D{lte}"
+    if gte is not None:  # [gte] only works paired with [lte]
+        params += f"&{date_field}=%5Bgte%5D{gte}%5Blte%5D{lte}"
     return fetch_json(f"{config.ECFS_BASE}/filings?{params}").get("filing") or []
 
 def fetch_docket(docket: str) -> None:
@@ -74,7 +84,7 @@ def fetch_docket(docket: str) -> None:
             return
     limit = config.PAGE_LIMIT
     fh = out.open("a")
-    warn = []
+    state["walk"] = WALK_FIELD
 
     def write(recs):
         for r in recs:
@@ -87,25 +97,40 @@ def fetch_docket(docket: str) -> None:
     try:
         while True:
             wm = state["watermark"]
-            recs = query_filings(docket, wm, LTE_SENTINEL, 0, limit)
+            recs = _query(docket, WALK_FIELD, wm, LTE_SENTINEL, WALK_FIELD, 0, limit)
             if not recs:
                 state["done"] = True
                 break
             write(recs)
-            ts_last = max(to_utc(r.get("date_received")) for r in recs)
-            n_last = sum(1 for r in recs if to_utc(r.get("date_received")) == ts_last)
+            ts_last = max(to_utc(r.get(WALK_FIELD)) for r in recs)
+            n_last = sum(1 for r in recs if to_utc(r.get(WALK_FIELD)) == ts_last)
             # drain the trailing identical-timestamp block
+            drain_field = WALK_FIELD
             off = n_last
             while True:
-                block = query_filings(docket, ts_last, ts_last, off, limit)
+                block = _query(docket, WALK_FIELD, ts_last, ts_last,
+                               WALK_FIELD, off, limit)
                 if not block:
                     break
                 write(block)
                 off += len(block)
-            if warn and len(recs) == limit and n_last == limit:
-                pass  # full-page block fully drained above
+                if off > OFFSET_CAP:
+                    # offset cap reached: drain this block by the fallback
+                    # field's distinct timestamps instead (block filter stays
+                    # date_submission == ts_last, so the watermark still
+                    # advances on the walk field)
+                    for fb in DRAIN_FALLBACKS:
+                        ok, _fb_wm = _drain_by_field(docket, ts_last, fb, limit, write)
+                        if ok is not None:
+                            break
+                    else:
+                        raise RuntimeError(
+                            f"{docket}: block at {ts_last} exceeds offset cap and"
+                            f" fallback drains {DRAIN_FALLBACKS} produced no records"
+                            " — do NOT proceed silently; block records are skipped")
+                    break
             state["watermark"] = ts_plus_1ms(ts_last)
-            if state["records"] % (limit * 50) == 0:
+            if state["records"] % (limit * 100) == 0:
                 save_state()
                 print(f"{docket}: {state['records']} records (wm {ts_last})")
             if len(recs) < limit and n_last < limit:
@@ -119,6 +144,34 @@ def fetch_docket(docket: str) -> None:
         fh.close()
         save_state()
     print(f"{docket}: done, {state['records']} records -> {out}")
+
+def _drain_by_field(docket: str, ts: str, field: str, limit: int, write) -> tuple[bool | None, str | None]:
+    """Drain a stuck walk-field block by a fallback field's watermark.
+    Block filter stays on the walk field (date_submission == ts).
+    Returns (True, last_ts) on success, (None, None) if no records."""
+    fb_wm = None
+    got_any = False
+    stalls = 0
+    while True:
+        params = (f"proceedings.name={docket}&sort={field},ASC&limit={limit}&offset=0"
+                  f"&{WALK_FIELD}=%5Bgte%5D{ts}%5Blte%5D{ts}")
+        if fb_wm:
+            params += f"&{field}=%5Bgte%5D{fb_wm}%5Blte%5D{LTE_SENTINEL}"
+        else:
+            params += f"&{field}=%5Bgte%5D0001-01-01T00:00:00.000Z%5Blte%5D{LTE_SENTINEL}"
+        recs = fetch_json(f"{config.ECFS_BASE}/filings?{params}").get("filing") or []
+        if not recs:
+            return (None if not got_any else True), fb_wm
+        got_any = True
+        write(recs)
+        new_wm = ts_plus_1ms(max(to_utc(r.get(field)) for r in recs))
+        if new_wm == fb_wm:
+            stalls += 1
+            if stalls > 100:
+                raise RuntimeError(
+                    f"{docket}: fallback drain on {field} stalled — identical"
+                    f" timestamps beyond cap; records would be skipped silently")
+        fb_wm = new_wm
 
 def main():
     args = sys.argv[1:]
