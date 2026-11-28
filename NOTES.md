@@ -307,6 +307,34 @@ docket killed the whole `--starter` pass (exit 2 at 18-152). main() now
 records per-docket failures and continues; failed dockets re-walk from their
 watermark on the next run (resumable by design).
 
+**D32 — Bureau layer + staff are not party filers (W1/W2 fix).** Bureau
+nodes (27, incl. legacy bureaus) MERGEd from `proceedings[].bureau_code/name`
+on filing records; `(Proceeding)-[:ADMINISTERED_BY {source:'ecfr'}]->(Bureau)`
+covers the 417 dockets that appear in filing records — Tier-1-only dockets
+get bureau at EDOCS enrichment (v2). Staff uploads (`is_staff_upload=1`)
+stopped creating FILED_BY edges (a Bureau is not a party); their bureau
+links persist as `Filing.bureaus` property. One-time prune: 4,137 staff
+FILED_BY edges deleted, 1,124 evidence-less Filers removed (re-derivable
+from raw any time; the 1,602 with genuine filings kept them). Loader
+(`load/load_filings.py`) enforces both rules permanently; `load_bureaus.py`
+is idempotent.
+
+**D33 — eCFR full section text (W3 fix).** `fetch_ecfr.py` stored only the
+first 5,000 chars of each section (73.622/2.106 are far longer) — data loss
+in the raw cache itself. Same-day repair: truncation removed, sections
+refetched (161 texts, max 465,926 chars), spine reloaded. Cache discipline
+exception documented here: same-day lossy-fetch repair overwrites the
+lossy file; history after the fact is immutable.
+
+**D34 — Invariants as code.** `tools/validate_graph.py` (8 checks: bureau
+layer, staff-FILED_BY zero, orphan-Filer zero, full-section-text,
+schema 9+constraints/17 indexes, raw-ids subset-of-graph on completed
+dockets, hash determinism) runs at the end of every daily ETL — FAIL lines
+abort the run loudly. Design lesson applied from the owner: per-docket
+graph counts legitimately exceed a docket raw file (cross-listings), so
+offline reconciliation checks set-containment, not equality; API-agg
+equality stays the online D30 check.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

@@ -56,14 +56,15 @@ def main(docket_filter: str | None = None):
                     f.is_staff_upload = row.is_staff_upload,
                     f.id_edocs = row.id_edocs,
                     f.doc_number = row.doc_number,
-                    f.norm_version = row.norm_version
+                    f.norm_version = row.norm_version,
+                    f.bureaus = row.bureaus
                 WITH f, row
                 UNWIND row.dockets AS dk
                 MERGE (p:Proceeding {bureau_id: dk})
                 MERGE (f)-[r:FILED_IN]->(p)
                 WITH f, row
                 WHERE row.lawfirm IS NOT NULL OR row.filer_name IS NOT NULL
-                FOREACH (_ IN CASE WHEN row.filer_name IS NOT NULL THEN [1] ELSE [] END |
+                FOREACH (_ IN CASE WHEN row.filer_name IS NOT NULL AND row.is_staff_upload = 0 THEN [1] ELSE [] END |
                   MERGE (fl:Filer {norm_key: row.filer_norm})
                     ON CREATE SET fl.canonical_name = row.filer_name,
                                   fl.norm_version = row.norm_version
@@ -114,6 +115,8 @@ def main(docket_filter: str | None = None):
                     "id_edocs": r.get("id_edocs"),
                     "doc_number": r.get("delegated_authority_number") or None,
                     "dockets": dockets,
+                    "bureaus": sorted({b.get("code") for b in (r.get("bureaus") or [])
+                                       if b.get("code")}),
                     "lawfirm": lawfirms[0].get("name") if lawfirms else None,
                     "lawfirm_norm": normalize_name(lawfirms[0].get("name")) if lawfirms else None,
                     "filer_name": aliases.get(filer_norm, filer_raw) if filer_norm else None,

@@ -41,9 +41,10 @@ def section_text(date: str, section: str) -> str | None:
         capture_output=True).stdout.decode("utf-8", errors="replace")
     if out.startswith("<error") or not out.strip():
         return None
-    # keep text content only (strip tags), head-limited
+    # full text (D33: the 5,000-char cap was data loss — 73.622 and friends
+    # are far longer; raw cache now stores complete section text)
     text = re.sub(r"<[^>]+>", " ", out)
-    return " ".join(text.split())[:5000] or None
+    return " ".join(text.split()) or None
 
 def main():
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")

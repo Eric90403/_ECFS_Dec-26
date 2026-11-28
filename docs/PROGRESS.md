@@ -12,7 +12,7 @@ Data model: `DATA_MODEL.md`. Last updated: 2026-11-28 ~11:12 PST.
 |---|---|---|
 | 0 — empirical probe | **done** | NOTES.md D1–D13; probe archive `/mnt/data/_ECFS_/raw/probe/2026-11-28/`; findings: Akamai header gate, `[gte]/[lte]`-only date syntax, `text_data` detail-only, `/v2` routes dead, DEMO_KEY works, EDOCS degraded (fallbacks), FR/eCFR verified live |
 | 1 — scaffold | **done** | `~/_ECFS_` git repo (3+ commits), `.env` (NEO4J_PASSWORD set, ECFS_API_KEY pending Eric), venv (python 3.14, no-pip bootstrap + get-pip), `lib/{fetch,graph,config,normalize,text_hash,er}.py` |
-| 2 — ontology/schema | **done with known wrongs** | 15 constraints/indexes installed; node/edge catalog in `DATA_MODEL.md`; audit found W1 (Bureau absent), W2 (staff pseudo-Filers), W3 (RuleSection text truncation) — see Known wrong table |
+| 2 — ontology/schema | **done; W1–W3 fixed** | 9 constraints + 17 indexes; node/edge catalog in `DATA_MODEL.md`; audit wrongs W1 (Bureau absent), W2 (staff pseudo-Filers), W3 (RuleSection truncation) all resolved (D32/D33) and pinned by `tools/validate_graph.py` (D34, nightly in ETL) |
 | 3 — Neo4j provisioning | **done** | Neo4j 5.26.0 + GDS 2.20.0 + Temurin 21 under `/mnt/data/_ECFS_/opt/`; `neo4j-ecfs.service` enabled; D14 gotchas (G1+ZGC clash, set-initial-password ordering) |
 | 4 — Tier 1 proceedings | **done** | 20,283 rows fetched, 20,279 unique → 20,480 nodes (FR/ECFS added); loader idempotent (double-run verified) |
 | 5 — Tier 2 filings | **in progress** | 11 of 18 starter dockets COMPLETE and reconciled EXACTLY against `aggregations.filingstatus_description` (D30): 03-185, 12-268, 12-269, 14-252, 02-278, 15-137, 15-78, 14-191, 24-626, 17-314, 15-1183=0 (document, not docket — D27). In flight: 18-152 (84,406+/308,943, inside a >10k identical-timestamp block drain; worker bgp_22386095d001aeU2mlGrxSAHFB). Queued: 16-106, 16-42, 96-45, 06-121, 15-149, 26-131, 14-57. Deferred by plan: 17-108 (23.95M), 14-28 (2.19M). Loaded so far: 303,581 Filing nodes |
@@ -22,7 +22,7 @@ Data model: `DATA_MODEL.md`. Last updated: 2026-11-28 ~11:12 PST.
 | 9 — research API | **done (v1 endpoints)** | :8005 systemd service, read-only; `/health`, `/rulemaking/{key}/dossier` (+sibling_rulemakings), `/docket/{id}/dossier`, `/filer/{name}/profile`, `/rule/{section}/history`, `/coalition/{seed}` (GDS Louvain+PageRank) — all smoke-tested |
 | 10 — analysis starter kit | **done (10 queries)** | `queries/01..10*.cypher` — top filers, coalitions, bureau workload, type timeline, cross-docket participation, campaign-vs-standard, rulemaking dossier, rule history, ER queue, shared counsel |
 | 11 — incremental sync | **done** | `ecfs-etl-daily.timer` (05:30), `ecfs-etl-weekly.timer` (Mon 04:30), resumable watermarks; done-state re-walk semantics (D26) |
-| 12 — validation & ops | **mostly done** | backup verified (11.5 MB dump, keep-14); validation suite items 1–5 live, item 1 upgraded to `filingstatus` truth source (D30); pending: full-suite re-run at grind completion, campaign spot-check on 02-278, ER 30-pair final review |
+| 12 — validation & ops | **mostly done** | backup verified (11.5 MB dump, keep-14); `tools/validate_graph.py` (D34) — 8 invariant checks, all passing, wired into daily ETL as a blocking step; D30 `filingstatus` reconciliation in the grind cycle; pending: campaign spot-check on 02-278, ER 30-pair final review |
 
 ## Deferred (planned, not failures)
 

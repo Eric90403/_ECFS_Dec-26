@@ -28,4 +28,10 @@ fail() { echo "ETL FAIL at $1: $2" >> "$LOG/etl-run.log"; systemctl --user list-
 /home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/load/compute_campaigns.py \
   >> "$LOG/etl-campaigns.log" 2>&1 || fail campaigns "$?"
 
+# 6. invariant validation (D34): graph must pass all checks before the run
+#    is trusted; failures are loud in etl-validation.log AND the run log
+/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/tools/validate_graph.py \
+  >> "$LOG/etl-validation.log" 2>&1 \
+  || { echo "ETL VALIDATION FAILED $stamp" >> "$LOG/etl-run.log"; exit 1; }
+
 echo "ETL OK $stamp" >> "$LOG/etl-run.log"
