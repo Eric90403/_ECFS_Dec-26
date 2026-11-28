@@ -388,8 +388,9 @@ final ranking: Tier 1 = broadcast ownership limits + Quadrennial Reviews
 yet published — plus lineage 18-349, 14-50, 09-182, 02-277, 07-294, 01-235,
 04-256, 00-244, 99-360; 06-121 already queued); Tier 2 = TV technical
 (87-268, 16-142, 98-120, 00-167, 00-39, 01-75, 93-177); Tier 3 = cable/MVPD
-(05-311, 92-260, 92-264, 95-184, 00-96); Tier 4 = part 79 accessibility
-(11-43, 11-154, 95-176). De-emphasized per owner: 13-249 (AM), 05-231
+(05-311, 92-260, 92-264, 00-96). Owner amendment (same evening): REMOVED
+from the list entirely — 95-184 (inside wiring), 11-43, 11-154, 95-176 (part
+79 accessibility set). De-emphasized per owner: 13-249 (AM), 05-231
 (captioning), 97-80 (nav devices), 00-67 (Plug & Play), 99-25 (LPFM).
 Docket-number traps resolved: 14-50 = 2014 QRR docket (NOT the FCC-14-50
 incentive-auction document, NOT 14-57 = Comcast/TWC merger, NOT 14-28 =

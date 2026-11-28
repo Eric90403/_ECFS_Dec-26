@@ -40,8 +40,9 @@ STARTER_DOCKETS = [
 # MB/broadcast priority (D39: CFR-backed derivation, owner-directed 2026-11-28
 # evening). Tier 1 = broadcast ownership limits + Quadrennial Reviews — the
 # current QRR (22-459, Dec 17 2026 Open Meeting watch) and its full lineage.
-# Tier 2 = TV broadcast technical. Tier 3 = cable/MVPD. Tier 4 = part 79
-# accessibility (kept lowest: captioning was de-emphasized with 05-231).
+# Tier 2 = TV broadcast technical. Tier 3 = cable/MVPD.
+# Removed per owner 2026-11-28 (D39 amendment): 95-184 inside wiring and the
+# part 79 accessibility set (11-43, 11-154, 95-176) — de-scoped entirely.
 MB_PRIORITY_DOCKETS = [
     # ownership / Quadrennial Review lineage (ranked)
     "22-459",   # 2022 QRR — CURRENT, R&O pending (FCC 25-64 NPRM, 90 FR 51291)
@@ -57,12 +58,11 @@ MB_PRIORITY_DOCKETS = [
     # TV broadcast technical
     "87-268", "16-142", "98-120", "00-167", "00-39", "01-75", "93-177",
     # cable / MVPD
-    "05-311", "92-260", "92-264", "95-184", "00-96",
-    # part 79 accessibility (de-emphasized-adjacent, last)
-    "11-43", "11-154", "95-176",
+    "05-311", "92-260", "92-264", "00-96",
 ]
 # Owner de-emphasized (2026-11-28): 13-249 AM radio, 05-231 part 79 captioning,
 # 97-80 nav devices, 00-67 Plug&Play, 99-25 LPFM — NOT queued unless re-scoped.
+# Owner removed (2026-11-28): 95-184, 11-43, 11-154, 95-176 — de-scoped.
 # 06-121 (2006 QRR) already in STARTER_DOCKETS.
 
 WALK_FIELD = "date_submission"
