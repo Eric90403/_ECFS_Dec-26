@@ -347,6 +347,29 @@ and 16-106 failed twice). Fix: degradation bodies are retryable in fetch()
 combination with D31 (pass continues past per-docket failures) and
 watermark resume, a degraded window now costs minutes, not a docket.
 
+**D36 — Express omission is a query-layer rule (owner directive).** Express
+filings are excluded from ALL analytical queries; they exist in the graph
+for specialized express analysis only (Campaign aggregates, kind-split
+counts). Verified in code: every party-analysis path in
+`load/research_api.py` (stakeholders, top_standard_filers, filer_profile,
+coalition GDS projection) and all of `queries/01..10` filter
+`kind='standard'`; express data flows exclusively through
+`compute_campaigns.py`. Standard filings = parties with standing.
+
+**D37 — CFR-backed docket priority (owner strategy; derive, don't guess).**
+Top-N-by-volume was the wrong prioritization (netted Wireline/Consumer mega-
+dockets). The Media Bureau broadcast/cable universe (TV, radio, MVPD,
+network) is defined by 47 CFR parts 73/74/76/78/79; dockets are backed into
+priority from the truth spine via `tools/priority_dockets.py`
+rank = FR docs citing MB-parts per docket + rulemaking cluster size + MB
+administration + rulemaking flag. Top results (empirically): 12-268 (done),
+99-25 (Low Power Radio), 87-268 (Advanced TV/HDTV inquiry), 97-80 (Telecom
+Act commercial availability), 03-185 (done), 05-231 (captioning), 16-142
+(ATSC 3.0), 98-120 (digital must-carry), 00-67 (cable/CE compatibility),
+05-311 (franchising), 13-249 (AM revitalization) — sizes probed: std counts
+mostly 10²-10³ per docket, ~35k standard filings for the top-25 universe.
+Historical lineage visible (87-268 → 92-260 → 96-... → 16-142).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

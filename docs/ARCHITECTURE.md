@@ -107,6 +107,15 @@ point to its decision number.
 Scripts: `fetch/etl_daily.sh`, `fetch/etl_weekly.sh`, `load/backup_db.sh`
 (logs → `/mnt/data/_ECFS_/logs/etl-*.log`, run log `etl-run.log`).
 
+## Query-layer rules
+
+- **Express omission (D36, owner directive):** every analytical path —
+  research API endpoints, `queries/*.cypher` — filters `kind='standard'`;
+  express data surfaces only via Campaign aggregates. Verified in code.
+- **Docket priority (D37):** `tools/priority_dockets.py` derives the
+  MB/broadcast/cable docket ranking from the truth spine (47 CFR parts
+  73/74/76/78/79); re-run as the FR spine grows.
+
 ## Validation gates (run before trusting any load)
 
 1. Per-docket count == ECFS `aggregations.express_comment` sum, split by
