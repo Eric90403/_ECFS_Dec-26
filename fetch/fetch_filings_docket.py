@@ -79,12 +79,16 @@ def fetch_docket(docket: str) -> None:
     state = {"watermark": None, "records": 0, "docket": docket}
     if state_file.exists():
         state = json.loads(state_file.read_text())
-        if state.get("done"):
-            print(f"{docket}: already complete ({state['records']} records)")
-            return
+        # done only means the window drained AS OF the last run — a later run
+        # re-walks from the watermark to pick up new filings (D26); duplicates
+        # in the append-only cache are fine (loader MERGEs by submission_id).
+        # A watermark from a different walk field is meaningless — reset it.
+        if state.get("walk") not in (None, WALK_FIELD):
+            state["watermark"] = None
+        state["done"] = False
+    state["walk"] = WALK_FIELD
     limit = config.PAGE_LIMIT
     fh = out.open("a")
-    state["walk"] = WALK_FIELD
 
     def write(recs):
         for r in recs:
