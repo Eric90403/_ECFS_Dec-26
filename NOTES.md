@@ -411,6 +411,24 @@ computed top-N"), before the owner's CFR-backed strategy (D37–D39) existed.
 The volume tail resumes (from watermarks) after the MB pass, or gets dropped
 on owner call. 16-42 is MB (navigation devices) — resumes later regardless.
 
+**D41 — Owner-directed scope purge (2026-11-28, supersedes the append-only
+rule for this one action).** "Wireline/Consumer/merger dockets with no MB
+relevance" purged from queue, raw cache AND graph: 18-152 (CG net-neutrality,
+309,209), 16-106 (WC CPNI privacy, 289,579), 96-45 (CC universal service,
+partial), 02-278 (CG TCPA, 112,169 — the plan's campaign spot-check target,
+retired with D38), 14-57 + 15-149 (Comcast/TWC merger dockets). Raw caches
+rm'd (~750 MB + the 02-278-only express text cache + error sidecar); graph
+purge via `tools/purge_dockets.py` (batched, re-runnable): 536k Filing nodes
+deleted (all-docket-purged memberships only — cross-listed filings with a
+kept docket survive; Tier-1 Proceeding nodes never deleted), 305,210 orphan
+Filers pruned, 208 ecfs Documents removed. FR spine (21,101), Rulemakings,
+RuleSections, Statutes, CITES, AMENDED_BY untouched. Kept-but-flagged for
+owner ruling: 16-42 (MB nav devices — the de-emphasized topic) and 26-131
+(MB Disney/ABC early license renewals) stay queued per the letter of the
+purge rule. Post-purge: VALIDATION PASSED (8/8); kept-docket spot checks
+exact (12-268 13,937; 03-185 627; 14-252 9,194; 12-269 9,352).
+hash-determinism check now N/A when no cached express texts exist (D38).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

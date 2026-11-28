@@ -31,11 +31,19 @@ from lib import config
 from lib.fetch import fetch_json, FetchError
 
 STARTER_DOCKETS = [
+    # corpus dockets (auction lineage — the /mnt/data workspaces)
     "03-185", "15-137", "12-268", "12-269", "14-252", "14-191", "15-78",
-    "17-314", "02-278", "24-626",
-    "18-152", "16-106", "16-42", "96-45", "06-121", "15-149", "26-131", "14-57",
+    "17-314", "24-626",
+    # MB-administered volume picks (flagged for owner ruling in D41:
+    # 16-42 nav devices, 26-131 Disney/ABC license renewals)
+    "16-42", "26-131",
 ]
-# >1M monsters deferred per plan task 5: 17-108, 14-28
+# D41 owner purge (2026-11-28): out-of-scope volume picks REMOVED from the
+# queue, raw cache AND graph: 18-152 (CG net-neutrality), 16-106 (WC CPNI
+# privacy), 96-45 (CC universal service), 02-278 (CG TCPA — campaign
+# spot-check target retired with D38), 14-57 + 15-149 (Comcast/TWC merger
+# dockets). NOT in any fetch list; re-adding requires an owner decision.
+# >1M monsters never queued (D22): 17-108, 14-28.
 
 # MB/broadcast priority (D39: CFR-backed derivation, owner-directed 2026-11-28
 # evening). Tier 1 = broadcast ownership limits + Quadrennial Reviews — the

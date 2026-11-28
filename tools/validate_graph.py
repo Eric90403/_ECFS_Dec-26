@@ -82,24 +82,31 @@ def main() -> int:
     check("reconcile-raw-subset-of-graph", not mismatches,
           "; ".join(mismatches) if mismatches else "all completed dockets fully loaded")
 
-    # hash determinism: re-hash 200 cached express texts, compare to graph
-    ok = bad = 0
+    # hash determinism: re-hash cached express texts against the graph.
+    # D38: express detail fetches are retired; with no cached texts the
+    # check is N/A (pass vacuously) rather than failing on ok=0.
     src = config.RAW_ROOT / "ecfs-filing-text"
     rows = []
-    for f in sorted(src.glob("*.jsonl")):
-        for line in f.open():
-            d = json.loads(line)
-            if "error" not in d and d.get("text_data") is not None:
-                rows.append(d)
-    for d in rows[:200]:
-        g = run("MATCH (f:Filing {submission_id:$s}) RETURN f.text_hash AS h",
-                s=d["id_submission"])
-        if g and g[0]["h"] == text_hash(d["text_data"]):
-            ok += 1
-        else:
-            bad += 1
-    check("hash-determinism", bad == 0 and ok > 0,
-          f"{ok} re-hashes match, {bad} differ")
+    if src.exists():
+        for f in sorted(src.glob("*.jsonl")):
+            for line in f.open():
+                d = json.loads(line)
+                if "error" not in d and d.get("text_data") is not None:
+                    rows.append(d)
+    if not rows:
+        check("hash-determinism", True,
+              "N/A — no cached express texts (D38: fetches retired)")
+    else:
+        ok = bad = 0
+        for d in rows[:200]:
+            g = run("MATCH (f:Filing {submission_id:$s}) RETURN f.text_hash AS h",
+                    s=d["id_submission"])
+            if g and g[0]["h"] == text_hash(d["text_data"]):
+                ok += 1
+            else:
+                bad += 1
+        check("hash-determinism", bad == 0,
+              f"{ok} re-hashes match, {bad} differ")
 
     print()
     if FAILURES:

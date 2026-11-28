@@ -6,7 +6,9 @@ point to its decision number.
 
 ## Principles (all load-bearing, all verifiable)
 
-1. **Raw cache is append-only truth.** Every API response is written to disk
+1. **Raw cache is append-only truth.** (One documented exception: the
+   owner-ordered D41 scope purge removed six out-of-scope docket caches —
+   an explicit decision, never routine deletion.) Every API response is written to disk
    verbatim before any processing (D1 probe discipline). Loaders read only
    raw caches; no loader ever re-fetches. A Neo4j outage never loses fetched
    data; a fetch outage never corrupts loaded data.
