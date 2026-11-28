@@ -429,6 +429,17 @@ purge rule. Post-purge: VALIDATION PASSED (8/8); kept-docket spot checks
 exact (12-268 13,937; 03-185 627; 14-252 9,194; 12-269 9,352).
 hash-determinism check now N/A when no cached express texts exist (D38).
 
+**D41 addendum — 16-42 + 26-131 purged (owner order, same night).** The two
+flagged MB-administered volume picks are out: 16-42 (navigation devices —
+the de-emphasized topic) and 26-131 (Disney/ABC early license renewals — an
+applications docket, not a policy rulemaking). Queue lists cleaned (starter
+now 9 corpus dockets), raw caches rm'd (16-42: 415 MB; 26-131: unstarted),
+graph purge re-run (282,222 filings deleted, 242,802 orphan Filers pruned).
+Scope after D41+addendum: 9 corpus/auction dockets + 22 MB-priority dockets
+(31 kept total, per purge tool); graph: 37,477 Filings, 13,498 Filers;
+VALIDATION PASSED post-purge (8/8). Kept spot checks exact: 12-268 13,937;
+03-185 627; 14-252 9,194; 12-269 9,352; 22-459 2,243 (against its raw).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

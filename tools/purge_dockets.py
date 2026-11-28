@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fetch.fetch_filings_docket import STARTER_DOCKETS, MB_PRIORITY_DOCKETS
 from lib.graph import driver, run
 
-PURGED = ["18-152", "16-106", "96-45", "15-149", "14-57", "02-278"]
+PURGED = ["18-152", "16-106", "96-45", "15-149", "14-57", "02-278",
+          "16-42", "26-131"]  # D41 + same-night addendum (owner orders)
 KEPT = sorted(set(STARTER_DOCKETS) | set(MB_PRIORITY_DOCKETS))
 BATCH = 20000
 
