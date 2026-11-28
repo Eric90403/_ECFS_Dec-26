@@ -1,0 +1,59 @@
+# Plan & Implementation Progress
+
+Source of truth: the approved plan
+(`~/.local/share/kilo/plans/1795807765453-ecfs-graph-v1-plan.md`, task IDs
+0–12). This ledger maps each task to its implementation state with evidence.
+Decision log: `../NOTES.md` (D1–D29). Architecture: `ARCHITECTURE.md`.
+Data model: `DATA_MODEL.md`. Last updated: 2026-11-28 ~10:40 PST.
+
+## Task ledger
+
+| Task | State | Evidence / artifacts |
+|---|---|---|
+| 0 — empirical probe | **done** | NOTES.md D1–D13; probe archive `/mnt/data/_ECFS_/raw/probe/2026-11-28/`; findings: Akamai header gate, `[gte]/[lte]`-only date syntax, `text_data` detail-only, `/v2` routes dead, DEMO_KEY works, EDOCS degraded (fallbacks), FR/eCFR verified live |
+| 1 — scaffold | **done** | `~/_ECFS_` git repo (3+ commits), `.env` (NEO4J_PASSWORD set, ECFS_API_KEY pending Eric), venv (python 3.14, no-pip bootstrap + get-pip), `lib/{fetch,graph,config,normalize,text_hash,er}.py` |
+| 2 — ontology/schema | **done with known wrongs** | 15 constraints/indexes installed; node/edge catalog in `DATA_MODEL.md`; audit found W1 (Bureau absent), W2 (staff pseudo-Filers), W3 (RuleSection text truncation) — see Known wrong table |
+| 3 — Neo4j provisioning | **done** | Neo4j 5.26.0 + GDS 2.20.0 + Temurin 21 under `/mnt/data/_ECFS_/opt/`; `neo4j-ecfs.service` enabled; D14 gotchas (G1+ZGC clash, set-initial-password ordering) |
+| 4 — Tier 1 proceedings | **done** | 20,283 rows fetched, 20,279 unique → 20,480 nodes (FR/ECFS added); loader idempotent (double-run verified) |
+| 5 — Tier 2 filings | **in progress** | 11 of 18 starter dockets COMPLETE and reconciled to ECFS aggregations (exact: 03-185, 12-268, 12-269, 14-252, 02-278, 15-137, 15-78, 14-191, 24-626, 17-314, 15-1183=0 [document, not docket — D27]); in flight: 18-152 (v2 walk), 16-106, 16-42; queued: 96-45, 06-121, 15-149, 26-131, 14-57. Deferred by plan: 17-108 (23.95M), 14-28 (2.19M) |
+| 6 — campaigns + config | **built; activation pending** | `lib/text_hash.py` (pinned spec), `load/compute_campaigns.py` (recompute-from-scratch), per-docket threshold map; 0 campaigns yet — chronological grind hasn't reached 2014-2015 deadline waves |
+| 7 — entity resolution | **v1 built** | normalizer + exact norm_key merge; alias CSV seeded (14 rows, applied — NAB variants merged: 213 filings canonical); REVIEW queue 200 candidates, junk-filtered, corroboration-scored (D24); precision baseline ~70% obvious-same + 15% plausible; ≥90% target revisited after full load |
+| 8 — truth spine | **done (v1 depth)** | FR: 21,101 docs (full history via year windows, D28) → 7,807 Rulemakings, 8,356 COMPRISES; eCFR: 183 RuleSections w/ history+text, 438 AMENDED_BY (heuristic, W5); chunks_meta CITES 241; staff-doc Documents 539; doc-vs-docket category fix applied (D27) |
+| 9 — research API | **done (v1 endpoints)** | :8005 systemd service, read-only; `/health`, `/rulemaking/{key}/dossier` (+sibling_rulemakings), `/docket/{id}/dossier`, `/filer/{name}/profile`, `/rule/{section}/history`, `/coalition/{seed}` (GDS Louvain+PageRank) — all smoke-tested |
+| 10 — analysis starter kit | **done (10 queries)** | `queries/01..10*.cypher` — top filers, coalitions, bureau workload, type timeline, cross-docket participation, campaign-vs-standard, rulemaking dossier, rule history, ER queue, shared counsel |
+| 11 — incremental sync | **done** | `ecfs-etl-daily.timer` (05:30), `ecfs-etl-weekly.timer` (Mon 04:30), resumable watermarks; done-state re-walk semantics (D26) |
+| 12 — validation & ops | **mostly done** | backup verified (11.5 MB dump, keep-14); validation suite items 1–5 live; pending: full-suite re-run at grind completion, campaign spot-check on 02-278, ER 30-pair final review |
+
+## Deferred (planned, not failures)
+
+- 17-108 / 14-28 mega-dockets (plan task 5: exclude >~1M until campaign
+  structure proven; D22).
+- `ADDRESSES` Filing→RuleSection edges — no `rule_parts[]`/contact/address
+  fields in today's ECFS API (D6, D19); v2 via PDF OCR.
+- Exact FR→eCFR changed-text mapping (v2; FR amendment XML).
+- No-RIN Rulemaking clustering (v2 derivation; W4).
+- Beard-entity/front-group layer (v2; funding truth not in FCC sources).
+- Headless-Chrome express attachments (`www.fcc.gov/ecfs/document`, v2;
+  FCC-issued docs already fetchable via docs.fcc.gov, D11).
+
+## Open owner decisions (blocking nothing, gating refinements)
+
+1. FILED_IN semantics: keep ECFS proceedings-array semantics (current,
+   verified) or split primary vs cross-listed.
+2. Staff/bureau pseudo-Filers: Bureau nodes + exclusion from Filer space?
+   (W1/W2)
+3. FR doc_type ↔ FCC vocabulary: map or dual-property? (W6)
+
+## Session log (high-level)
+
+- **2026-11-28 morning**: task-0 probe (D1–D13); scaffold; Neo4j+GDS up;
+  Tier 1 loaded; docket walk v1 built and corrected twice (block drain D16,
+  UTC normalization); starter docket summaries for corpus dockets + 02-278
+  reconciled exactly; ER v1; FR/eCFR spine loaded and validated.
+- **2026-11-28 midday**: Akamai rate-limit burst → backoff, pacing, single
+  worker (D25); walk rekeyed to date_submission (D26); express text grind
+  designed (D20); research API + queries + timers + backups shipped.
+- **2026-11-28 afternoon (current)**: retrieval-failure sweep — doc-vs-docket
+  fix (D27), FR full history (D28), express error-row quarantine (D29);
+  ontology audit delivered (audit queries in session log; W1–W8 table in
+  DATA_MODEL.md); grinds running single-worker with pacing.
