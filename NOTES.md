@@ -226,6 +226,19 @@ exact [ts,ts] window or records drop silently; (d) FR repeated-fields dict
 overwrite; (e) closed-session loader flush crashes hidden by 2>/dev/null —
 never pipe loader stderr to /dev/null when validating.
 
+**D24 — ER v1 blocking tuned against the 30-pair precision bar.** First
+candidate sample scored ~67% obvious-same (junk keys: bare 'ATTORNEY AT LAW',
+street addresses, single-token first names, coalition blobs). Added
+`is_junk` filter (single-char initials, <8-char single tokens, >=9-token
+blobs, generic phrases), single-token pairs require ratio ≥ 95, and
+corroboration scoring (shared lawfirm ×20 + shared docket ×5, name ratio ×0.4
+— contact/address fields unavailable per D6). Current queue: 200-570
+candidates depending on Filer-set size; top-30 sample ≈ 70% obvious-same +
+~15% plausible-same (same-surname typo variants stay queued — they are what
+the REVIEW queue exists for). Target ≥90% revisit after all starter dockets
+load (more corroboration available). Eric reviews via
+`queries/09-er-review-queue.cypher`; approvals append to `aliases.csv`.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

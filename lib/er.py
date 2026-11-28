@@ -47,46 +47,82 @@ def add_alias(norm_key: str, canonical: str) -> None:
             w.writeheader()
         w.writerow({"norm_key": norm_key, "canonical": canonical})
 
+_JUNK_EXACT = {"ATTORNEY AT LAW", "ATTORNEY", "ESQ", "ESQUIRE", "LAW OFFICES",
+               "LAW OFFICE", "PRO SE", "PER", "C O", "ATTN"}
+_JUNK_TOKENS = {"ATTORNEY", "ESQ", "LAW", "OFFICES", "OFFICE", "PRO", "SE",
+                "ATTN", "C", "O", "AVE", "ST", "STREET", "AVENUE", "ROAD",
+                "RD", "SUITE", "STE", "FIRM"}
+
+def is_junk(norm_key: str) -> bool:
+    if not norm_key or norm_key in _JUNK_EXACT:
+        return True
+    toks = norm_key.split()
+    if all(t in _JUNK_TOKENS for t in toks):
+        return True
+    if any(len(t) == 1 for t in toks):
+        return True  # initials-only fragments ('A C', 'A LEE')
+    if len(toks) == 1 and len(toks[0]) < 8:
+        return True  # bare first names/short codes ('ADAM', 'ABBY', 'ALISON')
+    if len(toks) >= 9:
+        return True  # coalition-blob names (joined filer lists)
+    return False
+
 def block_candidates(limit: int = 2000, threshold: float = 88.0) -> int:
     """Fuzzy blocking over Filer nodes -> REVIEW_PAIR edges (candidates only).
 
     Blocking: same first-3 norm_key letters OR token containment; scoring:
-    Jaro-Winkler-weighted token ratio + corroboration (shared lawfirm, shared
-    docket). Deterministic pair order.
+    name similarity (weak) + corroboration (strong): shared lawfirm count,
+    co-docket overlap (NOTES.md D6: contact/address fields unavailable).
+    Junk keys (bare 'ATTORNEY AT LAW', street addresses) are skipped.
     """
     from .graph import run
     filers = run(
-        "MATCH (x:Filer) RETURN x.norm_key AS nk, x.canonical_name AS name, "
-        "x.kind AS kind LIMIT $limit", limit=limit)
-    by_key = [(f["nk"], f["name"], f["kind"]) for f in filers]
+        "MATCH (x:Filer) WHERE x.norm_key IS NOT NULL "
+        "RETURN x.norm_key AS nk, x.canonical_name AS name, x.kind AS kind LIMIT $limit",
+        limit=limit)
+    by_key = [f for f in ((f["nk"], f["name"], f["kind"]) for f in filers)
+              if not is_junk(f[0])]
     by_key.sort(key=lambda t: t[0] or "")
+    keys = [k for k, _, _ in by_key]
     pairs = []
     for i, (nk1, n1, k1) in enumerate(by_key):
-        if not nk1:
-            continue
+        t1 = nk1.split()
         for nk2, n2, k2 in by_key[i + 1:]:
-            if not nk2:
+            if not (nk1[:3] == nk2[:3] or set(t1) & set(nk2.split())):
                 continue
-            # block: shared prefix or token containment (cheap prefilter)
-            if not (nk1[:3] == nk2[:3] or
-                    set(nk1.split()) & set(nk2.split())):
+            ratio = fuzz.token_set_ratio(nk1, nk2)
+            if ratio < threshold:
                 continue
-            score = fuzz.token_set_ratio(nk1, nk2) * 0.4
-            if score / 0.4 < threshold:
-                continue
-            pairs.append((nk1, nk2, round(score, 1)))
+            if (len(t1) == 1 or len(nk2.split()) == 1) and ratio < 95:
+                continue  # single-token keys need near-identity
+            pairs.append((nk1, nk2, ratio))
     if not pairs:
         return 0
     created = 0
-    for nk1, nk2, score in pairs:
+    for nk1, nk2, ratio in pairs:
+        corr = run(
+            "MATCH (a:Filer {norm_key:$nk1}), (b:Filer {norm_key:$nk2}) "
+            "OPTIONAL MATCH (a)<-[e1:FILED_BY]-(:Filing)-[:REPRESENTED_BY]->(lf:Filer),"
+            "(b)<-[e2:FILED_BY]-(:Filing)-[:REPRESENTED_BY]->(lf) "
+            "WITH a, b, count(DISTINCT lf) AS shared_lf "
+            "OPTIONAL MATCH (a)<-[:FILED_BY]-(:Filing)-[:FILED_IN]->(p1:Proceeding),"
+            "(b)<-[:FILED_BY]-(:Filing)-[:FILED_IN]->(p1) "
+            "WITH shared_lf, count(DISTINCT p1) AS shared_dk "
+            "RETURN shared_lf, shared_dk", nk1=nk1, nk2=nk2)
+        shared_lf = corr[0]["shared_lf"] if corr else 0
+        shared_dk = corr[0]["shared_dk"] if corr else 0
+        score = round(ratio * 0.4 + shared_lf * 20 + shared_dk * 5, 1)
         res = run(
             """
             MATCH (a:Filer {norm_key:$nk1}), (b:Filer {norm_key:$nk2})
-            WHERE a.norm_key < b.norm_key OR (a.norm_key = b.norm_key AND id(a) < id(b))
+            WHERE a <> b
             MERGE (a)-[r:REVIEW_PAIR]->(b)
-            ON CREATE SET r.score = $score, r.norm_version = $nv, r.status = 'open'
+            ON CREATE SET r.score = $score, r.norm_version = $nv,
+                          r.status = 'open', r.shared_lawfirms = $slf,
+                          r.shared_dockets = $sdk
             RETURN r.status AS s
-            """, nk1=nk1, nk2=nk2, score=score, nv=NORM_VERSION)
+            """, nk1=nk1, nk2=nk2, score=score, nv=NORM_VERSION,
+            slf=shared_lf, sdk=shared_dk)
         created += len(res)
     return created
 
