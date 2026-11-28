@@ -398,6 +398,19 @@ Open Internet monster). `MB_PRIORITY_DOCKETS` in
 `fetch/fetch_filings_docket.py` + `--priority` flag; sizes probed (largest
 std: 92-264 17,123; QRR dockets all ≤3,530 std).
 
+**D40 — Queue reorder: MB priority jumps the bureau-blind volume tail
+(owner challenge, 2026-11-28).** The starter queue's top-N-by-volume remnant
+(16-42 mid-walk at 78k, 96-45, 15-149, 26-131, 14-57) was paused and the
+worker restarted with `--priority` (22 MB dockets: ownership/QRR tier incl.
+06-121 moved up from the starter tail). Selection provenance acknowledged:
+the volume-ranked dockets were chosen raw (18-152 = CG net-neutrativity
+comments, 16-106 = WC CPNI privacy, 96-45 = CC universal service, 14-57 =
+Comcast/TWC merger, 15-149 = TWC/Comcast castings transfer, 26-131 = ?) —
+bureau-blind by design of the plan's task-5 wording ("6 existing +
+computed top-N"), before the owner's CFR-backed strategy (D37–D39) existed.
+The volume tail resumes (from watermarks) after the MB pass, or gets dropped
+on owner call. 16-42 is MB (navigation devices) — resumes later regardless.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

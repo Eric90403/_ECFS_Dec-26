@@ -50,6 +50,7 @@ MB_PRIORITY_DOCKETS = [
     "14-50",    # 2014 QRR (NOT 14-57 = Comcast/TWC merger; NOT 14-28 = Open Internet)
     "09-182",   # 2010 QRR (+ 07-294 companion below)
     "02-277",   # 2002 biennial ownership review
+    "06-121",   # 2006 QRR (moved from starter tail — completes the QRR lineage)
     "07-294",   # ownership diversification
     "01-235",   # broadcast/newspaper cross-ownership
     "04-256",   # JSA attribution
@@ -63,7 +64,8 @@ MB_PRIORITY_DOCKETS = [
 # Owner de-emphasized (2026-11-28): 13-249 AM radio, 05-231 part 79 captioning,
 # 97-80 nav devices, 00-67 Plug&Play, 99-25 LPFM — NOT queued unless re-scoped.
 # Owner removed (2026-11-28): 95-184, 11-43, 11-154, 95-176 — de-scoped.
-# 06-121 (2006 QRR) already in STARTER_DOCKETS.
+# 06-121 was already in STARTER_DOCKETS; moved into tier 1 so the --priority
+# pass covers the full QRR lineage (main() dedupes it on --starter).
 
 WALK_FIELD = "date_submission"
 DRAIN_FALLBACKS = ["date_disseminated"]
