@@ -335,6 +335,18 @@ graph counts legitimately exceed a docket raw file (cross-listings), so
 offline reconciliation checks set-containment, not equality; API-agg
 equality stays the online D30 check.
 
+**D35 — Transient ECFS API degradation (2026-11-28).** The backend
+intermittently answers VALID queries with "Parameters incorrectly formatted"
+(sometimes HTTP 400, sometimes HTTP 200 + text) — observed in bursts around
+11:37–11:55 PST; the identical URL succeeds before/after. First fetch()
+treated 4xx as fatal, so one blip killed a docket pass (worker log: 18-152
+and 16-106 failed twice). Fix: degradation bodies are retryable in fetch()
+— "Parameters incorrectly formatted" → 30/60/120/240/300s ladder;
+"Failed to get filing" (also the legit missing-id response) → short
+10/20/30s ladder. Akamai denials keep the 60→900s cooldown ladder. In
+combination with D31 (pass continues past per-docket failures) and
+watermark resume, a degraded window now costs minutes, not a docket.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

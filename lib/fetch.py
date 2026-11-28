@@ -29,6 +29,11 @@ BASE_HEADERS = {
 PACE_SECONDS = 0.5          # min spacing between requests (≈2 req/s per process)
 AKAMAI_COOLDOWNS = [60, 120, 240, 600, 900]  # escalating sleeps on denial
 RETRY_LIMIT = 8             # attempts per request (5xx/timeouts + cooldowns)
+# Transient API-degradation bodies (D35): the ECFS backend intermittently
+# answers VALID queries with these instead of JSON — retry, don't die.
+DEGRADE_LADDER = [30, 60, 120, 240, 300]     # "Parameters incorrectly formatted"
+DEGRADE_SOFT = [10, 20, 30]                  # "Failed to get filing" (also the
+                                             # legit missing-id response: short)
 
 _lock = threading.Lock()
 _next_ok = 0.0
@@ -51,11 +56,24 @@ class FetchError(RuntimeError):
 class AkamaiDenied(FetchError):
     pass
 
+def _degrade_sleep(body: str, degrade_hits: int) -> bool:
+    """If body is a degradation text, sleep the right ladder step and return
+    True (caller retries). Returns False for normal bodies."""
+    if "Parameters incorrectly formatted" in body:
+        time.sleep(DEGRADE_LADDER[min(degrade_hits, len(DEGRADE_LADDER) - 1)])
+        return True
+    if "Failed to get filing" in body:
+        time.sleep(DEGRADE_SOFT[min(degrade_hits, len(DEGRADE_SOFT) - 1)])
+        return True
+    return False
+
 def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
           retries: int = RETRY_LIMIT, backoff: float = 2.0, raw: bool = False) -> bytes | str:
     """GET url via curl with pinned headers. Paces requests; on Akamai denial
-    cools down AKAMAI_COOLDOWNS[i] seconds (process-wide) before retrying.
-    Retries on 5xx/timeouts; raises on persistent denial and hard 4xx.
+    cools down AKAMAI_COOLDOWNS[i] seconds (process-wide) before retrying;
+    on ECFS degradation bodies ("Parameters incorrectly formatted" /
+    "Failed to get filing") retries on the D35 ladders. Retries on
+    5xx/timeouts; raises on persistent denial and hard 4xx.
     Returns bytes (raw=True) or decoded str."""
     hdr = dict(BASE_HEADERS)
     if headers:
@@ -67,6 +85,7 @@ def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
         argv.insert(-2, f"{k}: {v}")
     last_err: Exception | None = None
     denial = 0
+    degrade = 0
     for attempt in range(retries):
         _pace()
         proc = subprocess.run(argv, capture_output=True, text=False)
@@ -74,6 +93,14 @@ def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
         tail = tail.strip()
         status = int(tail) if sep and tail.isdigit() else None
         out = body if sep else proc.stdout
+        text = out.decode("utf-8", errors="replace")
+        # transient ECFS degradation (D35): valid query, degraded answer
+        if (status == 200 or status == 400) and not text.lstrip().startswith(("{", "[")):
+            if _degrade_sleep(text, degrade):
+                degrade += 1
+                last_err = FetchError(
+                    f"API degradation (attempt {attempt + 1}): {text[:80]!r}", url=url)
+                continue
         if status == 403 and b"Access Denied" in out:
             cooldown = AKAMAI_COOLDOWNS[min(denial, len(AKAMAI_COOLDOWNS) - 1)]
             denial += 1
@@ -82,7 +109,7 @@ def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
                                     status=403, url=url)
             continue
         if status is not None and 200 <= status < 300:
-            return out if raw else out.decode("utf-8", errors="replace")
+            return out if raw else text
         if status == 403 and b"API_KEY_MISSING" in out:
             raise FetchError("API key missing/rejected", status=403, url=url)
         if status is not None and 400 <= status < 500 and status != 429:

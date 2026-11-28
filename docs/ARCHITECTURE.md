@@ -74,6 +74,11 @@ point to its decision number.
   Akamai denials are retryable with escalating 60/120/240/600/900s cooldowns.
   **One summary walker and one express worker at a time, never both at full
   tilt.** Five concurrent workers tripped sustained-denial mode on day one.
+- **Degradation retries (D35).** ECFS intermittently answers valid queries
+  with "Parameters incorrectly formatted" (400 or 200+text) in bursts;
+  fetch() retries those on 30→300s ladders ("Failed to get filing" on a
+  short 10→30s ladder — it doubles as the legit missing-id response), so a
+  degraded window costs minutes, not a docket (D31 + watermark resume).
 - **Watermark walk (D26).** Filings walk on `date_submission` (NOT
   `date_received`): ES enforces offset+limit ≤ 10,000, and comment-deadline
   batches share one identical `date_received` timestamp (a 10k+ block in
