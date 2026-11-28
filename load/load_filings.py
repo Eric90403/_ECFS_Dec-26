@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import driver
 from lib.normalize import normalize_name
+from lib.er import load_aliases
 from lib.text_hash import text_hash
 from fetch.fetch_filings_docket import to_utc
 
@@ -34,6 +35,7 @@ def docket_files() -> list[Path]:
     return files
 
 def main(docket_filter: str | None = None):
+    aliases = load_aliases()
     files = docket_files()
     if docket_filter:
         files = [f for f in files if f.parent.name == docket_filter]
@@ -67,7 +69,7 @@ def main(docket_filter: str | None = None):
                                   fl.norm_version = row.norm_version
                     ON MATCH SET fl.norm_version = COALESCE(fl.norm_version, row.norm_version)
                   MERGE (f)-[fr:FILED_BY]->(fl)
-                    ON CREATE SET fr.filer_name_raw = row.filer_name
+                    ON CREATE SET fr.filer_name_raw = row.filer_raw
                 )
                 FOREACH (_ IN CASE WHEN row.lawfirm IS NOT NULL THEN [1] ELSE [] END |
                   MERGE (lf:Filer {norm_key: row.lawfirm_norm})
@@ -99,6 +101,8 @@ def main(docket_filter: str | None = None):
                                   if p.get("name")})
                 lawfirms = r.get("lawfirms") or []
                 filers = r.get("filers") or []
+                filer_raw = filers[0].get("name") if filers else None
+                filer_norm = normalize_name(filer_raw) if filer_raw else None
                 batch.append({
                     "submission_id": sid,
                     "kind": "express" if express else "standard",
@@ -112,8 +116,9 @@ def main(docket_filter: str | None = None):
                     "dockets": dockets,
                     "lawfirm": lawfirms[0].get("name") if lawfirms else None,
                     "lawfirm_norm": normalize_name(lawfirms[0].get("name")) if lawfirms else None,
-                    "filer_name": filers[0].get("name") if filers else None,
-                    "filer_norm": normalize_name(filers[0].get("name")) if filers else None,
+                    "filer_name": aliases.get(filer_norm, filer_raw) if filer_norm else None,
+                    "filer_norm": filer_norm,
+                    "filer_raw": filer_raw,
                     "norm_version": config.NORM_VERSION,
                 })
                 if len(batch) >= 500:
