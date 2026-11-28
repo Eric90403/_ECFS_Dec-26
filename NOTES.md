@@ -150,6 +150,19 @@ exists (plan statement verified empirically).
 
 ---
 
+**D14 — Neo4j provisioning (2026-11-28).** Neo4j 5.26.0 Community +
+GDS 2.20.0 (bare `.jar` into plugins — note GDS 2026.x line targets Neo4j
+2026.x releases; the 2.20.0 line matches Neo4j 5.26; the `.jar.zip` asset does
+not exist for 2.20.0, only bare `.jar` and `.zip`). JDK: Temurin 21
+(adoptium API), both under `/mnt/data/_ECFS_/opt/`. Data at
+`/mnt/data/_ECFS_/neo4j/data`, logs `/mnt/data/_ECFS_/logs/neo4j`, bind
+127.0.0.1 only, heap 3g + pagecache 2g. Two provisioning gotchas: conf must
+NOT set both G1 and ZGC (Neo4j 5 default GC is ZGC; adding UseG1GC →
+"Multiple garbage collectors selected" crash loop), and `neo4j-admin dbms
+set-initial-password` must run BEFORE first DB start. Unit:
+`~/.config/systemd/user/neo4j-ecfs.service` (console mode, Restart=on-failure,
+enabled). Credentials in `~/_ECFS_/.env` (gitignored).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

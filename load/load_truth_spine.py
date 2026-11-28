@@ -1,0 +1,193 @@
+"""Truth-spine loader: eCFR RuleSections/Statutes, chunks_meta CITES,
+AMENDED_BY joins, ECFS staff-doc Documents (task 8).
+
+Sources (raw cache):
+- raw/ecfr/{date}/sections.jsonl  (history + current text per section)
+- /mnt/data/docs/*/chunks_meta.jsonl  (rule/statute signals per FCC doc)
+- raw ecfs-filings (staff uploads with id_edocs / delegated_authority_number)
+
+Idempotent MERGEs throughout.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from lib import config
+from lib.graph import driver, run
+
+WORKSPACE_DOC = {  # /mnt/data/docs dir -> FCC document number (cite key)
+    "fcc-14-50": "FCC-14-50",
+    "fcc-14-191": "FCC-14-191",
+    "fcc-15-78": "FCC-15-78",
+    "fcc-17-29": "FCC-17-29",
+}
+
+def stat_section(s: str) -> str:
+    return s.split("(")[0]
+
+def load_ecfr_sections() -> int:
+    root = config.RAW_ROOT / "ecfr"
+    runs = sorted(d for d in root.iterdir() if (d / "COMPLETE").exists())
+    src = runs[-1] / "sections.jsonl"
+    n = 0
+    with driver().session() as s:
+        for line in src.open():
+            r = json.loads(line)
+            hist = r.get("history") or []
+            if not hist:
+                continue
+            latest = hist[-1]
+            props = {
+                "ecfr_id": f"47 CFR {r['ecfr_id']}",
+                "section": r["ecfr_id"],
+                "title": (latest.get("name") or "")[:300] or None,
+                "part": latest.get("part"),
+                "current_text_date": r.get("current_text_date"),
+                "text": r.get("text"),
+                "amendment_count": len(hist),
+            }
+            s.execute_write(lambda tx: tx.run(
+                "MERGE (rs:RuleSection {ecfr_id:$props.ecfr_id}) SET rs = $props",
+                props=props))
+            n += 1
+    print(f"RuleSection nodes: {n}")
+    return n
+
+def load_chunks_cites() -> None:
+    docs_root = Path("/mnt/data/docs")
+    with driver().session() as s:
+        for ws_dir, fcc_doc in WORKSPACE_DOC.items():
+            meta = docs_root / ws_dir / "chunks_meta.jsonl"
+            if not meta.exists():
+                continue
+            rules, statutes = set(), set()
+            for line in meta.open():
+                m = json.loads(line)["meta"]
+                for r in m.get("rules", []):
+                    rules.add(r.split()[0].rstrip(","))
+                for st in m.get("statutes", []):
+                    statutes.add(st)
+            rows = []
+            for sec in sorted(rules):
+                rows.append({"doc": f"fcc:{fcc_doc}",
+                             "sec": f"47 CFR {sec}"})
+            s.execute_write(lambda tx: tx.run(
+                """
+                UNWIND $rows AS row
+                MERGE (d:Document {document_key: row.doc})
+                  ON CREATE SET d.doc_source = 'ecfs', d.title = $fccdoc
+                MERGE (rs:RuleSection {ecfr_id: row.sec})
+                MERGE (d)-[:CITES]->(rs)
+                """, rows=rows, fccdoc=fcc_doc))
+            if statutes:
+                strows = [{"doc": f"fcc:{fcc_doc}", "cite": st,
+                           "sec": stat_section(st)} for st in sorted(statutes)]
+                s.execute_write(lambda tx: tx.run(
+                    """
+                    UNWIND $rows AS row
+                    MERGE (d:Document {document_key: row.doc})
+                      ON CREATE SET d.doc_source = 'ecfs', d.title = $fccdoc
+                    MERGE (t:Statute {usc_cite: '47 USC ' + row.sec})
+                      ON CREATE SET t.usc_subcite = row.cite
+                    MERGE (d)-[:CITES]->(t)
+                    """, rows=strows, fccdoc=fcc_doc))
+            print(f"{ws_dir}: {len(rules)} rule sections, {len(statutes)} statute cites")
+
+def load_amended_by() -> int:
+    """Join section amendment dates to FR docs: exact (part, publication_date)."""
+    root = config.RAW_ROOT / "ecfr"
+    runs = sorted(d for d in root.iterdir() if (d / "COMPLETE").exists())
+    src = runs[-1] / "sections.jsonl"
+    created = ambiguous = 0
+    with driver().session() as s:
+        for line in src.open():
+            r = json.loads(line)
+            hist = r.get("history") or []
+            if not hist:
+                continue
+            part = hist[-1].get("part")
+            dates = sorted({h["amendment_date"] for h in hist})
+            for date in dates:
+                if date == "2016-12-15":  # eCFR baseline retro-date, not an FR event
+                    continue
+                rows = run(
+                    "MATCH (d:Document {doc_source:'fr'}) WHERE d.date = $date "
+                    "AND toString($part) IN [x IN d.cfr_parts | toString(x)] "
+                    "RETURN d.document_key AS k",
+                    date=date, part=part)
+                if len(rows) == 1:
+                    s.execute_write(lambda tx: tx.run(
+                        "MATCH (rs:RuleSection {section:$sec}), (d:Document {document_key:$k}) "
+                        "MERGE (rs)-[e:AMENDED_BY]->(d) "
+                        "ON CREATE SET e.amendment_date = $date, e.source = 'ecfr'",
+                        sec=r["ecfr_id"], k=rows[0]["k"], date=date))
+                    created += 1
+                elif len(rows) > 1:
+                    ambiguous += 1
+    print(f"AMENDED_BY edges: {created} ({ambiguous} ambiguous date+part joins skipped)")
+    return created
+
+def load_staff_docs() -> int:
+    """ECFS staff uploads (id_edocs) -> Document nodes + IN_PROCEEDING."""
+    root = config.RAW_ROOT / "ecfs-filings"
+    seen = set()
+    n = 0
+    with driver().session() as s:
+        def flush(rows):
+            s.execute_write(lambda tx: tx.run(
+                """
+                UNWIND $rows AS row
+                MERGE (d:Document {document_key: row.key})
+                  SET d.doc_source = 'ecfs', d.title = row.title,
+                      d.date = row.date, d.doc_number = row.doc_number,
+                      d.doc_type = row.type
+                WITH d, row
+                UNWIND row.dockets AS dk
+                MERGE (p:Proceeding {bureau_id: dk})
+                MERGE (d)-[:IN_PROCEEDING]->(p)
+                """, rows=rows))
+        rows = []
+        for d in sorted(root.iterdir()):
+            if not d.is_dir():
+                continue
+            for f in sorted(d.glob("*.jsonl")):
+                for line in f.open():
+                    r = json.loads(line)
+                    id_edocs = r.get("id_edocs")
+                    if not id_edocs or id_edocs in seen:
+                        continue
+                    seen.add(id_edocs)
+                    rows.append({
+                        "key": f"edocs:{id_edocs}",
+                        "title": ((r.get("documents") or [{}])[0].get("filename")
+                                  or None),
+                        "date": r.get("date_disseminated"),
+                        "doc_number": r.get("delegated_authority_number"),
+                        "type": (r.get("submissiontype") or {}).get("short"),
+                        "dockets": sorted({p.get("name")
+                                           for p in (r.get("proceedings") or [])
+                                           if p.get("name")}),
+                    })
+                    if len(rows) >= 500:
+                        flush(rows); n += len(rows); rows = []
+        if rows:
+            flush(rows); n += len(rows)
+    print(f"staff/EDOCS Document nodes: {n}")
+    return n
+
+if __name__ == "__main__":
+    load_ecfr_sections()
+    load_chunks_cites()
+    load_amended_by()
+    load_staff_docs()
+    for q, label in [
+        ("MATCH (rs:RuleSection) RETURN count(rs) AS c", "RuleSection"),
+        ("MATCH (t:Statute) RETURN count(t) AS c", "Statute"),
+        ("MATCH (:Document)-[:CITES]->(rs:RuleSection) RETURN count(*) AS c", "CITES(RuleSection)"),
+        ("MATCH (rs)-[:AMENDED_BY]->(:Document) RETURN count(*) AS c", "AMENDED_BY"),
+        ("MATCH (d:Document {doc_source:'ecfs'}) RETURN count(d) AS c", "ecfs Document"),
+    ]:
+        print(label, run(q)[0]["c"])

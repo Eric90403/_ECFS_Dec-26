@@ -63,10 +63,14 @@ def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
 
 def fetch_json(url: str, **kw) -> dict | list:
     out = fetch(url, **kw)
+    if not out.lstrip().startswith(("{", "[")):
+        # ECFS serves some errors as HTTP 200 text bodies (e.g.
+        # "Failed to get filing", "Parameters incorrectly formatted.")
+        raise FetchError(f"non-JSON API response from {url}: {out[:120]!r}", url=url)
     try:
         return json.loads(out)
     except json.JSONDecodeError as e:
-        raise FetchError(f"non-JSON response from {url}: {out[:120]!r}", url=url) from e
+        raise FetchError(f"bad JSON from {url}: {out[:120]!r}", url=url) from e
 
 def save(url: str, dest: Path, **kw) -> Path:
     """fetch and write raw bytes; dest parent created. Returns dest."""
