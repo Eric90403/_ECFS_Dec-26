@@ -40,8 +40,23 @@ FCC-side document chain.
 the /mnt/data RAG stack), research API `ecfs-research.service` (:8005, read
 only), systemd timers for the five ETL workers (see plan table).
 
-## Status
+## Status (2026-11-28)
 
-Task-0 probe complete — see NOTES.md D1–D13 before touching the API
-(Akamai header gate, broken date filters, express text field location, EDOCS
-reality). Nothing else is implemented yet; ordered tasks 1–12 in the plan.
+- **Task 0 probe** complete — NOTES.md D1–D13 (Akamai gate, endpoint syntax,
+  schema pins, express text location, EDOCS reality, FR/eCFR spine verified).
+- **Neo4j 5.26 + GDS 2.20** running (`neo4j-ecfs.service`), schema installed.
+- **Tier 1**: 20,279 Proceeding nodes loaded (all ECFS), idempotent.
+- **Tier 2**: summaries fetched for corpus dockets + 02-278 + more in
+  progress (starter set = top-10 + 7 corpus dockets, minus 17-108/14-28
+  deferred per plan; D22). Express text grind running (D20).
+- **ER v1**: normalizer + exact norm_key merge; 41 REVIEW_PAIR candidates
+  queued for Eric's review (`queries/09-er-review-queue.cypher`).
+- **Truth spine**: 10,000 FR docs → Documents/Rulemakings/COMPRISES; 170
+  RuleSections w/ eCFR text + 438 AMENDED_BY edges; chunks_meta CITES wired.
+- **Research API** live at :8005 (`ecfs-research.service`): /rulemaking,
+  /docket, /filer, /rule, /coalition — read-only.
+- **ETL**: daily 05:30 + weekly Mon 04:30 timers, backup daily 03:30.
+
+Acceptance test (Quadrennial Regulatory Review dossier) runs once the
+starter-docket grind + express grind finish; MB 22-459 already resolves via
+`/rulemaking/rin:…` or FR doc fr:2025-20001.

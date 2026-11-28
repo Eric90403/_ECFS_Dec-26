@@ -163,6 +163,69 @@ set-initial-password` must run BEFORE first DB start. Unit:
 `~/.config/systemd/user/neo4j-ecfs.service` (console mode, Restart=on-failure,
 enabled). Credentials in `~/_ECFS_/.env` (gitignored).
 
+## Implementation decisions (2026-11-28 session)
+
+**D15 — Truth-spine keying.** Empirically, most FCC FR docs carry NO RIN
+(D13; e.g. the 2022 QRR NPRM). Rulemaking nodes: `rin:<RIN>` when a FR doc
+has one; otherwise per-doc `fronly:<fr document_number>` holding COMPRISES to
+its dockets. Clustering no-RIN docs (legacy-child lineage) is v2; edges stay
+provenance-tagged and never title-parsed. FR `docket_ids` strings parse as
+`<bureau> Docket No. NN-NNN`; `FCC NN-NN` / `FR ID` strings are skipped.
+
+**D16 — ECFS filings API coverage caveat.** Keyless search covers current
++filing-history indexes but per-docket counts from `aggregations.express_comment`
+are the truth (e.g. 03-185 = 627; 12-268 = 13,937; 02-278 = 112,168). The
+watermark walk with block-drain reproduces agg counts exactly (03-185 627 ✓,
+12-268 13,937 ✓, 02-278 112,169 = agg 112,168 + 1 non-disseminated record).
+ECFS APIs serve HTTP 200 text bodies for some errors ("Failed to get filing",
+"Parameters incorrectly formatted.") — `lib/fetch.py` raises on non-JSON.
+
+**D17 — FR API fields quirk.** `fields[]` must be sent as REPEATED params
+built from a list of tuples; a dict overwrites and the API silently returns
+one field. Deep paging past FR's 10,000-result cap needs the response's
+`next_page_url` (search_after_cursor embedded) — our fetch follows it. FR's
+own count for FCC docs is exactly 10,000 (the API cap); full FCC FR history
+exceeds this → future syncs should add publication-date windows.
+
+**D18 — eCFR join normalization.** FR `cfr_references[].part` and eCFR
+`part` values mix string/int in JSON → AMENDED_BY joins compare via
+`toString()` in Cypher. eCFR baseline retro-date 2016-12-15 is not an FR
+event and is excluded. Validated: 73.3572 AMENDED_BY chain now includes
+82 FR 18240 (FCC-17-29 R&O) plus 5 later amendments.
+
+**D19 — Filing-ADDRESSES deferred.** No `rule_parts[]`/contact/address
+fields exist in today's ECFS API (D6). chunks_meta.jsonl rule/statute
+signals attach to FCC DOCUMENTS, not filings → they become
+`Document-CITES→RuleSection/Statute` edges (loaded), and Filing-ADDRESSES
+stays a v2 item (needs PDF OCR). Plan validation item "ADDRESSES populated
+from rule_parts[]" is superseded by this decision.
+
+**D20 — Express campaign grind design.** Express `text_data` is detail-
+endpoint-only (D6) → campaigns hash via a sharded background grinder
+(`fetch/fetch_express_text.py --shard i N`, 4 shards ≈ 13 rec/s; 02-278's
+104,310 express ≈ 2.2 h). Appendix-only raw cache; loaders re-apply hashes
+idempotently on each run. Sub-threshold groups stay individual by design;
+recompute is pure Cypher (`load/compute_campaigns.py`).
+
+**D21 — Backup procedure.** Community edition has no online dump and no
+STOP DATABASE command → `load/backup_db.sh` stops the neo4j-ecfs.service
+unit, dumps, restarts (03:30 daily timer; keep 14 dumps). Verified:
+11.5 MB dump at 09:38.
+
+**D22 — Starter docket set (v1).** Top-10 by filing count from the API's
+`proceedings_name` aggregation + the 7 /mnt/data corpus dockets; >1M
+monsters 17-108 (23.95M) and 14-28 (2.19M) DEFERRED per plan task 5
+(campaign hashing for those needs ~24M detail fetches — revisit after v1
+grind proves out). Starter list in `fetch/fetch_filings_docket.py`.
+
+**D23 — Known loader fix discipline.** Session bug log (kept for reuse
+rationale): (a) `[gte]` needs paired `[lte]`; (b) watermark normalization to
+UTC (records mix -04:00/-05:00 offsets; query API compares UTC); (c)
+identical-timestamp blocks (comment deadlines) need offset drain inside an
+exact [ts,ts] window or records drop silently; (d) FR repeated-fields dict
+overwrite; (e) closed-session loader flush crashes hidden by 2>/dev/null —
+never pipe loader stderr to /dev/null when validating.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

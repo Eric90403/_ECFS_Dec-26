@@ -60,13 +60,24 @@ def main(docket_filter: str | None = None):
                 MERGE (p:Proceeding {bureau_id: dk})
                 MERGE (f)-[r:FILED_IN]->(p)
                 WITH f, row
-                WHERE row.lawfirm IS NOT NULL
-                MERGE (lf:Filer {norm_key: row.lawfirm_norm})
-                  ON CREATE SET lf.canonical_name = row.lawfirm, lf.kind = 'law_firm',
-                                lf.norm_version = row.norm_version
-                  ON MATCH SET lf.norm_version = COALESCE(lf.norm_version, row.norm_version)
-                MERGE (f)-[lr:REPRESENTED_BY]->(lf)
-                  ON CREATE SET lr.filer_name_raw = row.lawfirm
+                WHERE row.lawfirm IS NOT NULL OR row.filer_name IS NOT NULL
+                FOREACH (_ IN CASE WHEN row.filer_name IS NOT NULL THEN [1] ELSE [] END |
+                  MERGE (fl:Filer {norm_key: row.filer_norm})
+                    ON CREATE SET fl.canonical_name = row.filer_name,
+                                  fl.norm_version = row.norm_version
+                    ON MATCH SET fl.norm_version = COALESCE(fl.norm_version, row.norm_version)
+                  MERGE (f)-[fr:FILED_BY]->(fl)
+                    ON CREATE SET fr.filer_name_raw = row.filer_name
+                )
+                FOREACH (_ IN CASE WHEN row.lawfirm IS NOT NULL THEN [1] ELSE [] END |
+                  MERGE (lf:Filer {norm_key: row.lawfirm_norm})
+                    ON CREATE SET lf.canonical_name = row.lawfirm, lf.kind = 'law_firm',
+                                  lf.norm_version = row.norm_version
+                    ON MATCH SET lf.norm_version = COALESCE(lf.norm_version, row.norm_version),
+                                 lf.kind = CASE WHEN lf.kind IS NULL THEN 'law_firm' ELSE lf.kind END
+                  MERGE (f)-[lr:REPRESENTED_BY]->(lf)
+                    ON CREATE SET lr.filer_name_raw = row.lawfirm
+                )
                 """, rows=rows))
         def flush_filings(rows):
             s.execute_write(lambda tx: tx.run(
@@ -86,6 +97,8 @@ def main(docket_filter: str | None = None):
                 express = r.get("express_comment") == 1
                 dockets = sorted({p.get("name") for p in (r.get("proceedings") or [])
                                   if p.get("name")})
+                lawfirms = r.get("lawfirms") or []
+                filers = r.get("filers") or []
                 batch.append({
                     "submission_id": sid,
                     "kind": "express" if express else "standard",
@@ -97,8 +110,10 @@ def main(docket_filter: str | None = None):
                     "id_edocs": r.get("id_edocs"),
                     "doc_number": r.get("delegated_authority_number") or None,
                     "dockets": dockets,
-                    "lawfirm": (r.get("lawfirms") or [{}])[0].get("name") if r.get("lawfirms") else None,
-                    "lawfirm_norm": normalize_name(r["lawfirms"][0].get("name")) if r.get("lawfirms") else None,
+                    "lawfirm": lawfirms[0].get("name") if lawfirms else None,
+                    "lawfirm_norm": normalize_name(lawfirms[0].get("name")) if lawfirms else None,
+                    "filer_name": filers[0].get("name") if filers else None,
+                    "filer_norm": normalize_name(filers[0].get("name")) if filers else None,
                     "norm_version": config.NORM_VERSION,
                 })
                 if len(batch) >= 500:
@@ -111,21 +126,30 @@ def main(docket_filter: str | None = None):
     text_root = config.RAW_ROOT / "ecfs-filing-text"
     if text_root.exists():
         rows = []
-        for f in sorted(text_root.glob("*.jsonl")):
-            for line in f.open():
-                d = json.loads(line)
-                body = d.get("text_data")
-                if body is None:
-                    continue
-                rows.append({
-                    "submission_id": d["id_submission"],
-                    "text_hash": text_hash(body),
-                    "description": (body or "")[:300] or None,
-                })
-                if len(rows) >= 500:
-                    flush_filings(rows); rows = []
-        if rows:
-            flush_filings(rows)
+        with driver().session() as s:
+            def flush_text(rows):
+                s.execute_write(lambda tx: tx.run(
+                    """
+                    UNWIND $rows AS row
+                    MERGE (f:Filing {submission_id: row.submission_id})
+                    SET f.text_hash = coalesce(row.text_hash, f.text_hash),
+                        f.description = coalesce(row.description, f.description)
+                    """, rows=rows))
+            for f in sorted(text_root.glob("*.jsonl")):
+                for line in f.open():
+                    d = json.loads(line)
+                    body = d.get("text_data")
+                    if body is None:
+                        continue
+                    rows.append({
+                        "submission_id": d["id_submission"],
+                        "text_hash": text_hash(body),
+                        "description": (body or "")[:300] or None,
+                    })
+                    if len(rows) >= 500:
+                        flush_text(rows); rows = []
+            if rows:
+                flush_text(rows)
         print("express text hashes applied")
 
     for q, label in [

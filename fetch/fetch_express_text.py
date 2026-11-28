@@ -82,15 +82,21 @@ def main():
     args = sys.argv[1:]
     docket = None
     max_n = None
+    shard = None  # (index, count) — process ids where idx % count == index
     i = 0
     while i < len(args):
         if args[i] == "--docket":
             docket = args[i + 1]; i += 2
         elif args[i] == "--max":
             max_n = int(args[i + 1]); i += 2
+        elif args[i] == "--shard":
+            shard = (int(args[i + 1]), int(args[i + 2])); i += 3
         else:
             i += 1
     ids = pending_express(docket=docket)
+    if shard:
+        idx, count = shard
+        ids = [sid for n, sid in enumerate(ids) if n % count == idx]
     fetch_texts(ids, max_n)
 
 if __name__ == "__main__":

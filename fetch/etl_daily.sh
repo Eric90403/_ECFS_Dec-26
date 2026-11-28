@@ -1,0 +1,31 @@
+#!/bin/bash
+# Daily ETL runner (task 11): fetch + load in one pass, loud failures.
+# Timers invoke this; each stage logs to /mnt/data/_ECFS_/logs/etl-<stage>.log
+set -u
+export PATH=/home/eric/_ECFS_/venv/bin:$PATH
+LOG=/mnt/data/_ECFS_/logs
+mkdir -p "$LOG"
+stamp=$(date -Is)
+echo "=== $stamp" >> "$LOG/etl-run.log"
+
+fail() { echo "ETL FAIL at $1: $2" >> "$LOG/etl-run.log"; systemctl --user list-timers >/dev/null 2>&1; exit 1; }
+
+# 1. filings sync (watermark per docket; resumable)
+/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/fetch/fetch_filings_docket.py --starter \
+  >> "$LOG/etl-filings-fetch.log" 2>&1 || fail filings-fetch "$?"
+
+# 2. proceedings weekly handled by separate timer; daily: skip
+
+# 3. FR sync (daily)
+/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/fetch/fetch_fr.py \
+  >> "$LOG/etl-fr-fetch.log" 2>&1 || fail fr-fetch "$?"
+
+# 4. load filings + express text into graph
+/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/load/load_filings.py \
+  >> "$LOG/etl-load-filings.log" 2>&1 || fail load-filings "$?"
+
+# 5. campaigns recompute
+/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/load/compute_campaigns.py \
+  >> "$LOG/etl-campaigns.log" 2>&1 || fail campaigns "$?"
+
+echo "ETL OK $stamp" >> "$LOG/etl-run.log"
