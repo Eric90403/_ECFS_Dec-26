@@ -2,7 +2,7 @@
 
 Status: living document; changes to this file must bump `norm_version` /
 spec versions in `lib/config.py` and append a decision to `../NOTES.md`.
-Node/edge counts below are a snapshot (2026-11-28, mid-grind).
+Node/edge counts below are a snapshot (2026-11-28 ~11:12 PST, mid-grind; refresh via the audit queries in ARCHITECTURE.md).
 
 ## Namespaces and keys
 
@@ -23,8 +23,8 @@ Node/edge counts below are a snapshot (2026-11-28, mid-grind).
 | Label | Count | Carries |
 |---|---|---|
 | Proceeding | 20,480 | title, kind (R/D), created/closed/NPRM/R&O dates, sunshine window, exparte flag, face_card_id |
-| Filing | 262,293 | kind `standard`/`express`, type (ECFS short), date_received/submission/disseminated (UTC, D26), is_staff_upload, id_edocs, doc_number, text_hash, description, norm_version |
-| Filer | 134,476 | canonical_name, kind (`law_firm` or null), norm_version. **Known wrong: includes 2,726 staff/bureau pseudo-filers** |
+| Filing | 303,581 | kind `standard`/`express`, type (ECFS short), date_received/submission/disseminated (UTC, D26), is_staff_upload, id_edocs, doc_number, text_hash, description, norm_version |
+| Filer | 134,740 | canonical_name, kind (`law_firm` or null), norm_version. **Known wrong: includes 2,726 staff/bureau pseudo-filers** |
 | Document | 21,640 | doc_source (`fr`/`ecfs`), fr_document_number, doc_type (FR vocabulary), date, citation, title, url, action, cfr_parts, rin, doc_number |
 | Rulemaking | 7,807 | rin, name |
 | RuleSection | 183 | section, part, title, current_text_date, text (**truncated at 5,000 chars — known wrong**), amendment_count |
