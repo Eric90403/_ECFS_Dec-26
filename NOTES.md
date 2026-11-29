@@ -559,6 +559,20 @@ the run aborted at step 1; data was already complete (30/31 VERIFIED in
 that log); current script handles exactly this class. Gate going forward:
 tests/ + tools/validate_graph.py green before any load is trusted.
 
+**D49 — Owner-supplied document intake (2026-11-29 night, Dec 17 draft R&O).**
+Drafts released on the FCC open-meeting page are NOT on ECFS and reach the FR
+spine only AFTER adoption — so the Dec 17, 2026 QRR draft R&O (22-459) enters
+via a new provenance class: owner-supplied. `load/load_owner_docs.py`: copies
+the file byte-identical into `raw/owner-docs/<event>/` (manifest.csv sidecar
+with file/docket/doc-number/title/date/status), extracts text when pdftotext
+exists, MERGEs Document {document_key: 'owner:<doc-number|stem>',
+doc_source:'owner', status:'DRAFT', doc_type, provenance:'owner-supplied'} +
+IN_PROCEEDING {source:'owner'}. status='DRAFT' marks it un-adopted; when
+the adopted R&O hits FR, the spine supersedes it (key namespaces differ by
+design; a SAME-AS/ADOPTED_AS link is a v2 decision if Eric wants it).
+Intake: drop the PDF in raw/owner-docs/2026-12-17-openmeeting/ and run the
+loader (or pass the path + metadata on CLI).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
