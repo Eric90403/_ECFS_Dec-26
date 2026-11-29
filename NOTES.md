@@ -527,6 +527,22 @@ Validation 8/8 PASS. Rule going forward: re-block NEVER deletes rejected
 pairs (block_candidates MERGE ON CREATE preserves them — the manual
 `DELETE r` before re-blocking was the mistake).
 
+**D47 — Round-2/3 ER review COMPLETE (owner, 2026-11-29 evening).** Full
+2,098-pair worksheet labeled by Eric (496 same / 1,364 diff / 238 coalition —
+307 hand-marked + rules-derived prefill audited by class, D46/D47 tooling:
+propagate_review_rules.py). Applied via apply_review_decisions.py (retargeted
+to review_queue_round3.csv): pair ledger approved=19 / rejected=1,862 /
+open=0 (approved edges survive only where both nodes persist; merged sources
+DETACH DELETEd), alias rows 598 (410 live targets; remainder inert —
+canonical strings are display names, normalizing to targets that predate or
+postdate the scoped graph). JOINT_MEMBER: 43 edges across 22 coalitions
+(Microsoft verified: solo 117 + 2 coalitions). Post-apply W2 caught 8
+merge-shell Filers (canonical_name-only nodes with zero filings — ESA seed
+re-manufactured by an alias row, 5 Hubbard/Scripps "canonical" shortcuts,
+etc.): pruned, VALIDATION PASSED 8/8. ER layer v1 is now FULLY OWNER-
+ADJUDICATED: 580+1,864 = 2,444+ pair decisions on record; queue empty.
+Rounds archived: review_queue_round1_marked.csv, review_queue_round3.csv.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

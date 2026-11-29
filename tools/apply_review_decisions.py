@@ -26,9 +26,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib.er import ALIAS_CSV, add_alias
+from lib.normalize import normalize_name
 from lib.graph import run
 
-SHEET = Path(__file__).resolve().parent.parent / "review_queue_open.csv"
+SHEET = Path(__file__).resolve().parent.parent / "review_queue_round3.csv"
 
 def main() -> int:
     if not SHEET.exists():
