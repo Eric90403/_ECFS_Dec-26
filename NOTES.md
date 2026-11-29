@@ -573,6 +573,25 @@ design; a SAME-AS/ADOPTED_AS link is a v2 decision if Eric wants it).
 Intake: drop the PDF in raw/owner-docs/2026-12-17-openmeeting/ and run the
 loader (or pass the path + metadata on CLI).
 
+**D49 addendum — the Dec 17 draft is the FULL ORDER TEXT (owner correction).**
+The dropped PDF (DOC-427549A1_DRAFT, 74 pages) is not just the fact sheet:
+page 1 = Fact Sheet, then the complete draft REPORT AND ORDER (FCC-CIRC
+2612-03, "Adopted: [ ] / Released: [ ]" bracketed — draft markers), 129
+numbered paragraphs, TABLE OF CONTENTS, then APPENDIX A (Final Rules —
+amends § 73.3555 (a),(b) + Notes 6/7/11: the Local Radio Ownership Rule text,
+45+-station markets get up to 8 commercial stations, 30-44 markets relaxed),
+APPENDIX B (RFA Analysis), APPENDIX C (RIA). Substantive: modifies Local
+Radio Ownership Rule + Local Television Ownership Rule, retains Dual
+Network Rule (big-four prohibition). Graph corrected: doc_type=DRAFT R&O,
+title/structure/pages recorded; AMENDS {status:'DRAFT'} -> 47 CFR 73.3555
+(only the radio rule is amended in Appendix A; the TV rule changes ride in
+the body text, not Appendix A amendments — 73.3622 appears nowhere, the
+TV ownership rule is in § 73.3622-era numbering only pre-2020s; verify
+against eCFR at adoption); CITES rewired from the order text (8 sections +
+7 statutes), provenance labels corrected from 'fact-sheet text' to
+'draft R&O text'. The /rule/73.3555/history endpoint now shows the draft
+in the amendment chain alongside the adopted FR cites.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
