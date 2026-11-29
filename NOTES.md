@@ -543,6 +543,22 @@ etc.): pruned, VALIDATION PASSED 8/8. ER layer v1 is now FULLY OWNER-
 ADJUDICATED: 580+1,864 = 2,444+ pair decisions on record; queue empty.
 Rounds archived: review_queue_round1_marked.csv, review_queue_round3.csv.
 
+**D48 — Test gate (2026-11-29 evening).** pytest suite in tests/: test_unit
+(8 — normalization specs incl. the D48 control-char finding), test_service
+(7 — every research API endpoint incl. 404s), test_loaders (3 — loader
+re-run is a graph no-op, staff FILED_BY zero, express hash re-derivation).
+Full suite 18/18 PASS + validation 8/8. The suite found one real defect:
+normalize_text STRIPPED control chars (tab/newline) instead of folding to
+spaces — "A<TAB>B" hashed equal to "AB" (collision). Fixed: Cc/Cf fold to
+one space; NORM_VERSION bumped 1→2 (all Filer/filing norm_version fields
+re-derive on next load; no express text hashes survive D38 so no re-hash
+backlog). Also traced the 05:30 ETL "FAIL at filings-fetch: 2": 92-264's
+verification probe hit a 22-min degradation window (16 attempts) and the
+timer ran the PRE-D44 script (warn+continue landed later that morning) so
+the run aborted at step 1; data was already complete (30/31 VERIFIED in
+that log); current script handles exactly this class. Gate going forward:
+tests/ + tools/validate_graph.py green before any load is trusted.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

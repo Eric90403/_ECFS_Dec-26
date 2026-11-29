@@ -16,7 +16,17 @@ _PUNCT_MAP = {
 
 def normalize_text(s: str) -> str:
     s = unicodedata.normalize("NFKC", s or "")
-    s = "".join(ch for ch in s if unicodedata.category(ch)[0] != "C" or ch == " ")
+    # control chars fold to ONE space each (D48): stripping them entirely
+    # made "A\tB" collide with "AB" in the hash. Cc + Cf categories fold;
+    # a literal space is already the fold target.
+    out = []
+    for ch in s:
+        cat = unicodedata.category(ch)[0]
+        if cat in ("C",) and ch != " ":
+            out.append(" ")
+        else:
+            out.append(ch)
+    s = "".join(out)
     s = "".join(_PUNCT_MAP.get(ch, ch) for ch in s)
     s = s.lower()
     return " ".join(s.split())

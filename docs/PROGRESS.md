@@ -23,7 +23,7 @@ Data model: `DATA_MODEL.md`. Last updated: 2026-11-28 ~11:12 PST.
 | 9 — research API | **done (v1 endpoints)** | :8005 systemd service, read-only; `/health`, `/rulemaking/{key}/dossier` (+sibling_rulemakings), `/docket/{id}/dossier`, `/filer/{name}/profile`, `/rule/{section}/history`, `/coalition/{seed}` (GDS Louvain+PageRank) — all smoke-tested |
 | 10 — analysis starter kit | **done (10 queries)** | `queries/01..10*.cypher` — top filers, coalitions, bureau workload, type timeline, cross-docket participation, campaign-vs-standard, rulemaking dossier, rule history, ER queue, shared counsel |
 | 11 — incremental sync | **done** | `ecfs-etl-daily.timer` (05:30), `ecfs-etl-weekly.timer` (Mon 04:30), resumable watermarks; done-state re-walk semantics (D26) |
-| 12 — validation & ops | **mostly done** | backup verified (11.5 MB dump, keep-14); `tools/validate_graph.py` (D34) — 8 invariant checks, all passing, wired into daily ETL as a blocking step; D30 `filingstatus` reconciliation in the grind cycle; pending: ER 30-pair final review (02-278 campaign spot-check retired with D38/D41) |
+| 12 — validation & ops | **gate complete (D48)** | backup verified (11.5 MB dump, keep-14); `tools/validate_graph.py` (D34) — 8 invariant checks, all passing, wired into daily ETL as a blocking step; D30 `filingstatus` reconciliation in the grind cycle; pending: ER 30-pair final review (02-278 campaign spot-check retired with D38/D41) |
 
 ## Deferred (planned, not failures)
 

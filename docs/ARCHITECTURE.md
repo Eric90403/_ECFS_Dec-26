@@ -126,6 +126,15 @@ docket never skips the load+validate of the rest).
   MB/broadcast/cable docket ranking from the truth spine (47 CFR parts
   73/74/76/78/79); re-run as the FR spine grows.
 
+## Test + validation gates (D48)
+
+- `venv/bin/python -m pytest tests/ -q` — 18 tests: unit (normalization
+  specs), service (all API endpoints + 404s), loaders (idempotency no-op,
+  staff-FILED_BY zero, hash re-derivation). Must pass clean.
+- `venv/bin/python tools/validate_graph.py` — 8 graph invariants (below).
+- Both run nightly at the end of `etl_daily.sh` (blocking) — a red gate
+  means the run's loads are NOT to be trusted.
+
 ## Validation gates (run before trusting any load)
 
 1. Per-docket count == ECFS `aggregations.express_comment` sum, split by
