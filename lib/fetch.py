@@ -28,11 +28,13 @@ BASE_HEADERS = {
 
 PACE_SECONDS = 0.5          # min spacing between requests (≈2 req/s per process)
 AKAMAI_COOLDOWNS = [60, 120, 240, 600, 900]  # escalating sleeps on denial
-RETRY_LIMIT = 8             # attempts per request (5xx/timeouts + cooldowns)
+RETRY_LIMIT = 16            # attempts per request — must outlast observed
+                            # degradation WINDOWS (92-264 burned the old 8
+                            # inside one burst; D35 addendum)
 # Transient API-degradation bodies (D35): the ECFS backend intermittently
 # answers VALID queries with these instead of JSON — retry, don't die.
 DEGRADE_LADDER = [30, 60, 120, 240, 300]     # "Parameters incorrectly formatted"
-DEGRADE_SOFT = [10, 20, 30]                  # "Failed to get filing" (also the
+DEGRADE_SOFT = [30, 60, 120, 300, 600]       # "Failed to get filing" (also the
                                              # legit missing-id response: short)
 
 _lock = threading.Lock()

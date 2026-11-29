@@ -75,8 +75,14 @@ MB_PRIORITY_DOCKETS = [
 # 06-121 was already in STARTER_DOCKETS; moved into tier 1 so the --priority
 # pass covers the full QRR lineage (main() dedupes it on --starter).
 
-WALK_FIELD = "date_submission"
-DRAIN_FALLBACKS = ["date_disseminated"]
+WALK_FIELD = "date_submission"          # primary walk field (distinct per filing; D26)
+FALLBACK_FIELD = "date_received"         # RIPS-era rewalk field (D43)
+DRAIN_FALLBACKS = ["date_submission", "date_disseminated", "date_received"]
+# intra-block drain cascade (D43): when an identical-timestamp block on the
+# walk field exceeds the ES offset cap, drain it by whichever other date
+# field is non-null + distinct in the block. Order: submission (distinct
+# per filing), disseminated, received. 92-264's 10k-record 2005-07-26 RIPS
+# block (null disseminated) drains on date_submission.
 LTE_SENTINEL = "2999-12-31T00:00:00.000Z"
 OFFSET_CAP = 9900  # ES max_result_window 10000 with limit 100
 
@@ -112,7 +118,31 @@ def _query(docket: str, sort_field: str, gte: str | None, lte: str,
         params += f"&{date_field}=%5Bgte%5D{gte}%5Blte%5D{lte}"
     return fetch_json(f"{config.ECFS_BASE}/filings?{params}").get("filing") or []
 
+def _unique_ids(docket: str) -> int:
+    n = set()
+    for f in sorted((config.RAW_ROOT / "ecfs-filings" / docket).glob("*.jsonl")):
+        for line in f.open():
+            try:
+                n.add(str(json.loads(line)["id_submission"]))
+            except Exception:
+                pass
+    return len(n)
+
+def _agg_total(docket: str) -> int:
+    data = fetch_json(f"{config.ECFS_BASE}/filings?proceedings.name={docket}"
+                      "&limit=1&aggregations=filingstatus_description")
+    return sum(b["doc_count"] for b in
+               ((data.get("aggregations") or {}).get("filingstatus_description")
+                or {}).get("buckets", []))
+
 def fetch_docket(docket: str) -> None:
+    """Self-verifying walk (D43): walk on date_submission; compare unique raw
+    ids vs the filingstatus aggregation (D30 truth); if short (RIPS-era
+    records carry NO date_submission and are invisible to that filter —
+    92-260 finished at 100/537), rewalk on date_received (null-date_received
+    modern records are conversely invisible to it — the two passes union to
+    full coverage; the loader MERGEs duplicates). Still short -> raise loud.
+    """
     out, state_file = docket_dir(docket)
     state = {"watermark": None, "records": 0, "docket": docket}
     if state_file.exists():
@@ -121,10 +151,33 @@ def fetch_docket(docket: str) -> None:
         # re-walks from the watermark to pick up new filings (D26); duplicates
         # in the append-only cache are fine (loader MERGEs by submission_id).
         # A watermark from a different walk field is meaningless — reset it.
-        if state.get("walk") not in (None, WALK_FIELD):
+        if state.get("walk") not in (None, WALK_FIELD, FALLBACK_FIELD):
             state["watermark"] = None
         state["done"] = False
-    state["walk"] = WALK_FIELD
+    state.setdefault("walk", WALK_FIELD)
+    _walk(docket, state)
+    agg = _agg_total(docket)
+    uniq = _unique_ids(docket)
+    if uniq < agg and state["walk"] == WALK_FIELD:
+        print(f"{docket}: walk on {WALK_FIELD} got {uniq:,} unique vs agg {agg:,}"
+              f" — rewalking on {FALLBACK_FIELD} (null-{WALK_FIELD} RIPS tail, D43)")
+        state["walk"] = FALLBACK_FIELD
+        state["watermark"] = None
+        _walk(docket, state)
+        uniq = _unique_ids(docket)
+    if uniq < agg:
+        raise RuntimeError(
+            f"{docket}: even the {FALLBACK_FIELD} rewalk is short — "
+            f"unique {uniq:,} vs filingstatus agg {agg:,}. Records are being "
+            f"missed silently; do NOT trust this docket's load.")
+    state["done"] = True
+    state["agg"] = agg
+    state_file.write_text(json.dumps(state) + "\n")
+    print(f"{docket}: VERIFIED COMPLETE — {uniq:,} unique raw ids == agg {agg:,}")
+
+def _walk(docket: str, state: dict) -> None:
+    out, state_file = docket_dir(docket)
+    walk_field = state["walk"]
     limit = config.PAGE_LIMIT
     fh = out.open("a")
 
@@ -139,19 +192,19 @@ def fetch_docket(docket: str) -> None:
     try:
         while True:
             wm = state["watermark"]
-            recs = _query(docket, WALK_FIELD, wm, LTE_SENTINEL, WALK_FIELD, 0, limit)
+            recs = _query(docket, walk_field, wm, LTE_SENTINEL, walk_field, 0, limit)
             if not recs:
                 state["done"] = True
                 break
             write(recs)
-            ts_last = max(to_utc(r.get(WALK_FIELD)) for r in recs)
-            n_last = sum(1 for r in recs if to_utc(r.get(WALK_FIELD)) == ts_last)
+            ts_last = max(to_utc(r.get(walk_field)) for r in recs)
+            n_last = sum(1 for r in recs if to_utc(r.get(walk_field)) == ts_last)
             # drain the trailing identical-timestamp block
             drain_field = WALK_FIELD
             off = n_last
             while True:
-                block = _query(docket, WALK_FIELD, ts_last, ts_last,
-                               WALK_FIELD, off, limit)
+                block = _query(docket, walk_field, ts_last, ts_last,
+                               walk_field, off, limit)
                 if not block:
                     break
                 write(block)
@@ -176,8 +229,7 @@ def fetch_docket(docket: str) -> None:
                 save_state()
                 print(f"{docket}: {state['records']} records (wm {ts_last})")
             if len(recs) < limit and n_last < limit:
-                state["done"] = True
-                break
+                break  # window drained (caller verifies vs agg — D43)
             if state["records"] > config.EXCLUDE_FILING_CAP:
                 raise RuntimeError(
                     f"{docket} exceeded {config.EXCLUDE_FILING_CAP} records —"

@@ -452,6 +452,27 @@ queue). Old pre-purge queue cleared; fresh block on 9,792 standard-backed
 Filers → 807 open pairs (453 at score ≥60). Owner workload estimate: top 450
 at 10–20s/pair ≈ 1.5–2.5 h, or top-100 first pass.
 
+**D43 — Self-verifying walks (2026-11-29, closes the undercount class).**
+The date_submission walk (D26) silently excluded records with NULL
+date_submission — an RIPS-era artifact (1992-1998 imports). Four MB dockets
+completed short: 92-260 100/537, 93-177 117/181, 98-120 1,887/2,040,
+92-264 19,996/20,234 — and 87-268 had been mis-reported as reconciled at
+609/3,881 (the claim lacked an agg probe; lesson: never report a
+reconciliation that was not run). Fix in `fetch_filings_docket.py`:
+`fetch_docket` now orchestrates a SELF-VERIFYING walk — walk date_submission
+→ unique raw ids vs `filingstatus` agg (D30) → if short, rewalk
+`date_received` (FALLBACK_FIELD; null-date_received modern records are
+conversely invisible to it; the two passes UNION to full coverage, loader
+MERGEs dups) → still short → raise. `done:true` in state now means
+verified==agg. Intra-block drain cascade generalized (D26 addendum):
+DRAIN_FALLBACKS = [date_submission, date_disseminated, date_received] —
+92-264's 10k-record 2005-07-26 midnight block (null disseminated) drains on
+date_submission. D35 ladders strengthened after a window burned the old
+8-attempt limit: RETRY_LIMIT=16, DEGRADE_SOFT 30→600s (≈22 min tolerance).
+All five dockets now VERIFIED COMPLETE and loaded: 92-260 537, 93-177 181,
+98-120 2,040, 87-268 3,881 (92-264 rewalk resumable in background — its
+missing tail is ~238 null-date_submission records).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
