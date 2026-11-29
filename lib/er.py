@@ -142,11 +142,22 @@ if __name__ == "__main__":
 # --- coalition decomposition (D45) ---
 
 def split_coalition(norm_key: str) -> list[str]:
-    """Split an AND-joined coalition norm_key into member norm_keys.
+    """Split an AND-joined coalition norm_key into member fragments.
     Protected single-entity names containing AND (AT AND T = AT&T,
     COMPUTER AND COMMUNICATIONS INDUSTRY ASSOCIATION = CCIA) do NOT
     decompose — the caller requires every fragment to be a known party."""
     return [p.strip() for p in norm_key.split(" AND ") if p.strip()]
+
+import re as _re
+_COMMA_SPLIT = _re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+", _re.IGNORECASE)
+
+def split_coalition_raw(raw_name: str) -> list[str]:
+    """Split a coalition RAW name (commas preserved: 'Google Inc.,
+    Broadcom Corporation, and Microsoft Corporation') into member
+    fragments. The normalized norm_key loses commas, which merges
+    3-party lists into unrecognizable fragments — this recovers them.
+    Every fragment must still normalize to a known party (guard)."""
+    return [p.strip() for p in _COMMA_SPLIT.split(raw_name or "") if p.strip()]
 
 def member_filer(fragment: str):
     """Existing party Filer for a coalition fragment, else None. Fragments
@@ -164,17 +175,20 @@ def member_filer(fragment: str):
         "RETURN x.norm_key AS nk, x.canonical_name AS name", nk=nk)
     return rows[0] if rows else None
 
-def decompose_if_coalition(norm_key: str) -> tuple[bool, list[dict]]:
-    """If norm_key is an AND-joined coalition of 2-4 KNOWN parties, return
-    (True, members). Otherwise (False, []). Never decomposes when any
-    fragment is not an existing party Filer (the AT AND T / CCIA guard)."""
-    parts = split_coalition(norm_key)
+def decompose_if_coalition(name: str) -> tuple[bool, list[dict]]:
+    """If name (norm_key OR raw name) is a coalition of 2-4 KNOWN parties,
+    return (True, members). Otherwise (False, []). Never decomposes when
+    any fragment is not an existing party Filer (the AT AND T / CCIA guard).
+    Raw names (with commas) split on commas+AND, recovering 3-party lists
+    the normalized norm_key flattens ('GOOGLE INC BROADCOM CORPORATION AND
+    MICROSOFT' -> Google, Broadcom, Microsoft)."""
+    parts = split_coalition_raw(name) if "," in name else split_coalition(name)
     if not (2 <= len(parts) <= 4):
         return False, []
     members = []
     for p in parts:
         m = member_filer(p)
-        if not m or m["nk"] == normalize_name(norm_key):
+        if not m or m["nk"] == normalize_name(name):
             return False, []
         members.append(m)
     return True, members

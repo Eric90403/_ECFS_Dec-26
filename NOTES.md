@@ -503,6 +503,30 @@ equality decides, not string order. Undecomposable coalitions (members never
 filed solo, e.g. APTS/CPB/PBS) stay whole nodes — analysis traverses them as
 filers-of-record. Members' profiles: solo FILED_BY + joint via JOINT_MEMBER.
 
+**D46 — Round-1 ER review applied + audited (2026-11-29 evening).** Eric's
+807-pair worksheet applied: same=181 (aliases.csv rows; NAB aggregated to
+946 filings), diff=528, coalition=97 → 29 JOINT_MEMBER edges across 15
+coalitions (the Microsoft asymmetry live). Applier output "applied 165/186"
+= 165 rows had live source nodes; 21 inert (source already merged or absent
+from the scoped graph — e.g. the CTIA rows: CTIA's filings live under
+norm_key CTIA THE WIRELESS ASSOCIATION, the seeds pointed at nothing).
+UNDECOMPOSED 25: 23 stay whole correctly (fragments APTS/CPB/PBS/NTCA/
+"free access" are not established solo filers); 2 fixed by D46 splitter
+refinement — `split_coalition_raw` splits RAW names (commas preserved) on
+`\s*,\s*(?:and\s+)?|\s+and\s+` (case-insensitive), recovering 3-party
+lists the normalized norm_key flattens (GOOGLE INC BROADCOM CORPORATION AND
+MICROSOFT → GOOGLE + BROADCOM + MICROSOFT wired). AT&T/CCIA guards held.
+**Misstep caught and repaired:** the post-merge re-block deleted ALL
+REVIEW_PAIR edges — which would have erased the 578 rejected verdicts.
+All decisions were recovered from the marked worksheet (applier never
+consumes it; archived as review_queue_round1_marked.csv): 580 rejected
+restored, ESA empty shell (self-referential seed row manufactured a Filer
+with no filings) pruned + seed row removed. Post-merge blocking found
+2,098 new open candidates (round 2, score-sorted; 949 at score ≥ 60).
+Validation 8/8 PASS. Rule going forward: re-block NEVER deletes rejected
+pairs (block_candidates MERGE ON CREATE preserves them — the manual
+`DELETE r` before re-blocking was the mistake).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
