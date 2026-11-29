@@ -141,9 +141,16 @@ def filer_profile(name: str):
         "OPTIONAL MATCH (x)-[:REVIEW_PAIR]-(y:Filer) "
         "RETURN y.norm_key AS review_candidate, y.canonical_name AS name LIMIT 10",
         keys=norm_keys)
+    # D45 member-everywhere: solo + joint participation via JOINT_MEMBER
+    joint = q(
+        "MATCH (m:Filer) WHERE m.norm_key IN $keys "
+        "MATCH (m)<-[:JOINT_MEMBER]-(coalition:Filer) "
+        "OPTIONAL MATCH (coalition)<-[:FILED_BY]-(f2:Filing {kind:'standard'}) "
+        "RETURN coalition.canonical_name AS coalition, coalition.norm_key AS norm_key, "
+        "count(f2) AS filings", keys=norm_keys)
     return {"queried_norm": nk, "filers": filer, "docket_participation": filings,
             "law_firms": lawfirms, "counsel_docket_participation": repr_dockets,
-            "review_candidates": aliases}
+            "joint_participation": joint, "review_candidates": aliases}
 
 @app.get("/rule/{section}/history")
 def rule_history(section: str):
