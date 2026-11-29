@@ -72,6 +72,7 @@ Property notes per label:
 | `CITES` | Document → RuleSection/Statute | rule/statute signals extracted by the /mnt/data chunkers (`chunks_meta.jsonl`) | **extracted, not assigned** — text-mined with the corpus's own regexes (D27) |
 | `AMENDED_BY` | RuleSection → Document(fr) | eCFR section amendment history joined to FR by (part, publication_date) via `toString()` normalization (D18); eCFR baseline date 2016-12-15 excluded | **heuristic join**: 109 ambiguous date+part cases skipped silently-by-count, unlabeled — needs confidence flag |
 | `REVIEW_PAIR` | Filer → Filer | fuzzy candidates awaiting human decision | score = name-ratio×0.4 + shared-lawfirm×20 + shared-docket×5 (D24); never auto-merged |
+| `JOINT_MEMBER` | Filer(coalition) → Filer(party) | **D45**: coalition decomposition — an AND-joined joint filer links to its member parties so member profiles aggregate solo + joint filings. Created ONLY on owner `coalition` decisions, and only when every fragment normalizes to an existing party Filer (≥3 standard filings) — the AT&T/CCIA guard blocks AND-inside-single-entity names. Coalition-vs-coalition with equal member sets = `same` (same joint party, two spellings) | edge carries provenance + decided date |
 | `ADMINISTERED_BY` | Proceeding → Bureau | administering bureau, from `proceedings[].bureau_code` on filing records (417 dockets; Tier-1-only dockets at EDOCS enrichment v2) | edge `source='ecfs'` (D32) |
 
 Edges designed but not yet built: `ADMINISTERED_BY` (Bureau), `RELATED_TO`

@@ -2,14 +2,21 @@
 """Apply owner ER review decisions from the marked-up review_queue_open.csv.
 
 Per row decision:
-  same -> append (norm_key_b -> canonical) to aliases.csv (git-versioned),
-          run the alias merge (existing FILED_BY/REPRESENTED_BY redirect),
-          close the pair as approved
-  diff  -> mark the REVIEW_PAIR status='rejected' (never re-queued at top;
-          MERGE keeps existing status on future blocking runs)
-  blank  -> untouched, stays open
+  same       -> append (norm_key_b -> canonical) to aliases.csv (git-versioned),
+                run the alias merge (FILED_BY/REPRESENTED_BY redirect),
+                close the pair as approved
+  diff       -> mark REVIEW_PAIR rejected (never re-queued at top)
+  coalition  -> D45: pair is 'diff' (a joint filing is a distinct party-of-
+                record) BUT each AND-joined side decomposes into
+                JOINT_MEMBER edges to its member parties when every fragment
+                is a known party Filer (>=3 standard filings); fragments that
+                are not known parties block decomposition loudly (AT AND T =
+                AT&T is one entity, not AT+T). Coalition-vs-coalition with
+                equal member sets is a 'same' (same joint party, two
+                spellings) — decided by the owner, not string-similarity.
+  blank      -> untouched, stays open
 
-Re-runnable; idempotent (aliases already present are skipped).
+Re-runnable; idempotent (aliases/joins already present are skipped).
 """
 from __future__ import annotations
 
@@ -27,7 +34,9 @@ def main() -> int:
     if not SHEET.exists():
         print(f"no worksheet at {SHEET} — run tools/export_review_queue.py first")
         return 1
-    same = diff = open_left = 0
+    from lib.er import decompose_if_coalition
+    same = diff = coal = open_left = 0
+    coal_fail = []
     with SHEET.open(newline="") as fh:
         for row in csv.DictReader(fh):
             decision = (row.get("decision") or "").strip().lower()
@@ -40,15 +49,39 @@ def main() -> int:
                     "SET r.status = 'approved', r.decided = date()",
                     a=nk_a, b=nk_b)
                 same += 1
-            elif decision == "diff":
+            elif decision in ("diff", "coalition"):
                 run(
                     "MATCH (:Filer {norm_key:$a})-[r:REVIEW_PAIR]->(:Filer {norm_key:$b}) "
                     "SET r.status = 'rejected', r.decided = date()",
                     a=nk_a, b=nk_b)
-                diff += 1
+                if decision == "diff":
+                    diff += 1
+                else:
+                    coal += 1
+                    for side in (nk_a, nk_b):
+                        ok, members = decompose_if_coalition(side)
+                        if ok:
+                            run(
+                                """
+                                MATCH (c:Filer {norm_key:$side})
+                                UNWIND $members AS m
+                                MATCH (p:Filer {norm_key:m})
+                                MERGE (c)-[jm:JOINT_MEMBER]->(p)
+                                  ON CREATE SET jm.provenance = 'owner review',
+                                              jm.decided = date()
+                                """, side=side, members=[m["nk"] for m in members])
+                            print(f"    coalition decomposed: {side} -> "
+                                  f"{[m['nk'] for m in members]}")
+                        elif " AND " in side:
+                            coal_fail.append(side)
             else:
                 open_left += 1
-    print(f"decisions: same={same} diff={diff} left_open={open_left}")
+    print(f"decisions: same={same} diff={diff} coalition={coal} left_open={open_left}")
+    if coal_fail:
+        print(f"UNDECOMPOSED coalitions (fragments are not all known parties —")
+        print(f"verify these are single entities, e.g. AT AND T = AT&T):")
+        for s in sorted(set(coal_fail)):
+            print(f"    {s}")
     if same:
         import subprocess
         res = subprocess.run([sys.executable,

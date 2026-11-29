@@ -137,3 +137,44 @@ if __name__ == "__main__":
         print(f"REVIEW_PAIR edges: {n}")
     else:
         print(__doc__)
+
+
+# --- coalition decomposition (D45) ---
+
+def split_coalition(norm_key: str) -> list[str]:
+    """Split an AND-joined coalition norm_key into member norm_keys.
+    Protected single-entity names containing AND (AT AND T = AT&T,
+    COMPUTER AND COMMUNICATIONS INDUSTRY ASSOCIATION = CCIA) do NOT
+    decompose — the caller requires every fragment to be a known party."""
+    return [p.strip() for p in norm_key.split(" AND ") if p.strip()]
+
+def member_filer(fragment: str):
+    """Existing party Filer for a coalition fragment, else None. Fragments
+    carry entity suffixes the filers' own norm_keys dropped ('MICROSOFT
+    CORPORATION' vs norm_key 'MICROSOFT') — normalize the fragment first.
+    A member must back >= 3 standard filings: 'COMPUTER' is not a party,
+    'MICROSOFT' is."""
+    from .graph import run
+    nk = normalize_name(fragment)
+    if not nk or nk == fragment and " AND " in nk:
+        return None
+    rows = run(
+        "MATCH (x:Filer {norm_key:$nk}) "
+        "MATCH (:Filing {kind:'standard'})-[:FILED_BY]->(x) "
+        "RETURN x.norm_key AS nk, x.canonical_name AS name", nk=nk)
+    return rows[0] if rows else None
+
+def decompose_if_coalition(norm_key: str) -> tuple[bool, list[dict]]:
+    """If norm_key is an AND-joined coalition of 2-4 KNOWN parties, return
+    (True, members). Otherwise (False, []). Never decomposes when any
+    fragment is not an existing party Filer (the AT AND T / CCIA guard)."""
+    parts = split_coalition(norm_key)
+    if not (2 <= len(parts) <= 4):
+        return False, []
+    members = []
+    for p in parts:
+        m = member_filer(p)
+        if not m or m["nk"] == normalize_name(norm_key):
+            return False, []
+        members.append(m)
+    return True, members

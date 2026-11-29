@@ -488,6 +488,21 @@ sync covers all 31 in-scope dockets — no scope gap. Also: 00-96's state
 lacked the `agg` field (completed pre-D43); re-verified 459==459. All 31
 dockets verified complete as of 2026-11-29 07:20 PST.
 
+**D45 — Coalition filers: decompose, never merge (owner design session).**
+Example: `MICROSOFT` vs `MICROSOFT CORPORATION AND GOOGLE` — same Microsoft,
+different parties-of-record (a joint filing is a distinct filer). Review
+decision vocabulary gains `coalition`: pair is diff (never merge) BUT the
+AND-joined side decomposes into `JOINT_MEMBER` edges to member parties.
+Guards: fragments must normalize (suffix-drop) to existing party Filers
+with ≥3 standard filings — "AT AND T" (AT&T) and "COMPUTER AND
+COMMUNICATIONS INDUSTRY ASSOCIATION" (CCIA) are single entities, fragments
+"AT"/"T"/"COMPUTER" are not parties → no decomposition, listed loudly.
+Coalition-vs-coalition with EQUAL member sets (`GOOGLE INC AND MICROSOFT` vs
+`MICROSOFT CORPORATION AND GOOGLE`) = `same` — same joint party, member-set
+equality decides, not string order. Undecomposable coalitions (members never
+filed solo, e.g. APTS/CPB/PBS) stay whole nodes — analysis traverses them as
+filers-of-record. Members' profiles: solo FILED_BY + joint via JOINT_MEMBER.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

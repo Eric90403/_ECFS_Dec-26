@@ -41,7 +41,11 @@ def main() -> int:
                         r["score"], r["slf"] or 0, r["sdk"] or 0,
                         "", ""])
     print(f"wrote {len(rows)} open pairs -> {OUT}")
-    print("mark decision: same | diff (blank = keep open)")
+    print("mark decision: same | diff | coalition (blank = keep open)")
+    print("  same      = same entity, merge (canonical_name optional)")
+    print("  diff      = distinct parties, never merge")
+    print("  coalition = distinct parties BUT decompose AND-joined sides into")
+    print("              JOINT_MEMBER edges (guarded: fragments must be known")
     return 0
 
 if __name__ == "__main__":
