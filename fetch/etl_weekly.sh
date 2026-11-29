@@ -1,6 +1,7 @@
 #!/bin/bash
 # Weekly ETL: proceedings refresh + eCFR section sync + truth-spine reload.
 set -u
+export PYTHONUNBUFFERED=1   # D44: ETL logs must be observable mid-run
 LOG=/mnt/data/_ECFS_/logs
 mkdir -p "$LOG"
 stamp=$(date -Is)

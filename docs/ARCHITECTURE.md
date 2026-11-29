@@ -107,7 +107,10 @@ point to its decision number.
 | `ecfs-backup.timer` → `.service` | oneshot | 03:30 | stop neo4j → `neo4j-admin dump` → start; keep 14 |
 
 Scripts: `fetch/etl_daily.sh`, `fetch/etl_weekly.sh`, `load/backup_db.sh`
-(logs → `/mnt/data/_ECFS_/logs/etl-*.log`, run log `etl-run.log`).
+(logs → `/mnt/data/_ECFS_/logs/etl-*.log`, run log `etl-run.log`). ETL logging
+is unbuffered (D44) — the fetch log always shows the current docket; a
+per-docket ladder failure (rc 2) logs WARN and the run continues (one bad
+docket never skips the load+validate of the rest).
 
 ## Query-layer rules
 

@@ -3,6 +3,7 @@
 # Timers invoke this; each stage logs to /mnt/data/_ECFS_/logs/etl-<stage>.log
 set -u
 export PATH=/home/eric/_ECFS_/venv/bin:$PATH
+export PYTHONUNBUFFERED=1   # D44: ETL logs must be observable mid-run
 LOG=/mnt/data/_ECFS_/logs
 mkdir -p "$LOG"
 stamp=$(date -Is)
@@ -10,9 +11,18 @@ echo "=== $stamp" >> "$LOG/etl-run.log"
 
 fail() { echo "ETL FAIL at $1: $2" >> "$LOG/etl-run.log"; systemctl --user list-timers >/dev/null 2>&1; exit 1; }
 
-# 1. filings sync (watermark per docket; resumable)
+# 1. filings sync (watermark per docket; resumable). Exit codes: 2 = some
+#    dockets failed their ladders — WARN and continue (D31 doctrine at the ETL
+#    level: one bad docket must not skip the load+validate of everything else);
+#    anything else = fatal.
 /home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/fetch/fetch_filings_docket.py --starter \
-  >> "$LOG/etl-filings-fetch.log" 2>&1 || fail filings-fetch "$?"
+  >> "$LOG/etl-filings-fetch.log" 2>&1
+rc=$?
+if [ "$rc" -eq 2 ]; then
+  echo "WARN $stamp: filings fetch had per-docket failures (see etl-filings-fetch.log) — continuing" >> "$LOG/etl-run.log"
+elif [ "$rc" -ne 0 ]; then
+  fail filings-fetch "$rc"
+fi
 
 # 2. proceedings weekly handled by separate timer; daily: skip
 

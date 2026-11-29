@@ -155,6 +155,7 @@ def fetch_docket(docket: str) -> None:
             state["watermark"] = None
         state["done"] = False
     state.setdefault("walk", WALK_FIELD)
+    print(f"{docket}: walk {state['walk']} from wm {state['watermark']}", flush=True)
     _walk(docket, state)
     agg = _agg_total(docket)
     uniq = _unique_ids(docket)
@@ -227,7 +228,7 @@ def _walk(docket: str, state: dict) -> None:
             state["watermark"] = ts_plus_1ms(ts_last)
             if state["records"] % (limit * 100) == 0:
                 save_state()
-                print(f"{docket}: {state['records']} records (wm {ts_last})")
+                print(f"{docket}: {state['records']} records (wm {ts_last})", flush=True)
             if len(recs) < limit and n_last < limit:
                 break  # window drained (caller verifies vs agg — D43)
             if state["records"] > config.EXCLUDE_FILING_CAP:

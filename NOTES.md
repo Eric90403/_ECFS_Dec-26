@@ -473,6 +473,21 @@ All five dockets now VERIFIED COMPLETE and loaded: 92-260 537, 93-177 181,
 98-120 2,040, 87-268 3,881 (92-264 rewalk resumable in background — its
 missing tail is ~238 null-date_submission records).
 
+**D44 — ETL observability (2026-11-29 morning, post-completion audit).** The
+05:30 daily run spent 2+ hours in step 1 with EMPTY logs — Python
+block-buffers redirected stdout, so ladder stalls (degradation windows;
+06-121's rewalk alone burned 1h17m) were invisible mid-run. Fixes:
+`PYTHONUNBUFFERED=1` in both ETL scripts; `fetch_docket` prints a flushed
+per-docket start line ("walk <field> from wm <watermark>") so the current
+docket is always identifiable; etl_daily.sh discriminates the fetch step's
+exit codes — rc=2 (some dockets failed ladders) logs a WARN and CONTINUES to
+load+validate (D31 doctrine at the ETL level: one bad docket must not skip
+the load of everything else); other rc = fatal. Scope confirmation:
+`--starter` has included the 22 MB-priority dockets since D39, so the daily
+sync covers all 31 in-scope dockets — no scope gap. Also: 00-96's state
+lacked the `agg` field (completed pre-D43); re-verified 459==459. All 31
+dockets verified complete as of 2026-11-29 07:20 PST.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
