@@ -1,6 +1,17 @@
 # Provenance repair scope — NULL `filer_name_raw` on FILED_BY / REPRESENTED_BY
 
-**Status: SCOPED, NOT EXECUTED — awaiting owner approval (2026-12-04).**
+**Status: EXECUTED 2026-12-04 ~15:38 PST (owner approval; ran per this scope).**
+
+## Result (executed 2026-12-04)
+
+- Pre-run backup: `neo4j-20261204-153711.dump`.
+- Raw map: 391,556 ids, 0 conflicts (assertion passed).
+- FILED_BY: **3,711/3,711 repaired**, 0 skipped. REPRESENTED_BY: **573/573 repaired**, 0 skipped.
+- NULL-raw edges remaining: **0 / 0**. Spot-check 10/10 match raw records.
+- `validate_graph.py` 8/8; `pytest tests/` 38/38 (loader idempotent — repairs persist across re-runs).
+- Note: first attempt failed on a payload-type bug (tuples vs maps) — atomic, no writes; fixed and rerun.
+
+---
 
 ## Problem
 

@@ -682,6 +682,14 @@ Provenance repair fully scoped in `docs/PROVENANCE_REPAIR_SCOPE.md`: 3,711 +
 573 edges, 100% repairable from raw (0 conflicts, 0 missing, property-only
 writes) — **awaiting owner approval, not executed**.
 
+**D51 addendum 3 — provenance repair EXECUTED (2026-12-04 ~15:38 PST).**
+Owner approval; ran per the scope doc: pre-run backup
+(`neo4j-20261204-153711.dump`), raw map 391,556 ids / 0 conflicts,
+FILED_BY 3,711/3,711 + REPRESENTED_BY 573/573 repaired, NULL-raw edges
+0/0 remaining, spot-check 10/10. Validation 8/8, tests 38/38. DATA_MODEL
+count snapshot refreshed via `tools/sync_doc_counts.py`. Round-3 ER
+workstream closed.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
