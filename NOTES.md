@@ -690,6 +690,12 @@ FILED_BY 3,711/3,711 + REPRESENTED_BY 573/573 repaired, NULL-raw edges
 count snapshot refreshed via `tools/sync_doc_counts.py`. Round-3 ER
 workstream closed.
 
+**D51 addendum 4 — owner-approved entity-name spellings applied
+(2026-12-04).** Maranatha (×2), Weigel, Pulitzer (×2), Tribune, Nexstar
+L.L.C. display fixes landed (keys untouched — display-only). `CHELSEY
+BROADCASTING` / `SHERJAN BROADCASTING C0` left as-is — owner unsure;
+reminder parked in the ecfs-knowledge-graph skill + PROGRESS deferred.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

@@ -27,6 +27,8 @@ Data model: `DATA_MODEL.md`. Last updated: 2026-12-04 ~15:40 PST.
 
 ## Deferred (planned, not failures)
 
+- **Owner review (D51)**: `docs/DISPLAY_NAME_CANDIDATES.csv` (392 display/raw mismatches); `CHELSEY BROADCASTING` / `SHERJAN BROADCASTING C0` spellings unresolved (Eric, 2026-12-04) — remind when relevant.
+
 - 17-108 / 14-28 mega-dockets (plan task 5: exclude >~1M until campaign
   structure proven; D22).
 - `ADDRESSES` Filing→RuleSection edges — no `rule_parts[]`/contact/address
