@@ -19,7 +19,16 @@ systemctl --user stop neo4j-ecfs.service
 sleep 5
 "$NEO4J_HOME/bin/neo4j-admin" database dump neo4j --to-path="$OUT" 2>&1 | tail -1
 systemctl --user start neo4j-ecfs.service
-sleep 5
+# readiness poll: Community start takes >5s; a fixed sleep leaves callers
+# hitting connection-refused on 7687 (2026-12-04 incident, D51)
+for i in $(seq 1 60); do
+  if curl -sf -o /dev/null http://127.0.0.1:7474/; then
+    echo "neo4j ready (~$((i * 2))s)"
+    break
+  fi
+  sleep 2
+  if [ "$i" -eq 60 ]; then echo "BACKUP ABORT: neo4j not ready after 120s"; exit 1; fi
+done
 mv "$OUT/neo4j.dump" "$OUT/neo4j-$TS.dump" 2>/dev/null
 ls -1t "$OUT"/neo4j-*.dump 2>/dev/null | tail -n +15 | xargs -r rm -f
 ls -la "$OUT"/neo4j-$TS.dump 2>/dev/null || echo "BACKUP FAILED: no dump produced"

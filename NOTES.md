@@ -617,6 +617,46 @@ clients. **Implication:** v1 briefs/digests can pull filing texts with the
 pinned client — no headless Chrome needed. Read D11's "ecfs web still 403 /
 v2 Chrome work only" as: viewer path 403, plural binary route open.
 
+**D51 — Round-3 ER applied to the graph; alias mechanics fixed
+(2026-12-04, Hermes session).** D47's "round-2/3 review fully applied"
+committed the *table*, not the *graph*: 571 alias nodes were still alive at
+first apply. The round-3 owner decisions (496 same / 1,364 diff / 238
+coalition) are now fully applied, after fixing three tool defects the
+remaining 27 split pairs exposed:
+
+1. `add_alias` always aliased `nk_b` — a silent no-op whenever the owner's
+   canonical normalized back to `nk_b` itself (what stranded CHIDLREN NOW,
+   AMERICAN CABLE ASSOCAITION, …). Fix: `alias_side()` picks the side(s) ≠
+   `normalize(canonical)`; `add_alias` returns added/kept/conflict and warns
+   loudly on conflict (curated table wins; edit by hand).
+2. `apply_aliases.py` processed rows one-at-a-time with an unconditional
+   canonical MERGE: alias cycles oscillated (delete/recreate) and empty
+   canonicals respawned every run (W2 violations — the "ESA zombie"). Fix:
+   `plan_merges()` — pure cycle-safe planner (union-find; survivor = most-
+   evidence existing node, ties lexicographic; survivor is ALWAYS an existing
+   node, so nothing is ever spawned; zero-evidence components pruned as
+   shells; self-referential rows display-only). Edges move with
+   `filer_name_raw` preserved (old DELETE+CREATE dropped it); parallel
+   duplicates are not recreated (they die with the member node).
+3. The loader MERGEd Filer by raw norm_key, so the next ETL run resurrected
+   merged-away alias-key nodes. Fix: `alias_target()` resolves through the
+   table at load time, and every apply run normalizes aliases.csv so each row
+   one-hop-resolves to a living survivor (dead intermediate targets had made
+   `test_loader_rerun_is_noop` fail — 38 resurrected nodes).
+
+Also: `backup_db.sh`'s fixed 5s post-restart sleep left callers hitting
+connection-refused on 7687 (first apply attempt died that way); replaced with
+a readiness poll (verified ~12s). `aliases.csv`: +16 rows (typo-side aliases
+for the 27-pair fix), then 44 rows re-pointed by normalization. Verification:
+38/38 tests (16 new, tests/test_er_merge.py), validate 8/8, loader
+idempotent. Worked example: ANTENNA MAN LLC — LCC variant merged, all 6
+filings under one node; submission 1060663787156 still carries a legacy
+parallel edge pair whose raw names the old tool dropped. Found, NOT fixed
+(separate jobs): 3,959 parallel duplicate FILED_BY pairs (pre-D51; the new
+guard prevents new ones) and ~7.5k FILED_BY edges with NULL
+`filer_name_raw`, part of it old-tool redirect losses — recoverable from the
+raw jsonl.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

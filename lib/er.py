@@ -33,19 +33,152 @@ def load_aliases() -> dict[str, str]:
     with ALIAS_CSV.open() as fh:
         return {r["norm_key"]: r["canonical"] for r in csv.DictReader(fh)}
 
-def add_alias(norm_key: str, canonical: str) -> None:
-    """Human-approved merge: append alias row; canonical's own norm_key maps to itself."""
+def add_alias(norm_key: str, canonical: str) -> str:
+    """Human-approved merge: ensure alias row norm_key -> canonical.
+
+    Returns 'added' | 'kept' (identical row exists) | 'conflict' (a row with
+    a DIFFERENT canonical exists — kept, because the curated table wins; the
+    owner must edit aliases.csv by hand to change it). The old silent-skip
+    hid conflicts across review rounds (D51).
+    """
     rows = []
     if ALIAS_CSV.exists():
-        with ALIAS_CSV.open() as fh:
+        with ALIAS_CSV.open(newline="") as fh:
             rows = list(csv.DictReader(fh))
-    if any(r["norm_key"] == norm_key for r in rows):
-        return
+    for r in rows:
+        if r["norm_key"] == norm_key:
+            if r["canonical"] == canonical:
+                return "kept"
+            print(f"WARNING: alias conflict for {norm_key!r}: existing "
+                  f"{r['canonical']!r} vs requested {canonical!r} — kept "
+                  f"existing (curated table wins)")
+            return "conflict"
     with ALIAS_CSV.open("a", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=["norm_key", "canonical"])
-        if fh.tell() == 0:
-            w.writeheader()
-        w.writerow({"norm_key": norm_key, "canonical": canonical})
+        w = csv.writer(fh, lineterminator="\n")
+        if not rows:
+            w.writerow(["norm_key", "canonical"])
+        w.writerow([norm_key, canonical])
+    return "added"
+
+def alias_side(nk_a: str, nk_b: str, canonical: str) -> list[str]:
+    """Which side(s) of an owner 'same' decision need an alias row pointing at
+    `canonical`: the side(s) whose norm_key != normalize(canonical). If the
+    canonical normalizes to neither side, both sides merge into it. The old
+    code always aliased nk_b — a silent no-op whenever the canonical display
+    normalized back to nk_b itself (what stranded CHIDLREN NOW, D51)."""
+    canon = normalize_name(canonical or "")
+    targets = [s for s in (nk_a, nk_b) if s != canon]
+    return targets if targets else [nk_a]
+
+def alias_target(nk: str, aliases: dict[str, str] | None = None) -> str:
+    """norm_key -> merge-target norm_key via the alias table; identity when
+    there is no alias or the row is self-referential. Used by the loader so
+    future loads merge into the curated canonical instead of recreating
+    alias-keyed nodes (D51)."""
+    aliases = load_aliases() if aliases is None else aliases
+    canonical = (aliases.get(nk) or "").strip()
+    if not canonical:
+        return nk
+    t = normalize_name(canonical)
+    return t if t and t != nk else nk
+
+def plan_merges(aliases: dict[str, str], node_counts: dict[str, int]) -> dict:
+    """Cycle-safe merge plan from the alias table (pure — no graph I/O).
+
+    aliases: norm_key -> canonical display. node_counts: norm_key -> evidence
+    count (FILED_BY + REPRESENTED_BY in-degree) for Filer nodes that exist;
+    absent keys have no node.
+
+    Union-find over nk -> normalize(canonical) edges; per component the
+    survivor is the existing node with the most evidence (ties lexicographic)
+    — the survivor is ALWAYS an existing node, so the plan never spawns one
+    (the old per-row MERGE recreated deleted nodes on cycles and spawned
+    evidence-less shells, W2 violations; D51). Zero-evidence components are
+    pruned as shells. Self-referential rows are display-only.
+
+    Returns {'merges': [{'survivor', 'members': [{'nk', 'edges'}]}, ...],
+             'shell_prunes': [...], 'display_only': [...], 'noops': int}.
+    """
+    parent = {}
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    display_only = []
+    for nk, canonical in aliases.items():
+        target = normalize_name(canonical or "")
+        if not target or target == nk:
+            display_only.append(nk)
+            continue
+        ra, rb = find(nk), find(target)
+        if ra != rb:
+            parent[rb] = ra
+    comps = {}
+    for nk in list(parent):
+        comps.setdefault(find(nk), set()).add(nk)
+    merges, shell_prunes, noops = [], [], 0
+    for members in comps.values():
+        existing = [m for m in members if m in node_counts]
+        if not existing:
+            continue
+        if sum(node_counts.get(m, 0) for m in existing) == 0:
+            shell_prunes.extend(sorted(existing))
+            continue
+        survivor = sorted(existing,
+                          key=lambda m: (-node_counts.get(m, 0), m))[0]
+        others = [m for m in sorted(existing) if m != survivor]
+        if not others:
+            noops += 1
+            continue
+        merges.append({"survivor": survivor,
+                       "members": [{"nk": m, "edges": node_counts.get(m, 0)}
+                                   for m in others]})
+    merges.sort(key=lambda x: x["survivor"])
+    # a display-only row on a zero-evidence node is still a W2 shell
+    shell_prunes.extend(nk for nk in display_only
+                        if node_counts.get(nk, 0) == 0 and nk in node_counts)
+    # per-row final resolution: every alias key -> the component's living
+    # survivor (identity for display-only; original target when nothing in
+    # the component has a node). Drives table normalization after merges.
+    resolution = {}
+    for nk, canonical in aliases.items():
+        target = normalize_name(canonical or "")
+        if not target or target == nk:
+            resolution[nk] = nk
+            continue
+        existing = [m for m in comps.get(find(nk), ()) if m in node_counts]
+        if not existing:
+            resolution[nk] = target
+        else:
+            resolution[nk] = sorted(
+                existing, key=lambda m: (-node_counts.get(m, 0), m))[0]
+    return {"merges": merges, "shell_prunes": sorted(set(shell_prunes)),
+            "display_only": sorted(display_only), "noops": noops,
+            "resolution": resolution}
+
+def normalize_alias_rows(aliases: dict[str, str], resolution: dict[str, str],
+                         displays: dict[str, str]) -> dict[str, str]:
+    """Re-point alias rows at their component's living survivor so one-hop
+    resolution (loader alias_target, future applies) always lands on a node
+    that exists — dead intermediate targets made the loader resurrect merged
+    nodes (D51). A row keeps its canonical when it already resolves to the
+    survivor; otherwise it uses the survivor's display name when that display
+    normalizes back to the survivor key (guard), else the survivor key itself.
+    Pure: returns a new dict in the original row order."""
+    out = {}
+    for nk, canonical in aliases.items():
+        res = resolution.get(nk) or normalize_name(canonical or "") or nk
+        target = normalize_name(canonical or "")
+        if res == target:
+            out[nk] = canonical
+            continue
+        disp = displays.get(res) or res
+        if normalize_name(disp) != res:
+            disp = res
+        out[nk] = disp
+    return out
 
 _JUNK_EXACT = {"ATTORNEY AT LAW", "ATTORNEY", "ESQ", "ESQUIRE", "LAW OFFICES",
                "LAW OFFICE", "PRO SE", "PER", "C O", "ATTN"}

@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import driver
 from lib.normalize import normalize_name
-from lib.er import load_aliases
+from lib.er import load_aliases, alias_target
 from lib.text_hash import text_hash
 from fetch.fetch_filings_docket import to_utc
 
@@ -118,9 +118,9 @@ def main(docket_filter: str | None = None):
                     "bureaus": sorted({b.get("code") for b in (r.get("bureaus") or [])
                                        if b.get("code")}),
                     "lawfirm": lawfirms[0].get("name") if lawfirms else None,
-                    "lawfirm_norm": normalize_name(lawfirms[0].get("name")) if lawfirms else None,
+                    "lawfirm_norm": alias_target(normalize_name(lawfirms[0].get("name")), aliases) if lawfirms else None,
                     "filer_name": aliases.get(filer_norm, filer_raw) if filer_norm else None,
-                    "filer_norm": filer_norm,
+                    "filer_norm": alias_target(filer_norm, aliases) if filer_norm else None,
                     "filer_raw": filer_raw,
                     "norm_version": config.NORM_VERSION,
                 })

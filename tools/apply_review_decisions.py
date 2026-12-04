@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from lib.er import ALIAS_CSV, add_alias
+from lib.er import ALIAS_CSV, add_alias, alias_side
 from lib.normalize import normalize_name
 from lib.graph import run
 
@@ -44,7 +44,8 @@ def main() -> int:
             nk_a, nk_b = row["norm_key_a"], row["norm_key_b"]
             canonical = (row.get("canonical_name") or "").strip() or row["name_a"]
             if decision == "same":
-                add_alias(nk_b, canonical)
+                for side in alias_side(nk_a, nk_b, canonical):
+                    add_alias(side, canonical)
                 run(
                     "MATCH (:Filer {norm_key:$a})-[r:REVIEW_PAIR]->(:Filer {norm_key:$b}) "
                     "SET r.status = 'approved', r.decided = date()",
