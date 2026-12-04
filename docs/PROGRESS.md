@@ -35,8 +35,13 @@ Data model: `DATA_MODEL.md`. Last updated: 2026-11-28 ~11:12 PST.
 - No-RIN Rulemaking clustering (v2 derivation; W4).
 - Beard-entity/front-group layer (v2; funding truth not in FCC sources).
 - **Express detail fetches + scheduled Campaign aggregation (D38, owner scope correction; on-demand tooling kept).**
-- Headless-Chrome express attachments (`www.fcc.gov/ecfs/document`, v2;
-  FCC-issued docs already fetchable via docs.fcc.gov, D11).
+- ~~Headless-Chrome express attachments~~ **CLOSED 2026-12-04 (empirical):**
+  25/25 recent express filings sampled (Oct–Dec 2026, multiple dockets) carry
+  zero attachments — the express portal is text-only, and express text is
+  inline `text_data` on the single-record endpoint (D6), already retrievable
+  with the pinned client. Standard-filing binaries resolved by D50 (plural
+  `/ecfs/documents/{sid}/{n}` route, pinned-UA curl); FCC-issued docs remain
+  on docs.fcc.gov (D11). No Chrome dependency remains for filing texts.
 
 ## Retrieval-failure ledger (all resolved or in flight — 2026-11-28)
 
