@@ -592,6 +592,28 @@ against eCFR at adoption); CITES rewired from the order text (8 sections +
 'draft R&O text'. The /rule/73.3555/history endpoint now shows the draft
 in the amendment chain alongside the adopted FR cites.
 
+**D50 — Filer-uploaded document binaries: the plural `/ecfs/documents/` route
+(2026-12-04, weekly-brief session).** The weekly filings brief needed the
+actual PDFs of the week's three standard submissions (NAB ex parte
+26110085771, Connoisseur ex parte 26110085783, OMI comment 26110085885 —
+cross-filed across 16-142 / 25-110 / 22-459). D11's conclusion holds for the
+*viewer* path — `www.fcc.gov/ecfs/document/{id_submission}/{n}` (singular)
+still 403s curl AND headless Chromium — but it misses the binary route: the
+plural `https://www.fcc.gov/ecfs/documents/{id_submission}/{n}` serves the
+filer-uploaded attachment (`Content-Type: application/pdf`) to the pinned
+Chrome UA + `Accept: application/pdf` — no cookies, no JS challenge, no API
+key. Discovery path: Akamai rejected every curl/headless variant; the browser
+harness's CDP trace (`Network.enable` → navigate → `drain_events()`) exposed
+the viewer's own binary fetches (`/ecfs/documents/26110085771/1`, 200
+application/pdf), and curl with lib/fetch.py's pinned headers reproduced it on
+all three (3.27 MB / 1.20 MB / 0.12 MB; `file` = PDF 1.7; `pdftotext -layout`
+extracted full text). Related: `text_data` on the single-record endpoint is
+null for standard filings — content lives in the attachment; the SPA's
+`/ecfs/file/download/{id_document}` rewrite serves the SPA shell to non-JS
+clients. **Implication:** v1 briefs/digests can pull filing texts with the
+pinned client — no headless Chrome needed. Read D11's "ecfs web still 403 /
+v2 Chrome work only" as: viewer path 403, plural binary route open.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
