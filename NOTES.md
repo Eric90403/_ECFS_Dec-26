@@ -657,6 +657,16 @@ guard prevents new ones) and ~7.5k FILED_BY edges with NULL
 `filer_name_raw`, part of it old-tool redirect losses — recoverable from the
 raw jsonl.
 
+**D51 addendum — display-name hygiene (same session).** 645 of 198,552
+`Filer.canonical_name` values cleaned of objective artifacts: double
+spaces, trailing `?`/` .`, backslash-escaped quotes. The six known typo
+displays (Media Genearl / Promeheus / Newspaper Assocation / Comcast
+Corporatiion / Associaiton / Representatin) match their raw ECFS evidence
+exactly — the filers filed under the misspellings — so correcting them to
+real-world spellings is an owner decision, not evidence-driven; the 392
+display/raw mismatch candidates are in `docs/DISPLAY_NAME_CANDIDATES.csv`
+(style-only differences left alone).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
