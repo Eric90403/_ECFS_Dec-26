@@ -667,6 +667,21 @@ real-world spellings is an owner decision, not evidence-driven; the 392
 display/raw mismatch candidates are in `docs/DISPLAY_NAME_CANDIDATES.csv`
 (style-only differences left alone).
 
+**D51 addendum 2 — spelling fixes, duplicate sweep, provenance scope
+(2026-12-04 evening).** Owner approved the six typo-display fixes (Media
+General / Prometheus / Newspaper Association / Comcast Corporation /
+Broadband Service Providers Association / Institute for Public
+Representation); nine objective common-word fixes also applied (Johhnson,
+Commpetition, PUblic, Ministies, Boradcasting, Corportation, Cmpanies,
+Coundation, Utilty). Entity-name spellings (Maranatha / Weigel / Pulitzer /
+Tribune / Chelsey / Sherjan / Nexstar L.LC.) left for owner. Dedup sweep:
+4,361 distinct parallel edges deleted (3,959 FILED_BY + 573 REPRESENTED_BY
+pairs, all both-NULL; triangles double-listed in the plan) → 0 parallel
+pairs remain, FILED_IN clean; NULL-raw FILED_BY edges 7,499 → 3,711.
+Provenance repair fully scoped in `docs/PROVENANCE_REPAIR_SCOPE.md`: 3,711 +
+573 edges, 100% repairable from raw (0 conflicts, 0 missing, property-only
+writes) — **awaiting owner approval, not executed**.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
