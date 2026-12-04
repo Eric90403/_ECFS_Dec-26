@@ -128,6 +128,9 @@ id_proceeding/name/description/date_closed.
   Same for `DOC-xxxxxxA1.txt`.
 - Individual filings: `https://www.fcc.gov/ecfs/document/{id_submission}/{n}`
   still 403s non-browser clients (matches MCP README). v2 Chrome work only.
+  **[D50 supersedes "v2 Chrome work only" — the plural `/ecfs/documents/{sid}/{n}`
+  binary route is open to pinned-UA curl, no browser needed (D50). The empirical
+  claim above stands; do not build fetchers on the D10 `location` field (viewer path).]**
 
 **D12 — EDOCS access.** `apps.fcc.gov/edocs_public` (the legacy path) is
 503/degraded from here. Working fallback: `www.fcc.gov/edocs/search-results?edocs_query=<term>`
