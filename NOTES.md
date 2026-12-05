@@ -750,7 +750,22 @@ clean — BPS ex parte already in hand). Full 270-filing campaign running
 background (`proc_da1987e2542f`), log
 `/mnt/data/_ECFS_/logs/text-fetch-25-110.log`; `manifest.jsonl` is the
 Phase 2/3 worklist (sid, attachment, file_name, bytes, text_chars, pages,
-filer_raw, type, date, status).
+filer_raw, type, date_received, status).
+
+**D52 addendum 3 — Phase 1 campaign complete (2026-12-04).** 270/270
+standard filings processed: **264 with text** (287 attachments, ~5.67M
+chars, 3,034 pages, 233 MB at `raw/ecfs-filing-text/25-110/`), **6
+quarantined** (scanned-image PDFs, no text layer, 2–22pp — OCR follow-up;
+tesseract needs sudo, not installed). Salvage: 3 mislabeled docx
+(magic-check quarantine) recovered via `pandoc -f docx` — NDEM final
+comment + CARMEN+ UTC comment ×2. The two CARMEN+ sids (10425287673958,
+1042507892653) are **byte-identical duplicate uploads** (same filer, same
+timestamp 2025-04-28T15:00:49.653Z; "Kassas"/"NCAT" filenames are ECFS-side
+mislabels — content is the CARMEN+/NC A&T comment). Cross-docket thread:
+Neology PNT research (1032083551421) + follow-up (10320835606077) sit under
+a docket **not yet ingested** (absent from graph and all walks) — candidate
+for the next pilot docket or a targeted fetch. `manifest.jsonl` (287 ok
+rows) = the Phase 2/3 worklist.
 
 ## Probe raw cache
 
