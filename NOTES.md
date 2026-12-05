@@ -851,6 +851,25 @@ collections → **index on local stella**; the TRX50 speed is not worth the
 incompatibility. (TRX50 stella remains unpatched/broken for vector work — see
 memory.)
 
+**D52 addendum 7 — chunker attachment bug found by eval sampling; fixed +
+re-indexed (2026-12-05).** Eval samples on `fcc_25_110` surfaced exact-duplicate
+chunks occupying top-5 slots (RAIN Alliance pairs). Root cause: the chunker
+iterated manifest rows (one per *attachment*, 293 rows) but read `txts[0]` —
+always the filing's *first* attachment. For the 18 multi-attachment filings the
+first attachment was chunked N times (**483 within-doc duplicate groups**, ~788
+excess chunks) and **26 attachments were never chunked at all** — including 5 of
+the 6 CARMEN+/Kassas attachments, IBTTA's Lower 900 MHz comments, and the
+Wi-SUN report. Fix: select the `{n}_`-prefixed txt matching the manifest row's
+attachment number (fetch names every file `{n}_<safe_name>.txt`; verified
+267/267 dirs), with a single-file fallback. Re-chunked: **8,905 chunks** (was
+8,883); within-doc dup groups **483 → 51** (legitimate repeated headers only);
+all 293 attachments now represented. Re-indexed without a full re-embed: reused
+7,711 unchanged vectors by text hash, embedded only **702 new unique texts**
+(the 26 recovered attachments), rebuilt `fcc_25_110` → **8,879 points, green**
+(was 8,859). Eval impact: Kassas query now returns the actual CARMEN+ comment
+(#1–2, previously absent); IBTTA Lower 900 MHz comment now #1 (previously
+missing); RAIN duplicate slots eliminated; result diversity improved.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

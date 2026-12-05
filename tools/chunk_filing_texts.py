@@ -293,8 +293,10 @@ def main() -> int:
     rows = [json.loads(l) for l in man.open() if json.loads(l)["status"] == "ok"]
     if limit:
         rows = rows[:limit]
-    print(f"{docket}: chunking {len(rows)} filings (max_w={max_w} overlap={overlap} "
-          f"merge_floor={merge_floor})" + (" [DRY]" if dry else ""))
+    n_sids = len({r["sid"] for r in rows})
+    print(f"{docket}: chunking {len(rows)} attachments from {n_sids} filings "
+          f"(max_w={max_w} overlap={overlap} merge_floor={merge_floor})"
+          + (" [DRY]" if dry else ""))
 
     chunks, metas = [], []
     cid = 0
@@ -304,7 +306,19 @@ def main() -> int:
         txts = list((TEXT_ROOT / docket / sid).glob("*.txt"))
         if not txts:
             continue
-        text = txts[0].read_text(errors="replace")
+        # One manifest row per attachment; fetch saves each as "{n}_<name>.txt".
+        # Reading txts[0] for every row chunked the first attachment N times and
+        # silently dropped attachments 2..N (18 multi-attachment filings, 26 lost).
+        want = f"{r['n']}_"
+        match = [t for t in txts if t.name.startswith(want)]
+        if match:
+            txt = match[0]
+        elif len(txts) == 1:
+            txt = txts[0]
+        else:
+            print(f"  WARN no txt for {sid} n={r['n']} ({r.get('file_name')})")
+            continue
+        text = txt.read_text(errors="replace")
         # Footnote handling: extract structured footnotes (-> metadata, graph-linkable)
         # and clean the body (strip welded markers, drop standalone noise lines).
         # Footnote citation text also stays in the body, so it remains searchable.
