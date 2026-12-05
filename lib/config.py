@@ -51,3 +51,18 @@ NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "")
 KNOWN_DOCKETS = ["03-185", "15-137", "12-268", "12-269", "14-252", "17-108", "02-278", "24-626"]
 TOP_N_FILL = 50            # computed at task 5 from Tier 1 (filing-count rank)
 EXCLUDE_FILING_CAP = 1_000_000  # >~1M-filing monsters excluded until campaign probe
+
+# --- V2 graph enrichment (D53) ---
+ENRICH_ROOT = DATA_ROOT / "enrichment"
+GOLD_ROOT = DATA_ROOT / "gold"
+LLM_URL = os.environ.get("ECFS_LLM_URL", "http://100.80.65.112:8009/v1/chat/completions")
+LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "qwen4-35b-a3b-fp8")
+EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://localhost:8003/v1/embeddings")
+EMBED_MODEL = os.environ.get("ECFS_EMBED_MODEL", "dunzhang/stella_en_1.5B_v5")
+QDRANT_URL = os.environ.get("ECFS_QDRANT_URL", "http://localhost:6333")
+RERANK_URL = os.environ.get("ECFS_RERANK_URL", "http://localhost:8004/v1/rerank")
+RERANK_MODEL = os.environ.get("ECFS_RERANK_MODEL", "bge-reranker-large")
+
+
+def docket_collection(docket: str) -> str:
+    return "fcc_" + docket.replace("-", "_").replace(".", "_")

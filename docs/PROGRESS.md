@@ -3,8 +3,8 @@
 Source of truth: the approved plan
 (`~/.local/share/kilo/plans/1795807765453-ecfs-graph-v1-plan.md`, task IDs
 0–12). This ledger maps each task to its implementation state with evidence.
-Decision log: `../NOTES.md` (D1–D51). Architecture: `ARCHITECTURE.md`.
-Data model: `DATA_MODEL.md`. Last updated: 2026-12-04 ~15:40 PST.
+Decision log: `../NOTES.md` (D1–D53). Architecture: `ARCHITECTURE.md`.
+Data model: `DATA_MODEL.md`. Last updated: 2026-12-05.
 
 ## Task ledger
 
@@ -24,6 +24,7 @@ Data model: `DATA_MODEL.md`. Last updated: 2026-12-04 ~15:40 PST.
 | 10 — analysis starter kit | **done (10 queries)** | `queries/01..10*.cypher` — top filers, coalitions, bureau workload, type timeline, cross-docket participation, campaign-vs-standard, rulemaking dossier, rule history, ER queue, shared counsel |
 | 11 — incremental sync | **done** | `ecfs-etl-daily.timer` (05:30), `ecfs-etl-weekly.timer` (Mon 04:30), resumable watermarks; done-state re-walk semantics (D26) |
 | 12 — validation & ops | **gate complete (D48)** | backup verified (11.5 MB dump, keep-14); `tools/validate_graph.py` (D34) — 8 invariant checks, all passing, wired into daily ETL as a blocking step; D30 `filingstatus` reconciliation in the grind cycle; pending: ER 30-pair final review (02-278 campaign spot-check retired with D38/D41) |
+| V2 text + graph enrichment (25-110) | **in progress (D52/D53)** | V2 text: 270/270 standard filings, 293 attachments, 8,905 chunks, `fcc_25_110` = 8,879 points green. V2 graph: 38-question NOI spine; Position/Recommendation/Argument schema; extraction/canonicalization/loader/evaluation tooling; W9-W11; query/API surfaces. Pilot + gold gate precedes full 25-110 load. |
 
 ## Deferred (planned, not failures)
 
@@ -79,3 +80,4 @@ In flight: 18-152 grind (block drain), then 16-106/16-42/96-45/06-121/15-149/
   ontology audit delivered (audit queries in session log; W1–W8 table in
   DATA_MODEL.md); grinds running single-worker with pacing.
 - **2026-12-04 evening**: round-3 ER workstream closed (D51 + addenda 1–3): graph-side application corrected (cycle-safe apply, table normalization, loader durability); 496 same-decisions applied; duplicate sweep (4,361 edges); display hygiene (660); provenance repair (4,284 edges, 100%); commits 3ee0a6e / 6fe35c2 / f46adbe + count refresh.
+- **2026-12-05 V2 (D52/D53)**: 25-110 standard-filing corpus fetched, OCR-salvaged, chunked, embedded, and indexed (`fcc_25_110`, 8,879 points). Chunker attachment bug fixed and re-indexed. Migration tooling productionized from the Hermes handoff; 38-question NOI issue spine extracted and quote-validated. Position/recommendation/argument extraction, canonicalization, idempotent loader, gold preparation, evaluation, W9-W11 validation, and five query/API surfaces implemented. A 25-filing stratified pilot is running; owner gold review gates the full 267-filing extraction/load.

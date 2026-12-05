@@ -203,6 +203,14 @@ def pagesplit(text: str) -> list[tuple[int, str]]:
     return [(i + 1, p) for i, p in enumerate(parts) if p.strip()]
 
 
+def select_attachment(txts: list[Path], n: int) -> Path | None:
+    """Select the manifest row's attachment, not merely the first text file."""
+    match = [t for t in txts if t.name.startswith(f"{n}_")]
+    if match:
+        return match[0]
+    return txts[0] if len(txts) == 1 else None
+
+
 def chunk_numbered(text: str, max_w: int, min_w: int, overlap: int) -> list[dict]:
     """Numbered-atom machine: each ^(N). head starts an atom."""
     heads = list(NUM_HEAD.finditer(text))
@@ -309,12 +317,9 @@ def main() -> int:
         # One manifest row per attachment; fetch saves each as "{n}_<name>.txt".
         # Reading txts[0] for every row chunked the first attachment N times and
         # silently dropped attachments 2..N (18 multi-attachment filings, 26 lost).
-        want = f"{r['n']}_"
-        match = [t for t in txts if t.name.startswith(want)]
+        match = select_attachment(txts, int(r["n"]))
         if match:
-            txt = match[0]
-        elif len(txts) == 1:
-            txt = txts[0]
+            txt = match
         else:
             print(f"  WARN no txt for {sid} n={r['n']} ({r.get('file_name')})")
             continue

@@ -870,6 +870,58 @@ all 293 attachments now represented. Re-indexed without a full re-embed: reused
 (#1–2, previously absent); IBTTA Lower 900 MHz comment now #1 (previously
 missing); RAIN duplicate slots eliminated; result diversity improved.
 
+**D53 — V2 graph-enrichment tooling + issue spine (2026-12-05).**
+Handoff from Hermes verified against all five V2 code snapshots (byte-for-byte
+matches). The untracked plan is committed (`040eaa8`). The four scratch
+orchestration scripts were productionized: `tools/eval_samples.py` (JSON eval
+report + configurable docket/collection), `tools/probe_embed.py`, and
+`tools/index_chunks_qdrant.py --reuse-vectors` (scroll old collection, embed
+only unseen unique text, rebuild; caches under DATA_ROOT, no `.hermes`
+paths). The old scratch scripts stay in the handoff as provenance. Added
+regression tests for the two load-bearing V2 fixes: a two-attachment filing
+must produce chunks from both attachments without duplicates, and a missing
+index state must start at 0 with a non-empty first batch (plus resume/reuse
+tests). Baseline 38 + 52 new V2 tests passing.
+
+Open Q1-Q6 resolved:
+1. `Position` node (not direct Filer→Issue edge); 2. NOI question-level issue
+spine, emergent topics held for review; 3. short labels + verbatim quotes in
+Neo4j, full text stays in DATA_ROOT/Qdrant; 4. keep all filings/passages at
+index time, dedupe is a query/canonicalization layer; 5. 25-filing stratified
+gold set (expand only on gate miss); 6. six-label stance taxonomy including
+`conditional`/`unclear`.
+
+NOI issue extraction: `tools/extract_issues.py` produced 38 issues from
+FCC-25-20A1 (`DATA_ROOT/enrichment/25-110/issues.json` +
+`issue_spans.jsonl`; in-repo snapshot `docs/V2_ISSUE_SPINE_25_110.md`).
+Quote validation handles PDF hyphenation/whitespace only. Five LLM quotes
+that were non-contiguous, footnote-contaminated, or crossed page headers were
+replaced with exact local spans; all 38 issue quotes now validate. No
+emergent filing topic is auto-added to the spine.
+
+Graph layer: `lib/extract_schema.py` (six stances, 19 argument types,
+strict quote/page/chunk validation), `lib/llm.py` (OpenAI-compatible chat +
+embedding + robust JSON extraction), `lib/candidates.py` (similarity retrieval
+with round-robin issue coverage), `lib/cluster.py`; config paths/endpoints +
+`docket_collection()`. Tools: `extract_positions.py` (resumable state,
+per-issue candidate selection, one repair pass on validation failures, valid
+position indices), `canonicalize_recommendations.py` (exact dedupe +
+issue-local semantic clustering/medoid + alias map),
+`prepare_gold.py`/`evaluate_extraction.py` (precision/recall/F1,
+recommendation match, argument quote validity), and `load_enrichment.py`
+(stable IDs, idempotent MERGE, validation-clean positions only,
+`--replace-docket` for re-extraction). `validate_graph.py` adds W9
+position provenance, W10 argument provenance, W11 recommendation/issue
+consistency. Query files 12-16 and read-only API surfaces
+`/docket/{id}/positions`, `/filer/{name}/positions`,
+`/issue/{issue_id}/landscape` complete the F phase code.
+
+Smoke: one filing extracted 7-10 positions with zero validation errors after
+the repair path (LLM rerun variance noted). A 25-filing stratified pilot
+(2 multi-attachment, 2 OCR, top filers/types) is running. This is the B/C/D/E/F
+code checkpoint, not a claim that the owner gold gate or full 267-filing load
+has completed.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

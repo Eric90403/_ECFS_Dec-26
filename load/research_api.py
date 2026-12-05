@@ -152,6 +152,71 @@ def filer_profile(name: str):
             "law_firms": lawfirms, "counsel_docket_participation": repr_dockets,
             "joint_participation": joint, "review_candidates": aliases}
 
+@app.get("/docket/{bureau_id}/positions")
+def docket_positions(bureau_id: str):
+    p = q("MATCH (p:Proceeding {bureau_id:$b}) RETURN 1 AS ok", b=bureau_id)
+    if not p:
+        raise HTTPException(404, f"docket {bureau_id} not found")
+    rows = q(
+        "MATCH (i:Issue {docket:$b}) "
+        "OPTIONAL MATCH (pos:Position)-[:ON_ISSUE]->(i) "
+        "OPTIONAL MATCH (pos)<-[:HAS_POSITION]-(f:Filing)-[:FILED_BY]->(x:Filer) "
+        "RETURN i.issue_id AS issue_id, i.name AS issue, pos.stance AS stance, "
+        "count(DISTINCT pos) AS positions, count(DISTINCT x) AS filers "
+        "ORDER BY i.issue_id, stance", b=bureau_id)
+    return {"docket": bureau_id, "positions": rows,
+            "provenance": "Position nodes are extracted; quotes live on Argument nodes"}
+
+
+@app.get("/filer/{name}/positions")
+def filer_positions(name: str):
+    nk = normalize_name(name)
+    filer = q("MATCH (x:Filer {norm_key:$nk}) RETURN x.norm_key AS norm_key "
+              "LIMIT 1", nk=nk)
+    if not filer:
+        raise HTTPException(404, f"filer {name} (norm {nk}) not found")
+    rows = q(
+        "MATCH (:Filer {norm_key:$nk})-[:TAKES_POSITION]->(p:Position)"
+        "-[:ON_ISSUE]->(i:Issue) "
+        "OPTIONAL MATCH (p)-[:PROPOSES]->(r:Recommendation) "
+        "RETURN i.docket AS docket, i.issue_id AS issue_id, i.name AS issue, "
+        "p.stance AS stance, p.recommendation_text AS recommendation, "
+        "r.rec_id AS canonical_recommendation, p.confidence AS confidence "
+        "ORDER BY i.docket, i.issue_id", nk=nk)
+    return {"filer": nk, "positions": rows}
+
+
+@app.get("/issue/{issue_id}/landscape")
+def issue_landscape(issue_id: str):
+    issue = q("MATCH (i:Issue {issue_id:$id}) RETURN i.issue_id AS issue_id, "
+              "i.name AS name, i.category AS category, "
+              "i.description AS description, i.docket AS docket, "
+              "i.noi_para AS noi_para, i.quote AS quote", id=issue_id)
+    if not issue:
+        raise HTTPException(404, f"issue {issue_id} not found")
+    stances = q(
+        "MATCH (p:Position)-[:ON_ISSUE]->(i:Issue {issue_id:$id}) "
+        "OPTIONAL MATCH (p)<-[:HAS_POSITION]-(f:Filing)-[:FILED_BY]->(x:Filer) "
+        "RETURN p.stance AS stance, count(DISTINCT p) AS positions, "
+        "count(DISTINCT x) AS filers ORDER BY stance", id=issue_id)
+    recommendations = q(
+        "MATCH (r:Recommendation)-[:ON_ISSUE]->(i:Issue {issue_id:$id}) "
+        "OPTIONAL MATCH (p:Position)-[:PROPOSES]->(r) "
+        "RETURN r.rec_id AS rec_id, r.rec_text AS recommendation, "
+        "r.support_count AS support_count, r.filing_count AS filing_count, "
+        "count(DISTINCT p) AS positions "
+        "ORDER BY r.filing_count DESC, r.rec_id", id=issue_id)
+    arguments = q(
+        "MATCH (:Issue {issue_id:$id})<-[:ON_ISSUE]-(:Position)"
+        "-[:HAS_ARGUMENT]->(a:Argument) "
+        "RETURN a.arg_type AS arg_type, count(DISTINCT a) AS arguments, "
+        "count(DISTINCT a.doc_id) AS filings ORDER BY arguments DESC",
+        id=issue_id)
+    return {"issue": issue[0], "stances": stances,
+            "recommendations": recommendations, "argument_types": arguments,
+            "provenance": "all Argument nodes carry doc_id/page/chunk_id/quote"}
+
+
 @app.get("/rule/{section}/history")
 def rule_history(section: str):
     sec = section if section.startswith("47 CFR ") else f"47 CFR {section}"

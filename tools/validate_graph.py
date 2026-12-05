@@ -108,6 +108,39 @@ def main() -> int:
         check("hash-determinism", bad == 0,
               f"{ok} re-hashes match, {bad} differ")
 
+    # V2 enrichment provenance (D53). Empty labels pass vacuously.
+    p_bad = run(
+        "MATCH (p:Position) "
+        "OPTIONAL MATCH (p)-[:ON_ISSUE]->(i:Issue) "
+        "OPTIONAL MATCH (f:Filing)-[:HAS_POSITION]->(p) "
+        "WITH p, count(DISTINCT i) AS issues, count(DISTINCT f) AS filings "
+        "WHERE issues <> 1 OR filings <> 1 OR p.extractor_version IS NULL "
+        "RETURN count(p) AS c")[0]["c"]
+    check("W9 position-provenance",
+          p_bad == 0,
+          f"{p_bad} positions lack exactly one Issue/Filing or extractor version")
+
+    a_bad = run(
+        "MATCH (a:Argument) "
+        "WHERE a.doc_id IS NULL OR a.page IS NULL OR a.page < 1 "
+        "OR a.chunk_id IS NULL OR a.quote IS NULL OR trim(a.quote) = '' "
+        "OR a.extractor_version IS NULL "
+        "RETURN count(a) AS c")[0]["c"]
+    check("W10 argument-provenance",
+          a_bad == 0,
+          f"{a_bad} arguments lack doc/page/chunk/quote/extractor provenance")
+
+    r_bad = run(
+        "MATCH (r:Recommendation) "
+        "OPTIONAL MATCH (r)-[:ON_ISSUE]->(i:Issue) "
+        "WITH r, count(i) AS issue_count, collect(i.issue_id) AS issue_ids "
+        "WHERE issue_count <> 1 OR r.issue_id IS NULL "
+        "OR none(x IN issue_ids WHERE x = r.issue_id) "
+        "RETURN count(r) AS c")[0]["c"]
+    check("W11 recommendation-issue-consistency",
+          r_bad == 0,
+          f"{r_bad} recommendations lack a matching Issue edge")
+
     print()
     if FAILURES:
         print(f"VALIDATION FAILED: {', '.join(FAILURES)}")

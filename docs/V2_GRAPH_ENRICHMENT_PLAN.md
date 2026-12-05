@@ -1,6 +1,8 @@
 # V2 Graph Enrichment — Issue / Recommendation / Position / Argument Plan
 
-**Status:** PLAN (not implemented). Owner approval required before execution.
+**Status:** IN IMPLEMENTATION (2026-12-05). Phases A-F code and tests are in
+place; B1 issue review, the C5 gold gate, and Phase G full-load gates are
+still required before scale-out.
 **Date:** 2026-12-05
 **Pilot:** WT Docket 25-110 (PNT). Scale targets (16-142, 24-240, corpus) are
 explicitly OUT OF SCOPE until the Phase G gate passes.
