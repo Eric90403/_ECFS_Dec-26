@@ -741,6 +741,17 @@ correction recorded in the scope doc: Commission docs are
 numbered-paragraph; **comments/replies/ex parte are prose** — chunker
 class table updated accordingly.
 
+**D52 addendum 2 — Phase 1 campaign launched (2026-12-04).**
+`fetch/fetch_filing_texts.py`: D50 attachment fetcher for one docket's
+standard filings (D52 standard-only policy) — state/manifest/quarantine per
+campaign doctrine, resumable via `.state.json`. Test batch 5/5 filings, 0
+quarantined (NAB BPS ex parte ×2 + the 36pp Preciwave comment extracted
+clean — BPS ex parte already in hand). Full 270-filing campaign running
+background (`proc_da1987e2542f`), log
+`/mnt/data/_ECFS_/logs/text-fetch-25-110.log`; `manifest.jsonl` is the
+Phase 2/3 worklist (sid, attachment, file_name, bytes, text_chars, pages,
+filer_raw, type, date, status).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
