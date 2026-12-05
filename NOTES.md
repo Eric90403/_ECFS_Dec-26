@@ -696,6 +696,34 @@ L.L.C. display fixes landed (keys untouched — display-only). `CHELSEY
 BROADCASTING` / `SHERJAN BROADCASTING C0` left as-is — owner unsure;
 reminder parked in the ecfs-knowledge-graph skill + PROGRESS deferred.
 
+**D52 — V2 text-enrichment pilot scoped on WT 25-110; discovery complete
+(2026-12-04).** Owner decisions: 25-110 pilot (16-142 = scale target);
+**standard-only is the default for everything** (standing policy — v2
+excludes express unless separately approved); Qdrant collection per docket;
+eval samples + owner approval gate before scale-up. Measured population:
+**274 filings (270 standard + 4 express**, 2025-03-06 → 2026-12-03) —
+owner's 400+ estimate corrected; cross-listed NextNav petition docket
+WT 24-240 = 2,057 filings (future expansion). Discovery corpus: 7 docs
+downloaded + extracted (`raw/probe/2026-12-04-v2-discovery/`: NOI
+FCC-25-20A1 + six filings cited in the Mar-2026 coalition letter; D50
+route via `lib/fetch` — bare curl trips the Akamai header gate, D1).
+Key findings: **BPS = Broadcast Positioning System (ATSC 3.0 tower timing
+— the 16-142 bridge; NAB+Sinclair+UrsaNav demonstrated a combined
+BPS-eLoran system)**; defining dispute = NextNav's PNT-over-5G Lower
+900 MHz (902-928) license swap vs tolling/RFID/IoT/critical-infrastructure
+incumbents ("dueling technical studies": Neology study vs NextNav
+rebuttal, Sturza/3C, Brattle); LEO PNT (Iridium STL 1616-1626 MHz "1,000×
+stronger than GPS," Xona+SpaceWERX, Trustpoint); eLORAN (~95 mentions;
+2007 national-backup selection); foreign-dependence risk
+(BeiDou/Galileo/GLONASS). Evidence-grounded schema (Technology /
+SpectrumBand / Issue / Experiment nodes; MENTIONS / POSITIONS /
+EXPERIMENT_ON / USES_BAND / INTERFERES_WITH edges; provenance triples;
+W9/W10 invariants) in `docs/V2_TEXT_ENRICHMENT_SCOPE.md` — awaiting owner
+sign-off. NPRM at OMB since 2026-03-02 (RIN 3060-AM01). Endpoint
+migration: qwen4-35b-a3b-fp8 @ TRX50:8009 (1M ctx, TP2; thinking on by
+default, reasoning in separate field; xhigh-reasoning directive for
+reasoning-heavy calls) — smoke-tested 2026-12-04.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
