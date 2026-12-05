@@ -786,6 +786,39 @@ squarely in the docket's subject; an RLS/NextNav public-safety support
 letter; an Inovonics ex parte. Phase 2 (chunking + per-docket Qdrant
 collection) is now unblocked.
 
+**D52 addendum 5 — Phase 2 chunking + footnote handling (2026-12-05).**
+`tools/chunk_filing_texts.py` chunks the 293 Phase-1 filings into **8,883
+chunks** (285 prose / 8 numbered; numbered = ≥5 sequential `N.` paragraph
+heads at density ≥0.8, everything else prose). Prose path: blank-line
+paragraph blocks, merge-forward under a 40-word floor, split at 260 words /
+25-word overlap on paragraph boundaries; form-feed page breaks preserved for
+page-true provenance. **Footnotes handled in two passes** (owner directive
+2026-12-05, "handle them gracefully"). (1) *Extraction*: a standalone
+number-only line is footnote text only if its 8-line lookahead carries a
+**document-citation marker** (`FCC \d`, `DA \d`, `<XX> Docket`, `Dkt.`, `¶`,
+`(year)`, `\d+ FCC Rcd`, `Petition for Rulemaking`, `In re`, `Id.`, `Cf.`…);
+loose signals ("at N", bare caps) were rejected — they let letterhead and
+addresses through. Footnotes land as structured `{page: {N: text}}` in
+`chunks_meta.jsonl` for graph citation-linking (D40): **1,372 footnotes across
+141 filings, 94% matching legal-citation patterns** (`Id. § 90.353(c)`,
+`See Comments of NAVSYS at 1`, `Reply Comments of Motorola Solutions, WT
+Docket No. 24-240`…). (2) *Marker stripping*: inline reference digits welded
+to prose (`nationwide.1 As licensee`), true superscripts, `[N]` brackets —
+stripped behind a protect-mask for decimals/ranges/fractions/ordinals. The
+load-bearing fix: stripping must run **after** paragraph merging, not only
+before — merging fuses a footnote digit sitting at a paragraph end with the
+next paragraph's first word, re-creating a weld (`…"46\n\nMore Is More:` →
+`…"46 More Is More:`) that the body pass cannot see. Two-pass strip (body +
+final pieces) → **2,574 markers stripped, 0 residual weld artifacts** (was 51).
+Footnote text stays in the chunk body (BM25/keyword-searchable) *and* in
+metadata (graph handle); metadata false-positives (1 letterhead) can never
+reach the vectors. Class policy confirmed by data: prose is the workhorse
+(285/293); the heavy Commission paragraph machine has no test case here (0
+`FCC-25-*` attachments — the NOI was fetched separately, not as a filing row).
+Known residual: 48 chunks ≤2 words are document-structure labels (`Attachment
+2`, `Appendix B`, 12× `Noted` from one Net Insight running header) — filter
+sub-3-word chunks at index time rather than mangling the chunk record.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
