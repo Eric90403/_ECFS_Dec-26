@@ -767,6 +767,25 @@ a docket **not yet ingested** (absent from graph and all walks) — candidate
 for the next pilot docket or a targeted fetch. `manifest.jsonl` (287 ok
 rows) = the Phase 2/3 worklist.
 
+**D52 addendum 4 — OCR salvage complete; Phase 1 closed at 270/270 (2026-12-04).**
+The 6 scanned-image quarantines recovered via tesseract 5.5.0 (eng+osd
+traineddata): `tools/ocr_salvage.py` rasterizes each page with `pdftoppm`
+(300 DPI PNG), OCRs with tesseract LSTM (`--psm 3 --oem 1`), and rejoins
+with form-feed separators so the output stays homogeneous with the
+pdftotext corpus. Re-runnable, dry-run capable; touches only `low-signal`
+quarantines (the docx/magic-check quarantine stays pandoc's job) and flips
+manifest+state with a `salvage` marker. **Phase 1 final: 270/270 filings,
+293/293 attachments ok — 284 native pdftotext + 3 pandoc-docx + 6 OCR;
+5,753,942 chars, 3,074 pages, 233 MB; quarantine empty.** Quality note:
+letterhead/stamp regions OCR noisy (inherent to stylized logos), body text
+clean; `salvage: ocr` flags these so Phase 2/3 extraction can weight them
+with appropriate confidence. Notable recoveries: a 22-page **NTIA → Chairman
+Carr letter (2026-03-04)** on protecting GPS L1 (1575.42 MHz) from MSS
+Direct-to-Device (1610–1660.5 MHz) — an interagency PNT/spectrum document
+squarely in the docket's subject; an RLS/NextNav public-safety support
+letter; an Inovonics ex parte. Phase 2 (chunking + per-docket Qdrant
+collection) is now unblocked.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
