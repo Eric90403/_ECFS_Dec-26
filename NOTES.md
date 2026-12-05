@@ -724,6 +724,23 @@ migration: qwen4-35b-a3b-fp8 @ TRX50:8009 (1M ctx, TP2; thinking on by
 default, reasoning in separate field; xhigh-reasoning directive for
 reasoning-heavy calls) — smoke-tested 2026-12-04.
 
+**D52 addendum — Phase 0 executed (2026-12-04).** Backup first
+(`neo4j-20261204-161538.dump`); 25-110 added to fetch scope
+(`V2_PILOT_DOCKETS`, included in `--starter` so the daily ETL keeps it
+fresh); walk: **274 records, VERIFIED COMPLETE — 274 unique raw ids == agg
+274** (D30/D43; the RIPS fallback pass wasn't needed — no gap on the
+submission pass); load: Filings 391,556 → 391,822 (**+266 = 274 − 8
+incidental**, cross-filed filings merged idempotently), Filers +125,
+FILED_IN +447 (cross-listings verbatim). 25-110 now **270 standard + 4
+express**. FR context: meeting notice `fr:2025-05142` (90 FR 13750,
+2025-03-26) in graph; its `docket_ids` placeholder ('FR ID 286620')
+correctly unlinked (D27); the establishing Opening PN is an FCC agency
+document, not FR; an FR-rulemaking link arrives with the NPRM (OMB-pending
+since 2026-03-02). Validation 8/8 (W7 now covers 25-110). Owner class
+correction recorded in the scope doc: Commission docs are
+numbered-paragraph; **comments/replies/ex parte are prose** — chunker
+class table updated accordingly.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

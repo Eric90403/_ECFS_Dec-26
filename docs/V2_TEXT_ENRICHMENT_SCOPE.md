@@ -1,7 +1,8 @@
 # V2 text-enrichment scope — pilot: WT Docket 25-110 (PNT / GPS alternatives)
 
-**Status: SCOPED — discovery complete (2026-12-04); owner decisions 1/2/3/5
-confirmed; schema (§5) + Phase 0 approval pending.**
+**Status: Phase 0 EXECUTED + validated 8/8 (2026-12-04); schema (§5)
+owner-approved; standard-only policy recorded. Next: Phase 1 (text fetch)
+— awaiting go.**
 
 ## 0. Decision log (owner, 2026-12-04)
 
@@ -144,11 +145,16 @@ linking should converge, not explode.
 
 ## 4. Pipeline phases
 
-**Phase 0 — Ingestion** (~1-2h): add 25-110 to the scope list in
-`fetch/fetch_filings_docket.py`; two-pass walk (D43 — RIPS records lack
-`date_submission`); load; reconcile vs `filingstatus` aggregation (expect
-274); reconcile the 8 incidentals as a subset; pull FR opening PN +
-linked docs. Backup first.
+**Phase 0 — Ingestion — DONE (2026-12-04, validated 8/8):** backup
+(neo4j-20261204-161538.dump) → `V2_PILOT_DOCKETS` scope-add (daily ETL
+covers it via --starter) → walk: **274 records, VERIFIED COMPLETE == agg
+274** (D43 RIPS fallback not needed — no gap on the submission pass) →
+load: **+266 Filings (274 − 8 incidentals, merged idempotently), +125
+Filers, +447 FILED_IN** → 25-110 = **270 standard + 4 express**. FR
+context: meeting notice fr:2025-05142 (90 FR 13750) in graph; its
+`docket_ids` placeholder ('FR ID 286620') correctly unlinked (D27); the
+establishing Opening PN is an FCC agency doc, not FR; an FR-rulemaking
+link arrives with the NPRM (OMB-pending since 2026-03-02).
 
 **Phase 1 — Text fetch** (~2-6h unattended): **standard filings only
 (Decision 2)** — 270 attachments via D50 route (`lib/fetch.save`, full
@@ -176,8 +182,8 @@ table rows):
 
 | Class | Docs | Atom rule |
 |---|---|---|
-| `fcc_paragraphed` | NOIs, comments, notices | proven paragraph machine: sequence-counter `^(N)\.` tracking, roman section map, footnotes attach to citing para |
-| `letter` | ex parte, cover letters (majority class) | blank-line prose paras (~40-word floor); header block (date/Re:/docket/filer) → payload + breadcrumbs; self-cite "Ex Parte Letter from X, WT 25-110 (date), p. N" |
+| `fcc_paragraphed` | Commission docs only (NOI/NPRM/R&O/staff dirs — numbered paragraphs). **Owner correction 2026-12-04: comments, replies, ex parte do NOT carry paragraph numbers** | proven paragraph machine: sequence-counter `^(N)\.` tracking, roman section map, footnotes attach to citing para |
+| `letter`/prose | comments, replies, ex parte, cover letters — the majority class (owner: no paragraph numbers) | blank-line prose paras (~40-word floor); header block (date/Re:/docket/filer) → payload + breadcrumbs; self-cite "Ex Parte Letter from X, WT 25-110 (date), p. N" |
 | `report` | technical/economic studies | sequence-validated numbered sections where present; para atoms elsewhere; `has_table` flag on table-dense regions |
 
 Page tracking: pdftotext form feeds verified (27/35/20pp match) → `page`
@@ -309,10 +315,10 @@ types allowed via REVIEW, never auto-inferred into structure).
 
 ## 10. Open items
 
-- **Schema sign-off** (§5) — owner.
-- **Phase 0 go** — owner.
+- **Phase 1 go** — owner (text fetch, 270 standard attachments).
 - Resolved 2026-12-04: pilot docket (25-110), standard-only default,
-  Qdrant per-docket collection, eval-approval gate.
+  Qdrant per-docket collection, eval-approval gate, schema sign-off,
+  Phase 0 executed + validated.
 
 ## 11. Effort summary
 

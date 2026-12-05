@@ -69,6 +69,12 @@ MB_PRIORITY_DOCKETS = [
     # cable / MVPD
     "05-311", "92-260", "92-264", "00-96",
 ]
+
+# V2 text-enrichment pilot (D52, owner-approved 2026-12-04): WT 25-110 PNT —
+# standard-only by policy (D52); daily ETL keeps it fresh via --starter.
+V2_PILOT_DOCKETS = [
+    "25-110",  # Promoting the Development of PNT Technologies and Solutions
+]
 # Owner de-emphasized (2026-11-28): 13-249 AM radio, 05-231 part 79 captioning,
 # 97-80 nav devices, 00-67 Plug&Play, 99-25 LPFM — NOT queued unless re-scoped.
 # Owner removed (2026-11-28): 95-184, 11-43, 11-154, 95-176 — de-scoped.
@@ -271,8 +277,11 @@ def _drain_by_field(docket: str, ts: str, field: str, limit: int, write) -> tupl
 def main():
     args = sys.argv[1:]
     if args and args[0] == "--starter":
-        dockets = STARTER_DOCKETS + [d for d in MB_PRIORITY_DOCKETS
-                                     if d not in STARTER_DOCKETS]
+        dockets = (STARTER_DOCKETS
+                   + [d for d in MB_PRIORITY_DOCKETS if d not in STARTER_DOCKETS]
+                   + [d for d in V2_PILOT_DOCKETS
+                      if d not in STARTER_DOCKETS
+                      and d not in MB_PRIORITY_DOCKETS])
     elif args and args[0] == "--priority":
         dockets = MB_PRIORITY_DOCKETS
     else:
