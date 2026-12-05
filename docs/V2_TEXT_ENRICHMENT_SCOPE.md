@@ -155,11 +155,55 @@ linked docs. Backup first.
 headers, paced; bare curl trips Akamai); `pdftotext -layout`; store under
 `raw/ecfs-filing-text/25-110/`; quarantine error rows (D29 pattern).
 
-**Phase 2 — Chunk + embed** (~1h): chunker precedent (FR/eCFR
-chunks_meta) → Qdrant collection **`fcc_dockets_25_110`** (Decision 3);
-Stella-1024 :8003; chunk payload carries `(submission_id, page/section)`
-pointers. **Graph holds pointers only — text never enters Neo4j
-properties.**
+**Phase 2 — Chunk + embed** (1-2h setup + 2.2-4.5h unattended): chunker
+precedent (FR/eCFR chunks_meta; `fcc_docs` doctrine) → Qdrant collection
+**`fcc_dockets_25_110`** (Decision 3); Stella-1024 :8003 (1024-dim Cosine
+— 4096 MRL A/B settled, don't re-litigate); qdrant-client ONLY for writes.
+**Graph holds pointers only — text never enters Neo4j properties.**
+
+### Phase 2 detail — chunking design
+
+Doctrine (proven on fcc_docs, 1,329 chunks, MRR 0.73→0.80 +rerank):
+chunk = the **citable unit**; never split mid-atom; >260 words →
+sentence-aligned split, ~25-word overlap, `chunk_i`; every chunk
+self-cites; structure mapped BEFORE splitting; metadata = pure regex, no
+LLM; eval gold sets grep-derived only.
+
+**Per-document class detection** (deterministic pre-pass — discovery
+corpus proved heterogeneity: NOI = 74 numbered paras + roman heads; 4 of 7
+docs are unnumbered letters/prose; Neology study = sparse sections + 46
+table rows):
+
+| Class | Docs | Atom rule |
+|---|---|---|
+| `fcc_paragraphed` | NOIs, comments, notices | proven paragraph machine: sequence-counter `^(N)\.` tracking, roman section map, footnotes attach to citing para |
+| `letter` | ex parte, cover letters (majority class) | blank-line prose paras (~40-word floor); header block (date/Re:/docket/filer) → payload + breadcrumbs; self-cite "Ex Parte Letter from X, WT 25-110 (date), p. N" |
+| `report` | technical/economic studies | sequence-validated numbered sections where present; para atoms elsewhere; `has_table` flag on table-dense regions |
+
+Page tracking: pdftotext form feeds verified (27/35/20pp match) → `page`
+in payload for page-level citations. RIPS-era degraded text → low-signal
+quarantine (D29 pattern), don't embed garbage.
+
+**Payload** = proven metadata-v1 + docket joins: `submission_id` (→ graph
+Filing), `chunk_i`, `page`, `region`, `section_path`, `para_no`,
+`bureau_id`, `doc_type`, `date_received`, `filer_raw`/`filer_norm` (→
+Filer), regex metadata incl. **`mhz`** (standard schema field — the
+SpectrumBand bridge: enumerative "every chunk citing 902-928 / Lower 900"
+queries embedding search can't do), `dockets`, `dates`, `money`,
+statutes/rules, `xrefs`, `has_table`.
+
+**Volume/cost**: 270 std filings ≈ 4-8k chunks; CPU stella ~0.5
+chunks/s → 2.2-4.5h unattended embedding.
+
+**Decoupling**: chunks serve retrieval (Phase 2); extraction (Phase 3)
+uses whole-document calls on the 1M context — chunk quality affects
+recall, not extraction fidelity.
+
+**Eval** (never report unmeasured): grep-derived gold from discovery
+vocabulary ("Broadcast Positioning System", "902-928", "eLoran",
+"DL-TDOA", "UrsaNav"…); recall@10/@30 + MRR dense vs +rerank; fcc_docs
+baselines (0.73/0.80) are reference, measured per-corpus; no hybrid
+default.
 
 **Phase 3 — Extraction** (~0.5-1 day, mostly unattended): vLLM :8009
 whole-document calls (1M ctx) + chunk-level calls for citation grounding.
@@ -276,7 +320,7 @@ types allowed via REVIEW, never auto-inferred into structure).
 |---|---|---|
 | 0 Ingestion | 1-2h | walk ~1h |
 | 1 Text fetch (270 std) | 1h setup | 2-6h |
-| 2 Chunk + embed | 1h | ~1h |
+| 2 Chunk + embed | 1-2h setup | 2.2-4.5h (4-8k chunks @ CPU stella ~0.5/s) |
 | 3 Extraction | 0.5-1 day | inference hours |
 | 4 Link + write | 0.5-1 day | REVIEW queue |
 | 5 Query surface + eval | ~1 day | — |
