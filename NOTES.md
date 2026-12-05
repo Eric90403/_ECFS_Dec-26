@@ -819,6 +819,38 @@ Known residual: 48 chunks ≤2 words are document-structure labels (`Attachment
 2`, `Appendix B`, 12× `Noted` from one Net Insight running header) — filter
 sub-3-word chunks at index time rather than mangling the chunk record.
 
+**D52 addendum 6 — Phase 2 indexing: per-docket vector collection (2026-12-05).**
+`tools/index_chunks_qdrant.py` indexes `chunks.jsonl` into a per-docket Qdrant
+collection `fcc_25_110` (1024-dim Cosine; stella_en_1.5B_v5 on local :8003,
+documents embedded **raw** — the `S2P` instruction prefix is query-side only).
+Payload carries full provenance for the graph joins: doc_id/docket/filer/
+type/date_received/class/para_no/chunk_i/page/breadcrumbs/self_cite/salvage/
+n_footnotes/text, with keyword + integer field indexes. Sub-2-word chunks are
+filtered at index time (24 dropped → 8,859 to index); 2-word structure labels
+(`Attachment 2`) are kept as harmless anchors — a refinement of addendum 5's
+sub-3-word suggestion. Crash-resumable via a per-collection state file
+(`last_i`); upserts are idempotent by chunk id.
+
+**Bug found + fixed during the first full run.** `load_state` returns -1 when
+no state file exists, and the start logic let that -1 leak into
+`range(-1, total, 16)` → the first batch `to_index[-1:15]` was **empty** →
+stella 400 `{"error":"Empty input"}`. The `--limit 30` smoke test passed only
+because `--fresh` forces `start=0`; both full runs (no `--fresh`) hit the -1
+path. Fix: `elif start < 0: start = 0`. Also added: embed retry/backoff
+(6 attempts, 10s·n sleep) and **HTTP error-body capture** — the bare
+`HTTPError` string was hiding `{"error":"Empty input"}`; the body capture is
+what finally surfaced the real cause.
+
+**TRX50 embedding probe (owner authorized 2026-12-05).** TRX50 `:8003` serves
+the same `stella_en_1.5B_v5` (the only responder among ports 8001–8008) and is
+~2× faster (1.34 vs 0.67 ch/s). But same-text vectors are **incompatible** with
+the proven local stella (cosine min 0.60 / mean 0.77 / max 0.92); local
+reproduces the stored `fcc_docs` vector at cosine 1.0 while TRX gives only
+0.904. Mixing vector spaces would corrupt retrieval against the existing
+collections → **index on local stella**; the TRX50 speed is not worth the
+incompatibility. (TRX50 stella remains unpatched/broken for vector work — see
+memory.)
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
