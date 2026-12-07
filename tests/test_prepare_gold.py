@@ -1,17 +1,25 @@
 from tools.prepare_gold import build_worksheet, prefill_positions, filing_source_chunks
 
 
-def test_prefill_uses_only_valid_positions():
+def test_prefill_includes_all_positions_with_error_hints():
     extraction = {"positions": [{"issue_id": "I1"}, {"issue_id": "I2"}],
                   "valid_position_indices": [1]}
-    assert [p["issue_id"] for p in prefill_positions(extraction)] == ["I2"]
-    assert prefill_positions(extraction)[0]["source_position_index"] == 1
+    positions = prefill_positions(extraction)
+    assert [p["issue_id"] for p in positions] == ["I1", "I2"]
+    assert positions[1]["source_position_index"] == 1
+    chunks = {"7": {"page": 3, "text": "source"}}
+    hinted = prefill_positions(
+        {"positions": [{"issue_id": "I1", "stance": "support",
+                        "arguments": [{"arg_type": "other", "claim_span": {
+                            "quote": "invented", "page": 3, "chunk_id": 7}}]}]},
+        chunks, {"I1"})
+    assert "prefill_errors" in hinted[0]
 
 
-def test_prefill_skips_file_with_unrepaired_errors():
+def test_prefill_keeps_errored_positions():
     extraction = {"positions": [{"issue_id": "I1"}],
                   "validation_errors": ["bad"]}
-    assert prefill_positions(extraction) == []
+    assert len(prefill_positions(extraction)) == 1
 
 
 def test_worksheet_preserves_model_prefill_and_source():

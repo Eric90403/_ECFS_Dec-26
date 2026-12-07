@@ -1,12 +1,24 @@
 #!/usr/bin/env python3
-"""Evaluate extraction quality against the reviewed gold set.
+"""Evaluate extraction quality against the REVIEWED gold set.
 
-Metrics: position precision/recall/F1 (issue_id + stance), recommendation
-canonical-match rate, argument quote validity against cited source chunks,
-and filing-level zero-error rate. Writes a JSON report for the owner gate.
+Metrics (computed only on gold rows with review_status == 'reviewed'):
+  - position detection P/R/F1 (issue_id presence per filing)
+  - stance P/R/F1 on positions whose issue_id was detected
+  - argument-type micro P/R/F1 on detected issues
+  - recommendation canonical-match rate
+  - argument quote validity + sentence/line-boundary rate
+  - filing-level zero-error rate
+
+Candidate extraction dirs may be repeated; every candidate is scored against
+the SAME reviewed gold rows (no re-prefill, no cross-contamination). Writes
+a JSON report for the owner gate.
 
 Usage:
     venv/bin/python tools/evaluate_extraction.py --docket 25-110
+    venv/bin/python tools/evaluate_extraction.py --docket 25-110 \
+        --gold-dir /mnt/data/_ECFS_/gold/25-110 \
+        --extractions-dir /mnt/data/_ECFS_/enrichment/25-110-xhigh/extractions \
+        --extractions-dir /mnt/data/_ECFS_/enrichment/25-110-rag/extractions
 """
 from __future__ import annotations
 
@@ -18,7 +30,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
-from lib.extract_schema import norm_quote, quote_in_source
+from lib.extract_schema import (norm_quote, quote_in_source,
+                                span_at_boundary)
 
 
 def position_pairs(positions):
@@ -27,6 +40,7 @@ def position_pairs(positions):
 
 
 def multiset_counts(predicted, gold):
+    """Legacy stance-pair multiset counts (kept for compatibility)."""
     predicted_counts = position_pairs(predicted)
     gold_counts = position_pairs(gold)
     true_positive = sum((predicted_counts & gold_counts).values())
@@ -47,8 +61,30 @@ def prf(true_positive, false_positive, false_negative):
             "false_negative": false_negative}
 
 
+def load_gold_rows(gold_dir, reviewed_only=True):
+    """Load gold worksheets; by default ONLY review_status == 'reviewed'.
+
+    Returns (rows, skipped) where rows is keyed by submission_id and skipped
+    counts the statuses that were excluded.
+    """
+    gold_dir = Path(gold_dir)
+    rows = {}
+    skipped = Counter()
+    for path in sorted(gold_dir.glob("*.gold.json")):
+        gold = json.loads(path.read_text())
+        status = gold.get("review_status", "prefill_unreviewed")
+        if reviewed_only and status != "reviewed":
+            skipped[status] += 1
+            continue
+        rows[gold["submission_id"]] = gold
+    return rows, skipped
+
+
 def recommendation_key(position, canonical_text):
-    text = norm_quote(position.get("recommendation") or "").lower()
+    recommendation = position.get("recommendation")
+    if isinstance(recommendation, dict):  # D62 span object
+        recommendation = recommendation.get("quote")
+    text = norm_quote(recommendation or "").lower()
     if not text:
         return None
     return canonical_text.get(text, text)
@@ -76,20 +112,65 @@ def recommendation_matches(predicted, gold, canonical_text):
     return correct, matched
 
 
+def argument_spans(argument):
+    """Yield (kind, span) for every span object of a v4 argument."""
+    claim = argument.get("claim_span")
+    if isinstance(claim, dict):
+        yield "claim", claim
+    elif argument.get("quote") is not None:  # legacy flat shape
+        yield "claim", {"quote": argument.get("quote"),
+                        "page": argument.get("page"),
+                        "chunk_id": argument.get("chunk_id")}
+    for span in argument.get("evidence_spans") or []:
+        if isinstance(span, dict):
+            yield "evidence", span
+
+
 def argument_quote_valid(position, source_chunks):
     arguments = [argument for argument in position.get("arguments", [])
                  if isinstance(argument, dict)]
     if not arguments:
-        return 0, 0
-    valid = 0
+        return 0, 0, 0
+    valid = bounded = total = 0
     for argument in arguments:
-        chunk = source_chunks.get(str(argument.get("chunk_id")))
-        if not chunk:
+        for kind, span in argument_spans(argument):
+            total += 1
+            chunk = source_chunks.get(str(span.get("chunk_id")))
+            if not chunk:
+                continue
+            quote = span.get("quote", "")
+            if (span.get("page") == chunk.get("page")
+                    and quote_in_source(quote, chunk.get("text", ""))):
+                valid += 1
+                if span_at_boundary(quote, chunk.get("text", "")):
+                    bounded += 1
+    return valid, bounded, total
+
+
+def issue_set(positions):
+    return {position.get("issue_id") for position in positions
+            if position.get("issue_id") is not None}
+
+
+def stance_counts(positions, issue_filter):
+    counts = Counter()
+    for position in positions:
+        issue_id = position.get("issue_id")
+        if issue_id in issue_filter:
+            counts[(issue_id, position.get("stance"))] += 1
+    return counts
+
+
+def argument_type_counts(positions, issue_filter):
+    counts = Counter()
+    for position in positions:
+        issue_id = position.get("issue_id")
+        if issue_id not in issue_filter:
             continue
-        if (argument.get("page") == chunk.get("page")
-                and quote_in_source(argument.get("quote", ""), chunk.get("text", ""))):
-            valid += 1
-    return valid, len(arguments)
+        for argument in position.get("arguments", []):
+            if isinstance(argument, dict):
+                counts[(issue_id, argument.get("arg_type"))] += 1
+    return counts
 
 
 def evaluate(extractions, gold_rows, canonical_recommendations, aliases=None):
@@ -101,26 +182,42 @@ def evaluate(extractions, gold_rows, canonical_recommendations, aliases=None):
     for sid, gold in sorted(gold_rows.items()):
         gold_positions = gold.get("gold_positions", gold.get("positions", []))
         extraction = extractions.get(sid, {})
-        valid_indices = extraction.get("valid_position_indices")
-        all_positions = extraction.get("positions", [])
-        if valid_indices is None:
-            predicted = ([] if extraction.get("validation_errors")
-                         else list(all_positions))
-        else:
-            predicted = [all_positions[index] for index in valid_indices
-                         if 0 <= index < len(all_positions)]
-        true_positive, false_positive, false_negative = multiset_counts(
-            predicted, gold_positions)
-        totals.update(true_positive=true_positive, false_positive=false_positive,
-                      false_negative=false_negative)
+        predicted = list(extraction.get("positions", []))
+        gold_issues = issue_set(gold_positions)
+        predicted_issues = issue_set(predicted)
+        matched_issues = gold_issues & predicted_issues
+
+        det_tp = len(matched_issues)
+        det_fp = len(predicted_issues - gold_issues)
+        det_fn = len(gold_issues - predicted_issues)
+        totals.update(detection_tp=det_tp, detection_fp=det_fp,
+                      detection_fn=det_fn)
+
+        gold_stances = stance_counts(gold_positions, matched_issues)
+        pred_stances = stance_counts(predicted, matched_issues)
+        stance_tp = sum((gold_stances & pred_stances).values())
+        stance_fp = sum((pred_stances - gold_stances).values())
+        stance_fn = sum((gold_stances - pred_stances).values())
+        totals.update(stance_tp=stance_tp, stance_fp=stance_fp,
+                      stance_fn=stance_fn)
+
+        gold_args = argument_type_counts(gold_positions, matched_issues)
+        pred_args = argument_type_counts(predicted, matched_issues)
+        arg_tp = sum((gold_args & pred_args).values())
+        arg_fp = sum((pred_args - gold_args).values())
+        arg_fn = sum((gold_args - pred_args).values())
+        totals.update(argument_type_tp=arg_tp, argument_type_fp=arg_fp,
+                      argument_type_fn=arg_fn)
+
         correct, matched = recommendation_matches(
             predicted, gold_positions, canonical_text)
         totals.update(recommendation_correct=correct,
                       recommendation_matched=matched)
         source_chunks = gold.get("source_chunks", {})
         for position in predicted:
-            valid, count = argument_quote_valid(position, source_chunks)
-            totals.update(argument_quotes_valid=valid, arguments=count)
+            valid, bounded, count = argument_quote_valid(position, source_chunks)
+            totals.update(argument_quotes_valid=valid,
+                          arguments_bounded=bounded, arguments=count)
         totals["filings"] += 1
         if not extraction.get("validation_errors"):
             totals["zero_error_filings"] += 1
@@ -129,31 +226,64 @@ def evaluate(extractions, gold_rows, canonical_recommendations, aliases=None):
             "review_status": gold.get("review_status"),
             "predicted_positions": len(predicted),
             "gold_positions": len(gold_positions),
-            "true_positive": true_positive,
-            "false_positive": false_positive,
-            "false_negative": false_negative,
+            "detection_tp": det_tp, "detection_fp": det_fp,
+            "detection_fn": det_fn,
+            "stance_tp": stance_tp, "stance_fp": stance_fp,
+            "stance_fn": stance_fn,
+            "argument_type_tp": arg_tp, "argument_type_fp": arg_fp,
+            "argument_type_fn": arg_fn,
             "recommendation_correct": correct,
             "recommendation_matched": matched,
         })
-    metrics = prf(totals["true_positive"], totals["false_positive"],
-                  totals["false_negative"])
-    metrics["recommendation_match_rate"] = (
-        totals["recommendation_correct"] / totals["recommendation_matched"]
-        if totals["recommendation_matched"] else 0.0)
-    metrics["argument_quote_validity"] = (
-        totals["argument_quotes_valid"] / totals["arguments"]
-        if totals["arguments"] else 0.0)
-    metrics["filing_zero_error_rate"] = (
-        totals["zero_error_filings"] / totals["filings"]
-        if totals["filings"] else 0.0)
+    detection = prf(totals["detection_tp"], totals["detection_fp"],
+                    totals["detection_fn"])
+    stance = prf(totals["stance_tp"], totals["stance_fp"],
+                 totals["stance_fn"])
+    argument_type = prf(totals["argument_type_tp"],
+                        totals["argument_type_fp"],
+                        totals["argument_type_fn"])
+    metrics = {
+        "detection": detection,
+        "stance": stance,
+        "argument_type": argument_type,
+        # aliases kept for compatibility: detection-level P/R/F1 + counts
+        "precision": detection["precision"],
+        "recall": detection["recall"],
+        "f1": detection["f1"],
+        "true_positive": detection["true_positive"],
+        "false_positive": detection["false_positive"],
+        "false_negative": detection["false_negative"],
+        "recommendation_match_rate": (
+            totals["recommendation_correct"] / totals["recommendation_matched"]
+            if totals["recommendation_matched"] else 0.0),
+        "argument_quote_validity": (
+            totals["argument_quotes_valid"] / totals["arguments"]
+            if totals["arguments"] else 0.0),
+        "argument_span_boundary_rate": (
+            totals["arguments_bounded"] / totals["arguments"]
+            if totals["arguments"] else 0.0),
+        "filing_zero_error_rate": (
+            totals["zero_error_filings"] / totals["filings"]
+            if totals["filings"] else 0.0),
+        "filings_evaluated": totals["filings"],
+    }
     return {"metrics": metrics, "totals": dict(totals),
             "filings": filing_reports}
+
+
+def load_extractions(directory):
+    return {path.stem: json.loads(path.read_text())
+            for path in Path(directory).glob("*.json")}
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docket", default="25-110")
     parser.add_argument("--gold-dir", type=Path, default=None)
+    parser.add_argument("--extractions-dir", type=Path, action="append",
+                        default=None,
+                        help="candidate extraction dir; repeatable; every "
+                             "candidate is scored against the same reviewed gold")
     parser.add_argument("--output", type=Path, default=None)
     return parser.parse_args(argv)
 
@@ -163,13 +293,10 @@ def main(argv=None):
     enrichment = config.ENRICH_ROOT / args.docket
     gold_dir = args.gold_dir or (config.GOLD_ROOT / args.docket)
     output = args.output or (enrichment / "evaluation.json")
-    extractions = {}
-    for path in (enrichment / "extractions").glob("*.json"):
-        extractions[path.stem] = json.loads(path.read_text())
-    gold_rows = {}
-    for path in sorted(gold_dir.glob("*.gold.json")):
-        gold = json.loads(path.read_text())
-        gold_rows[gold["submission_id"]] = gold
+    gold_rows, skipped = load_gold_rows(gold_dir)
+    if not gold_rows:
+        print(f"WARNING: no reviewed gold rows in {gold_dir} "
+              f"(skipped: {dict(skipped)})")
     recommendations = []
     aliases = None
     rec_path = enrichment / "recommendations.json"
@@ -177,13 +304,41 @@ def main(argv=None):
         rec_data = json.loads(rec_path.read_text())
         recommendations = rec_data.get("canonical_recommendations", [])
         aliases = rec_data.get("recommendation_aliases")
-    report = evaluate(extractions, gold_rows, recommendations,
-                      aliases=rec_data.get("recommendation_aliases"))
-    statuses = Counter(gold.get("review_status") for gold in gold_rows.values())
-    report["review_status"] = dict(statuses)
+    extraction_dirs = args.extractions_dir or [enrichment / "extractions"]
+    gold_summary = {
+        "dir": str(gold_dir),
+        "reviewed_filings": len(gold_rows),
+        "skipped_unreviewed": dict(skipped),
+    }
+    if len(extraction_dirs) == 1:
+        result = evaluate(load_extractions(extraction_dirs[0]), gold_rows,
+                          recommendations, aliases=aliases)
+        report = {"gold": gold_summary,
+                  "extractions_dir": str(extraction_dirs[0]), **result}
+    else:
+        report = {"gold": gold_summary, "candidates": {}}
+        for directory in extraction_dirs:
+            report["candidates"][str(directory)] = evaluate(
+                load_extractions(directory), gold_rows, recommendations,
+                aliases=aliases)
     output.write_text(json.dumps(report, indent=1))
-    print(json.dumps(report["metrics"], indent=1))
-    print("review statuses:", dict(statuses))
+    if len(extraction_dirs) == 1:
+        print(json.dumps(report["metrics"], indent=1))
+        print("gold:", gold_summary)
+    else:
+        for directory, result in report["candidates"].items():
+            metrics = result["metrics"]
+            print(directory)
+            print("  detection", {k: round(v, 3) for k, v in
+                                  metrics["detection"].items()
+                                  if k in ("precision", "recall", "f1")})
+            print("  stance   ", {k: round(v, 3) for k, v in
+                                  metrics["stance"].items()
+                                  if k in ("precision", "recall", "f1")})
+            print("  arg_type ", {k: round(v, 3) for k, v in
+                                  metrics["argument_type"].items()
+                                  if k in ("precision", "recall", "f1")})
+        print("gold:", gold_summary)
     print(f"wrote {output}")
     return 0
 

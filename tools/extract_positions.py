@@ -9,6 +9,7 @@ issue; the LLM extracts strict JSON; every quote is validated against the
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import sys
 import time
@@ -18,12 +19,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.llm import chat, parse_json, embed
 from lib.extract_schema import (ARG_TYPES, EXTRACTOR_VERSION,
+                                normalize_extraction_spans,
                                 validate_extraction, validate_position)
+from lib.windowed import merge_extractions, window_chunks
 from lib.candidates import top_k, merge_candidates, cosine
 
 S2P = ("Instruct: Given a web search query, retrieve relevant passages that "
        "answer the query.\nQuery: ")
-EXTRACT_PROMPT = """You are extracting structured positions from an FCC filing.
+EXTRACT_PROMPT = """You extract ARGUMENTS as verbatim quote spans from an FCC filing.
 Issues (id: name — description):
 {issues}
 
@@ -31,18 +34,45 @@ Filing excerpts (each has chunk_id and page):
 {chunks}
 
 Return ONLY JSON:
-{{"positions":[{{"issue_id":"...","stance":"support|oppose|mixed|conditional|neutral|unclear","recommendation":"... or null","arguments":[{{"arg_type":"...","claim":"...","quote":"...","page":N,"chunk_id":N}}],"quotes":[{{"quote":"...","page":N,"chunk_id":N}}],"confidence":0.0}}]}}
+{{"positions":[{{"issue_id":"...","stance":"support|oppose|mixed|conditional|neutral|unclear","recommendation":{{"quote":"...","page":N,"chunk_id":N}},"arguments":[{{"arg_type":"...","claim_span":{{"quote":"...","page":N,"chunk_id":N}},"evidence_spans":[{{"quote":"...","page":N,"chunk_id":N}}]}}]}}]}}
 Rules:
-- Only include issues the filing actually addresses.
+- Include EVERY issue the filing addresses — a filing this size typically
+  addresses several issues, sometimes from multiple angles.
 - stance is the filing's stance toward the issue.
-- recommendation = the specific action the filing asks the FCC to take, or null.
-- arguments: claim = the reason; quote = verbatim text from the excerpts;
-  page/chunk_id must match the excerpt.
+- A position may have ZERO arguments. If the filing clearly takes a stance
+  on an issue, emit the position even when no claim sentence is available
+  in the excerpts; attach whatever spans you can ground, or none. Never
+  drop a position to avoid an imperfect span.
+- Every argument has TWO parts, both verbatim spans:
+  * claim_span = the filer's sentence that STATES the argument — the
+    conclusion, evaluation, warning, comparison, or urged action
+    ("would jeopardize", "is insufficient", "is 50 times greater than",
+    "the study shows", "we urge"). A comparative or evaluative finding
+    asserted by the filer IS a claim. Raw measurement with no asserted
+    significance is evidence, not a claim.
+  * evidence_spans = 0..N sentences of grounds supporting the claim
+    (measurements, standards, test results, citations). Optional.
+- Span rules for every span: exact contiguous text from ONE excerpt,
+  starting at a sentence or line start and ending at a sentence or line end.
+  Do NOT paraphrase, summarize, or add reasoning of your own — no text
+  outside the spans is stored. Never emit an argument without a claim_span.
+- recommendation = the filer's own words for the specific action they ask
+  the FCC to take, quoted verbatim under the same span rules, or null.
 - arg_type one of: {arg_types}.
-- confidence 0..1.
-- Quotes must be exact contiguous text from ONE excerpt: do not omit or add
-  words, do not combine columns, and do not paraphrase. If a long quote is not
-  exact, use a shorter exact phrase. Every argument needs an exact quote.
+- assumption_challenged = the argument denies the reliability or certainty
+  of a premise, projection, or assumption in the record or in another
+  party's reasoning (an undercut); use it instead of interference or
+  disputed_information when the claim_span targets the assumption, not the
+  fact.
+- recommendation = the argument itself proposes a specific action, showing,
+  or procedure for the Commission (a constructive proposal); use it only
+  when the claim_span names an action to take, not when it supports some
+  ask.
+- A filing that addresses an issue almost always contains at least one
+  sentence asserting a point about it. Search ALL excerpts before returning
+  no positions for an issue the filing clearly addresses.
+- If you cannot find a verbatim sentence stating the argument's point, do
+  not invent one — omit that argument.
 """
 
 
@@ -57,13 +87,27 @@ def build_prompt(issues, candidates):
                                  arg_types=", ".join(ARG_TYPES))
 
 
+def normalize_extraction_obj(obj):
+    """Accept a bare position or list of positions from a sloppy LLM response."""
+    if isinstance(obj, list):
+        return {"positions": obj}
+    if isinstance(obj, dict) and "positions" not in obj and any(
+            key in obj for key in ("issue_id", "stance", "arguments")):
+        return {"positions": [obj]}
+    if not isinstance(obj, dict):
+        return {"positions": [], "parse_error": "response is not a JSON object"}
+    return obj
+
+
 def build_extraction(obj, sid, docket, candidates, issue_ids):
     """Attach metadata + validate. Returns (extraction, errors)."""
+    obj = normalize_extraction_obj(obj)
+    obj = normalize_extraction_spans(obj, candidates)
     source = "\n".join(chunk["text"] for chunk in candidates)
     extraction = dict(obj)
     extraction["submission_id"] = sid
     extraction["docket"] = docket
-    extraction["extractor"] = config.LLM_MODEL
+    extraction["extractor"] = config.LLM_LABEL
     extraction["extractor_version"] = EXTRACTOR_VERSION
     extraction["extracted_at"] = time.strftime(
         "%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -93,9 +137,11 @@ def repair_prompt(prompt, obj, errors):
             "Return corrected JSON only.\nValidation errors:\n- " +
             "\n- ".join(errors[:40]) +
             "\nPrevious JSON:\n" + json.dumps(obj)[:30000] +
-            "\nFix every error by using exact contiguous quotes from one "
-            "excerpt and matching page/chunk_id. Remove any argument or quote "
-            "you cannot ground exactly; do not paraphrase.")
+            "\nFix every error with exact contiguous spans from one excerpt, "
+            "matching page/chunk_id, starting and ending at sentence or line "
+            "boundaries. Every argument needs a claim_span stating the "
+            "argument's point. Remove any argument or span you cannot ground "
+            "exactly; do not paraphrase.")
 
 
 def scroll_filing_vectors(client, collection, sid):
@@ -131,11 +177,16 @@ def issue_query_vectors(issues, cache_path):
 
 
 def select_candidates(issues, issue_vectors, filing_chunks, k, cap):
+    """D64: filings at or under the cap (default 100) pass ALL chunks to the
+    model — vector pre-selection dropped 62% of the NTIA letter before the
+    prompt ever ran. Longer filings keep round-robin top-k per issue."""
     per_issue = {}
     for issue in issues:
         issue_id = issue["issue_id"]
         per_issue[issue_id] = top_k(
             issue_vectors[issue_id], filing_chunks, k)
+    if cap > 0 and len(filing_chunks) <= cap:
+        return per_issue, sorted(filing_chunks, key=lambda chunk: chunk["id"])
     return per_issue, merge_candidates(per_issue, cap)
 
 
@@ -148,16 +199,117 @@ def manifest_sids(path):
     return sorted(sids)
 
 
+def extract_json(prompt, max_tokens, *, system=None, reasoning_effort=None):
+    """Extraction with parse-failure fallback (D64). Default is no-thinking
+    (the thinking path under-extracts on selection). With
+    `reasoning_effort` (e.g. "low") the primary call thinks at bounded
+    effort and the fallback disables thinking. Returns (obj, fell_back)."""
+    system = system or "You extract structured regulatory positions."
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": prompt}]
+    effort = (None if not reasoning_effort or
+              str(reasoning_effort).lower() in {"off", "none", "false", "0"}
+              else reasoning_effort)
+    primary_thinking = effort is not None
+    response = chat(messages, max_tokens=max_tokens,
+                    thinking=primary_thinking,
+                    reasoning_effort=effort)
+    try:
+        return parse_json(response["content"]), False
+    except Exception:
+        pass
+    response = chat(messages, max_tokens=max_tokens,
+                    thinking=not primary_thinking)
+    return parse_json(response["content"]), True
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("docket", nargs="?", default="25-110")
     parser.add_argument("--limit", type=int, default=0)
-    parser.add_argument("--k", type=int, default=4)
-    parser.add_argument("--cap", type=int, default=40)
+    parser.add_argument("--k", type=int, default=8)
+    parser.add_argument("--cap", type=int, default=100)
     parser.add_argument("--sid", default=None)
+    parser.add_argument("--sids-file", type=Path, default=None,
+                        help="JSON {sids:[...]} or newline list of sids to "
+                             "process (instead of the full manifest)")
     parser.add_argument("--fresh", action="store_true")
-    parser.add_argument("--max-tokens", type=int, default=16384)
+    parser.add_argument("--max-tokens", type=int, default=32768)
+    parser.add_argument("--reasoning-effort", default="xhigh",
+                        help="default xhigh (D65); 'off'/'none' for the "
+                             "no-thinking path")
+    parser.add_argument("--out-dir", type=Path, default=None,
+                        help="alternate extractions/state dir (A/B runs); "
+                             "issues/vectors still read from the docket dir")
+    parser.add_argument("--shard", type=int, nargs=2, default=None,
+                        metavar=("I", "N"),
+                        help="process shard I of N (0-based) of the sid list; "
+                             "separate state file per shard")
+    parser.add_argument("--cached-vectors-only", action="store_true",
+                        help="never call the embedding endpoint; require the "
+                             "docket dir's cached issue_vectors.json")
+    parser.add_argument("--window-chars", type=int, default=20000,
+                        help="char budget per extraction window (D68)")
+    parser.add_argument("--window-overlap", type=int, default=2,
+                        help="chunks repeated across adjacent windows")
+    parser.add_argument("--window-threshold", type=int, default=50,
+                        help="window filings with more than N chunks; "
+                             "0 disables windowing")
+    parser.add_argument("--window-concurrency", type=int, default=8,
+                        help="windows extracted in parallel within a "
+                             "filing (keep total requests <= endpoint cap)")
     return parser.parse_args(argv)
+
+
+def extract_chunks(sid, docket, issues, issue_vectors, filing_chunks, args):
+    """Extract one chunk set (whole filing or one window)."""
+    issue_ids = {issue["issue_id"] for issue in issues}
+    per_issue, candidates = select_candidates(
+        issues, issue_vectors, filing_chunks, args.k, args.cap)
+    prompt = build_prompt(issues, candidates)
+    try:
+        obj, fell_back = extract_json(
+            prompt, args.max_tokens,
+            reasoning_effort=args.reasoning_effort)
+    except Exception as exc:
+        obj = {"positions": [], "parse_error": str(exc)}
+        fell_back = False
+    extraction, errors = build_extraction(
+        obj, sid, docket, candidates, issue_ids)
+    if fell_back:
+        extraction["extraction_retry"] = (
+            "no-thinking" if args.reasoning_effort else "thinking")
+    if isinstance(obj, dict) and obj.get("parse_error"):
+        errors = list(errors) + [f"parse_error: {obj['parse_error']}"]
+        extraction["validation_errors"] = errors
+        extraction["valid_position_indices"] = []
+    if errors:
+        initial_errors = list(errors)
+        try:
+            repaired_obj, repair_fell_back = extract_json(
+                repair_prompt(prompt, obj, errors), args.max_tokens,
+                system="You correct structured regulatory extractions.",
+                reasoning_effort=args.reasoning_effort)
+            repaired, repaired_errors = build_extraction(
+                repaired_obj, sid, docket, candidates, issue_ids)
+            repair_info = {"attempted": True,
+                           "initial_errors": initial_errors,
+                           "repaired_errors": repaired_errors,
+                           "no_thinking": repair_fell_back}
+            if len(repaired_errors) < len(errors):
+                extraction, errors = repaired, repaired_errors
+            extraction["repair"] = repair_info
+        except Exception as exc:
+            extraction["repair"] = {"attempted": True,
+                                    "initial_errors": initial_errors,
+                                    "error": str(exc)}
+    extraction["candidates"] = [
+        {"issue_id": issue_id, "chunk_id": chunk["id"],
+         "score": round(float(cosine(issue_vectors[issue_id],
+                                      chunk["vector"])), 4)}
+        for issue_id, chunks in per_issue.items() for chunk in chunks]
+    return extraction
 
 
 def main(argv=None):
@@ -165,28 +317,59 @@ def main(argv=None):
 
     args = parse_args(argv)
     out = config.ENRICH_ROOT / args.docket
-    extraction_dir = out / "extractions"
+    run_dir = args.out_dir or out
+    extraction_dir = run_dir / "extractions"
     extraction_dir.mkdir(parents=True, exist_ok=True)
     issues = json.loads((out / "issues.json").read_text())
     issue_ids = {issue["issue_id"] for issue in issues}
     collection = config.docket_collection(args.docket)
-    issue_vectors = issue_query_vectors(issues, out / "issue_vectors.json")
+    if args.cached_vectors_only:
+        cache_path = out / "issue_vectors.json"
+        if not cache_path.exists():
+            raise SystemExit(
+                f"missing {cache_path}; refusing to call the embedding endpoint")
+        issue_vectors = json.loads(cache_path.read_text())
+    else:
+        issue_vectors = issue_query_vectors(issues, out / "issue_vectors.json")
 
     manifest = config.RAW_ROOT / "ecfs-filing-text" / args.docket / "manifest.jsonl"
-    sids = manifest_sids(manifest)
+    if args.sids_file:
+        raw = args.sids_file.read_text()
+        if args.sids_file.suffix == ".json":
+            data = json.loads(raw)
+            sids = sorted(data["sids"] if isinstance(data, dict) else data)
+        else:
+            sids = sorted(line.strip() for line in raw.splitlines()
+                          if line.strip())
+    else:
+        sids = manifest_sids(manifest)
     if args.sid:
         sids = [sid for sid in sids if sid == args.sid]
-    state_path = out / ".extract_state.json"
+    state_path = run_dir / (
+        f".extract_state.shard{args.shard[0]}.json" if args.shard
+        else ".extract_state.json")
     state = {"done": []} if args.fresh else load_state(state_path)
     done = set(state.get("done", []))
+    windows_done = set(state.get("windows_done", []))
+
+    def save():
+        save_state(state_path, {"done": sorted(done),
+                                "windows_done": sorted(windows_done)})
     if args.sid:
         todo = sids
     else:
         todo = [sid for sid in sids if sid not in done]
     if args.limit:
         todo = todo[:args.limit]
+    if args.shard:
+        shard_i, shard_n = args.shard
+        if shard_n < 1 or not 0 <= shard_i < shard_n:
+            raise SystemExit("--shard requires 0 <= I < N")
+        todo = todo[shard_i::shard_n]
     print(f"{args.docket}: {len(todo)} filings to extract "
-          f"({len(done)} done)", flush=True)
+          f"({len(done)} done)"
+          + (f" shard {args.shard[0]}/{args.shard[1]}" if args.shard else ""),
+          flush=True)
 
     client = QdrantClient(url=config.QDRANT_URL, timeout=120)
     for number, sid in enumerate(todo, 1):
@@ -194,55 +377,74 @@ def main(argv=None):
         if not filing_chunks:
             print(f"  [{number}/{len(todo)}] {sid}: no chunks, skip", flush=True)
             done.add(sid)
-            save_state(state_path, {"done": sorted(done)})
+            save()
             continue
-        per_issue, candidates = select_candidates(
-            issues, issue_vectors, filing_chunks, args.k, args.cap)
-        prompt = build_prompt(issues, candidates)
-        response = chat([
-            {"role": "system",
-             "content": "You extract structured regulatory positions."},
-            {"role": "user", "content": prompt}],
-            max_tokens=args.max_tokens, thinking=True)
-        try:
-            obj = parse_json(response["content"])
-        except Exception as exc:
-            obj = {"positions": [], "parse_error": str(exc)}
-        extraction, errors = build_extraction(
-            obj, sid, args.docket, candidates, issue_ids)
-        if errors:
-            initial_errors = list(errors)
-            try:
-                repaired_response = chat([
-                    {"role": "system",
-                     "content": "You correct structured regulatory extractions."},
-                    {"role": "user",
-                     "content": repair_prompt(prompt, obj, errors)}],
-                    max_tokens=args.max_tokens, thinking=True)
-                repaired_obj = parse_json(repaired_response["content"])
-                repaired, repaired_errors = build_extraction(
-                    repaired_obj, sid, args.docket, candidates, issue_ids)
-                repair_info = {"attempted": True,
-                               "initial_errors": initial_errors,
-                               "repaired_errors": repaired_errors}
-                if len(repaired_errors) < len(errors):
-                    extraction, errors = repaired, repaired_errors
-                extraction["repair"] = repair_info
-            except Exception as exc:
-                extraction["repair"] = {"attempted": True,
-                                        "initial_errors": initial_errors,
-                                        "error": str(exc)}
-        extraction["candidates"] = [
-            {"issue_id": issue_id, "chunk_id": chunk["id"],
-             "score": round(float(cosine(issue_vectors[issue_id],
-                                          chunk["vector"])), 4)}
-            for issue_id, chunks in per_issue.items() for chunk in chunks]
-        (extraction_dir / f"{sid}.json").write_text(json.dumps(extraction, indent=1))
+        filing_chunks.sort(key=lambda chunk: (chunk.get("page") or 0,
+                                              chunk["id"]))
+        windowed = (args.window_threshold > 0 and
+                    len(filing_chunks) > args.window_threshold)
+        if not windowed:
+            extraction = extract_chunks(sid, args.docket, issues,
+                                        issue_vectors, filing_chunks, args)
+            (extraction_dir / f"{sid}.json").write_text(
+                json.dumps(extraction, indent=1))
+            done.add(sid)
+            save()
+            print(f"  [{number}/{len(todo)}] {sid}: "
+                  f"{len(extraction.get('positions', []))} positions, "
+                  f"{len(extraction.get('validation_errors', []))} errors",
+                  flush=True)
+            continue
+        windows = window_chunks(filing_chunks, args.window_chars,
+                                args.window_overlap)
+        window_dir = extraction_dir / sid
+        window_dir.mkdir(parents=True, exist_ok=True)
+        pending = [(index, window) for index, window in enumerate(windows)
+                   if f"{sid}#{index}:{args.window_chars}:"
+                   f"{args.window_overlap}" not in windows_done]
+        if args.window_concurrency > 1 and len(pending) > 1:
+            with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=args.window_concurrency) as pool:
+                futures = {
+                    pool.submit(extract_chunks, sid, args.docket, issues,
+                                issue_vectors, window, args): index
+                    for index, window in pending}
+                for future in concurrent.futures.as_completed(futures):
+                    index = futures[future]
+                    extraction = future.result()
+                    extraction["window_index"] = index
+                    (window_dir / f"w{index:03d}.json").write_text(
+                        json.dumps(extraction, indent=1))
+                    windows_done.add(
+                        f"{sid}#{index}:{args.window_chars}:"
+                        f"{args.window_overlap}")
+                    save()
+        else:
+            for index, window in pending:
+                extraction = extract_chunks(sid, args.docket, issues,
+                                            issue_vectors, window, args)
+                extraction["window_index"] = index
+                (window_dir / f"w{index:03d}.json").write_text(
+                    json.dumps(extraction, indent=1))
+                windows_done.add(
+                    f"{sid}#{index}:{args.window_chars}:"
+                    f"{args.window_overlap}")
+                save()
+        window_extractions = [
+            json.loads((window_dir / f"w{index:03d}.json").read_text())
+            for index in range(len(windows))
+            if (window_dir / f"w{index:03d}.json").exists()]
+        merged = merge_extractions(window_extractions, sid, args.docket,
+                                   filing_chunks, issues)
+        (extraction_dir / f"{sid}.json").write_text(
+            json.dumps(merged, indent=1))
         done.add(sid)
-        save_state(state_path, {"done": sorted(done)})
+        save()
         print(f"  [{number}/{len(todo)}] {sid}: "
-              f"{len(extraction.get('positions', []))} positions, "
-              f"{len(errors)} errors", flush=True)
+              f"{len(merged.get('positions', []))} positions from "
+              f"{len(windows)} windows, "
+              f"{len(merged.get('validation_errors', []))} errors",
+              flush=True)
     print("EXTRACT_DONE", flush=True)
     return 0
 

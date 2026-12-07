@@ -1,6 +1,6 @@
 import pytest
 
-from lib.llm import parse_json
+from lib.llm import bedrock_payload, parse_json
 
 
 def test_plain():
@@ -27,3 +27,15 @@ def test_braces_inside_strings_do_not_break_scan():
 def test_garbage_raises():
     with pytest.raises(ValueError):
         parse_json('no json at all')
+
+def test_bedrock_payload_system_and_messages():
+    body = bedrock_payload([
+        {"role": "system", "content": "You extract."},
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": [{"text": "Hi"}]},
+    ], 1024, 0.0)
+    assert body["system"] == [{"text": "You extract."}]
+    assert body["messages"] == [
+        {"role": "user", "content": [{"text": "Hello"}]},
+        {"role": "assistant", "content": [{"text": "Hi"}]}]
+    assert body["inferenceConfig"] == {"maxTokens": 1024}

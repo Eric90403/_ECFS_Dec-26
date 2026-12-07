@@ -3,6 +3,20 @@
 **Status:** IN IMPLEMENTATION (2026-12-05). Phases A-F code and tests are in
 place; B1 issue review, the C5 gold gate, and Phase G full-load gates are
 still required before scale-out.
+
+**Operational note (D55):** active inference is TRX50-only
+(`100.80.65.112:8003/8004`); ers76 has no embedder/reranker. The active
+25-110 collection is `fcc_25_110_trx`. Historical local-service references
+elsewhere in this plan are superseded by D54/D55.
+
+**Schema note (D62, 2026-12-05):** the argument layer is QUOTE-FIRST as of
+extract-v3 — `Argument = {arg_type, quote (verbatim sentence/line-bounded
+span), page, chunk_id}`; there is NO `claim` and NO self-reported
+`confidence`; `position.recommendation` is a quoted span object
+{quote, page, chunk_id}, not prose. Claim/confidence references below are
+historical (extract-v1/v2). Canonicalization clusters span embeddings
+(stella recall + bge-reranker pair precision, within stance); summaries are
+extractive quote mosaics.
 **Date:** 2026-12-05
 **Pilot:** WT Docket 25-110 (PNT). Scale targets (16-142, 24-240, corpus) are
 explicitly OUT OF SCOPE until the Phase G gate passes.
@@ -81,13 +95,14 @@ to answer "any query" from the graph alone.
   keys: `id, doc_id, docket, filer, type, date_received, class, para_no,
   chunk_i, page, breadcrumbs, self_cite, salvage, text`.
   `chunks_meta.jsonl` — 293 rows (one per attachment).
-- Qdrant: `http://localhost:6333`, collection **`fcc_25_110`**, 1024-dim
+- Qdrant: `http://localhost:6333`, collection **`fcc_25_110_trx`**, 1024-dim
   Cosine, **8,879 points**, green. Payload keys: `doc_id, docket, filer,
   type, date_received, class, para_no, chunk_i, page, breadcrumbs,
   self_cite, salvage, n_footnotes, text`. Keyword indexes: `doc_id`,
   `docket`, `filer`, `type`, `class`, `salvage`, `date_received`. Integer
   indexes: `page`, `chunk_i`, `para_no`, `n_footnotes`.
-- Embeddings: stella_en_1.5B_v5 at `http://localhost:8003/v1/embeddings`
+- Embeddings: stella_en_1.5B_v5 at `http://100.80.65.112:8003/v1/embeddings`
+  (TRX50 GPU; ers76 has no local inference service)
   (1024-dim). Query prefix (queries only): `S2P = "Instruct: Given a web
   search query, retrieve relevant passages that answer the query.\nQuery: "`.
 - LLM: `qwen4-35b-a3b-fp8` at `http://100.80.65.112:8009/v1`
@@ -245,7 +260,7 @@ ENRICH_ROOT = DATA_ROOT / "enrichment"
 GOLD_ROOT = DATA_ROOT / "gold"
 LLM_URL = os.environ.get("ECFS_LLM_URL", "http://100.80.65.112:8009/v1/chat/completions")
 LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "qwen4-35b-a3b-fp8")
-EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://localhost:8003/v1/embeddings")
+EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://100.80.65.112:8003/v1/embeddings")
 EMBED_MODEL = os.environ.get("ECFS_EMBED_MODEL", "dunzhang/stella_en_1.5B_v5")
 QDRANT_URL = os.environ.get("ECFS_QDRANT_URL", "http://localhost:6333")
 
@@ -261,7 +276,7 @@ from lib import config
 def test_enrichment_paths():
     assert config.ENRICH_ROOT.name == "enrichment"
     assert config.GOLD_ROOT.name == "gold"
-    assert config.docket_collection("25-110") == "fcc_25_110"
+    assert config.docket_collection("25-110") == "fcc_25_110_trx"
     assert config.LLM_MODEL == "qwen4-35b-a3b-fp8"
 ```
 
@@ -395,7 +410,7 @@ Commit: `V2 enrichment: extraction schema + validation (D53)`.
 `lib/llm.py`:
 
 ```python
-"""OpenAI-compatible clients for the V2 pipeline (LLM :8009, embed :8003)."""
+"""OpenAI-compatible clients for the V2 pipeline (LLM :8009, TRX50 embed :8003)."""
 from __future__ import annotations
 import json, time, urllib.error, urllib.request
 from lib import config

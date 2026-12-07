@@ -922,6 +922,404 @@ the repair path (LLM rerun variance noted). A 25-filing stratified pilot
 code checkpoint, not a claim that the owner gold gate or full 267-filing load
 has completed.
 
+**D54 — GPU embedding endpoint migration for production corpora
+(2026-12-05).**
+
+TRX50's stella service is now GPU0/bf16 and the reranker is GPU1/bf16. Both
+remain bound to the Tailscale IP only. Measured client-side GPU embedding
+throughput for 64/128/256/512 FCC texts: 1.95s/1.68s/3.26s/6.05s; reranker:
+50 docs 0.35s, 200 docs 1.03s, while 500 docs OOM on the shared GPU. The
+reranker limit is therefore 200 until mini-batching or more VRAM exists.
+
+The old scratch re-indexer had been changed to "resume" by skipping existing
+IDs, which preserves the old CPU vectors rather than replacing them. Both
+production collections were therefore deleted and rebuilt from their
+untouched sources:
+- `fcc_docs` -> `fcc_docs_trx`: 3,230 points, 25 payload indexes, same IDs.
+- `fcc_25_110` -> `fcc_25_110_trx`: 8,879 points (from 8,905 chunks; 26
+  sub-2-word noise chunks excluded), 11 payload indexes, same IDs.
+`fcc_docs_4k` (4096-dim experiment) and `ws-*` (editor workspace index) are
+not part of the production 1024-dim migration. CPU baselines `fcc_docs` and
+`fcc_25_110` remain intact for A/B only.
+
+The GPU server now pads each request to a multiple of its internal 32-item
+batch and discards padding vectors, eliminating partial-tail drift. Because
+bf16 still has small batch/composition numerical variance, validation uses
+cosine rather than exact vector equality. Post-rebuild checks: counts/status
+green, source/target ID sets equal, eval_samples on `fcc_25_110_trx`
+completed with the GPU embedder + GPU reranker.
+
+Config defaults now use `http://100.80.65.112:8003/v1/embeddings` and
+`:8004/v1/rerank`; `docket_collection()` adds `_trx` by default
+(`ECFS_COLLECTION_SUFFIX` overrides; `ECFS_DOCS_COLLECTION` names the
+production docs collection). Existing pilot extraction outputs were produced
+with the pre-migration local candidate collection and should be regenerated
+on `fcc_25_110_trx` when Phase C resumes.
+
+**D55 — TRX50-only inference topology; ers76 local services retired
+(2026-12-05).**
+
+For current operations, ers76 is a client and data host only. Embedding and
+reranking run on TRX50 (`100.80.65.112:8003` and `:8004`). The legacy
+`stella-embeddings.service` and `bge-reranker.service` user units on ers76
+are stopped, disabled, and have no listeners. Kilo's codebase indexing uses
+the TRX50 embedder; ECFS tools use TRX50 for embeddings and reranking. The
+Kilo workspace index is `ws-b8326ca7ee123120` (1,174 points, 77/77 files,
+complete). The Qdrant server on ers76:6333 is vector storage only, not
+inference.
+
+Active ECFS collections are `fcc_docs_trx` and `fcc_25_110_trx`; the CPU
+collections `fcc_docs` and `fcc_25_110` are retained as inert A/B baselines
+with no active inference path. `fcc_docs_4k` is a separate 4096-dim
+experiment. D52-D54 references to local ers76 endpoints describe the
+historical pre-migration setup and are superseded by this note.
+
+**D56 — CPU baseline `fcc_25_110` purged (owner order, 2026-12-05).**
+The 25-110 CPU baseline collection was deleted from Qdrant (DELETE
+/collections/fcc_25_110 → ok). Active collection remains `fcc_25_110_trx`
+(8,879 points, green); the CPU/GPU A/B for 25-110 is closed. `fcc_docs`
+(the docs CPU baseline) and `fcc_docs_4k` are untouched. Supersedes the
+retention clauses in D54/D55 for this one collection.
+
+**D57 — Vision, control model, augmentation protocol (owner alignment,
+2026-12-05).** Owner-directed, binds future sessions. (a) **Audience and
+control**: the knowledge base serves AI agents — principally Hermes — and
+the owner, never a public product. Hermes is a consumer with READ-ONLY access
+and NO change rights over code, schema, graph, or raw caches; all mutations
+happen through the opencode channel with owner approval and a numbered
+decision. Enforcement: Hermes reads via the read-only research API (:8005)
+only; bolt credentials stay withheld. Neo4j Community supports only the
+single `neo4j` admin user — `GRANT ROLE`/`GRANT READ` are Enterprise-only
+(verified live: "Unsupported administration command") — so DB-level
+read-only users are impossible here; revisit only if the deployment moves to
+Enterprise. Owner's current view: Hermes is being deprecated; this model is
+the containment until then. (b) **Augmentation protocol**: the graph is a
+platform, not a single-feature product. The V2 Issue/Position/Argument layer
+is ONE augmentation. Every new question becomes a NEW augmentation with the
+same lifecycle: scope doc → numbered decision → new provenance-tagged
+labels/edges (never structural edges, D27) → W-invariant checks → pilot →
+gold/eval gate → owner-approved scale. Known future dimensions include a
+SpectrumBand / frequency-block semantic layer and the US Table of Frequency
+Allocations; the list is open-ended. (c) **Strategy**: the Media Bureau
+broadcast universe remains the strategic center. Prototype first — 25-110
+end-to-end (data + code) must clear the C5 gold gate and Phase G owner
+review BEFORE any expansion to 16-142, 24-240, corpus-wide, or other
+bureaus.
+
+**D58 — Secrets moved to the pass store; .env is non-secret (2026-12-05).**
+`NEO4J_PASSWORD` and `ECFS_API_KEY` moved from `~/_ECFS_/.env` into pass:
+`ecfs/neo4j_password` and `ecfs/api_key` (the latter empty — the FCC key is
+still pending, D3). `.env` now holds only non-secret config (NEO4J_URI,
+NEO4J_USER); `lib/secrets.py` injects pass secrets into os.environ at
+runtime for the Neo4j consumers only (`lib/graph.py`,
+`load/research_api.py`); `load/backup_db.sh` calls `pass show` directly.
+Fetch-only paths never require gpg at import. Supersedes D14's "credentials
+in .env" line. Verified: python driver path (391,822 filings read),
+`ecfs-research.service` restarted headless and healthy (/health ok),
+backup PW retrieval OK, tests 95/95. Operational note: unattended timers
+(03:30/05:30) depend on gpg-agent serving the passphrase without a TTY —
+worked on restart; if a timer run ever fails with a pinentry error, extend
+the gpg-agent cache TTL or use gpg-preset-passphrase. The ECFS keyed-API
+path is still unwired; when built, resolve the key via `lib/secrets`.
+
+**D58 addendum — FCC key migrated and verified (2026-12-05).** Eric
+migrated his registered api.data.gov key to `ecfs/api_key` (40 chars).
+Verified live against the keyed gateway with the D1 header set:
+`proceedings?name=17-108` → 200 JSON (key not echoed in body);
+`filings?proceedings.name=03-185&limit=1` → 200 JSON, real record
+(106032940727464). Fetchers remain on the keyless gateway (D3) — the keyed
+path is still unwired; wire it through `lib/secrets` when needed.
+
+**D59 — Keyed ECFS path wired (2026-12-05).** Fetchers now use the
+registered-key gateway by default: `config.ecfs_url(path)` selects
+`publicapi.fcc.gov/ecfs` + `api_key` when `ECFS_USE_KEYED != "0"` (default)
+and the key resolves (env `ECFS_API_KEY` override, else pass `ecfs/api_key`,
+lazy — no gpg at import); otherwise the keyless gateway (D3 fallback).
+`config.ECFS_BASE` is retired; all five URL builders now call `ecfs_url`.
+`lib/fetch.py` redacts `api_key=` from every FetchError message/url (D8: the
+key must never be logged) and treats HTTP 429 as retryable with 60s steps
+(keyed quota measured live: x-ratelimit-limit 500/hour — ample for
+incremental ETL and the ~205-page weekly proceedings walk; a full monster
+rewalk could still cap, retries span it). Fallback for emergencies:
+`ECFS_USE_KEYED=0` forces keyless. Verified: keyed + keyless both return
+17-108 through the pinned client; tests 99/99 (tests/test_keyed_path.py).
+Keyed and keyless response schemas are identical (D4 parity re-confirmed).
+
+**D60 — ARG_TYPES gains `assumption_challenged` (owner, gold-review finding,
+2026-12-05).** Reviewing pilot gold surfaced a taxonomy gap: an argument that
+denies the reliability of a premise/projection in the record or another
+party's reasoning (an undercut — e.g. "the business case assumes devices
+operate in low-GPS-use areas, but there is no certainty that will be the
+case") fits none of the 20 extract-v1 types: not interference (asserts no
+interference), not disputed_information (disputes no stated fact), not
+conflicting_interests (no clash of stakes). Owner selected the name from
+candidates; `concept_challenged` held back (overlaps lacks_clarity /
+disputed_information — revisit only if gold notes cluster on
+framing/definition challenges). Amendment: ARG_TYPES +`assumption_challenged`
+(21 types), EXTRACTOR_VERSION extract-v1 → extract-v2, extraction prompt
+gains a gloss line for the new type. Gold labels may use it immediately;
+pilot predictions remain extract-v1, so eval will count the class as
+recall misses — an honest measurement, not a defect. Phase G full run uses
+extract-v2. Tests 99/99 (schema + version assertions updated).
+
+**D61 — ARG_TYPES gains `recommendation` (owner, gold-review finding,
+2026-12-05).** Second taxonomy gap from the pilot gold review: arguments
+whose claim IS a proposed action/showing/procedure (e.g. NTIA: condition
+1610-1660 MHz authorizations on specified showings) had no type — the schema
+parks the bottom-line ask in position.recommendation (single-valued), but
+filings propose multiple discrete actions per issue, each with its own
+supporting quote. Amendment: ARG_TYPES +`recommendation` (22 types, still
+extract-v2 — v2 has not been deployed to any run yet), prompt gloss pins the
+boundary: only when the claim names an action to take, never for arguments
+that merely support an ask. Design note for Phase D/E: when loading
+extract-v2 extractions, `recommendation`-typed argument claims should feed
+Recommendation-node canonicalization alongside position.recommendation
+(currently reasons-only); revisit at the Phase G load.
+
+**D62 — Quote-first arguments (owner, supersedes the claim layer,
+2026-12-05).** Gold review caught claim drift: the LLM's paraphrased
+`claim` asserted mechanisms and judgments beyond its verbatim quote (NextNav
+Part 15 example: quote said only "this model does not reflect how Part 15
+technologies are typically deployed"; the claim added a topology mechanism
+and an "overstating interference" judgment). The claim was the one stored
+artifact where interpretation was the fact — contrary to the project's
+provenance doctrine. Decision: arguments become QUOTE-FIRST (extract-v3):
+
+- `Argument = {arg_type, quote (verbatim span), page, chunk_id}`. No `claim`,
+  no model self-reported `confidence` (uncalibrated decoration — dropped).
+- Span policy: LLM SELECTS which sentence(s) carry the argument, constrained
+  to sentence boundaries; boundary + subset checks are mechanical
+  (validate: span ⊆ chunk, starts at sentence start, ends at terminal
+  punctuation). LLM selects, code verifies.
+- `position.recommendation` likewise becomes a quoted span object
+  {quote, page, chunk_id} — the filer's own words for the proposed action.
+- Canonicalization (Phase D, at load time): stella span embeddings for
+  recall + bge-reranker cross-encoder pair scoring for precision, clustered
+  within stance; purity validated against owner-labeled same/diff pairs
+  (ER review-queue pattern reused). Same-family discipline (D54).
+- Summaries (Phase F): EXTRACTIVE quote mosaics — representative verbatim
+  spans per argument cluster, by stance, with filer lists and counts. No
+  stored synthesized prose; interpretation belongs to the consumer
+  (Hermes/owner) at read time.
+- Any future LLM judge = triage only: versioned rubric in-repo, agreement
+  measured against owner gold each run, demoted on drift. Humans adjudicate.
+
+Round-1 pilot gold worksheets (claim-shaped) are archived to
+`/mnt/data/_ECFS_/gold/25-110-round1-claims/` (owner-reviewed files
+preserved per D47 discipline); fresh quote-first worksheets regenerated
+after extract-v3 re-extraction.
+
+**D63 — Arguments get a verbatim claim span (owner, supersedes D62 shape,
+2026-12-05).** Owner review of extract-v3 output observed that the extracted
+spans are premises/evidence (measurements, standards, technical findings
+supporting an issue) while the argument they support is never stated — the
+conclusion was lost when the paraphrased `claim` field was removed (D62).
+Amendment (extract-v4), keeping quote-first discipline:
+- `Argument = {arg_type, claim_span {quote,page,chunk_id},
+  evidence_spans [{quote,page,chunk_id}, ...]}`. The claim_span is the
+  filer's own sentence asserting the point (concludes, evaluates, urges,
+  warns — not mere data); evidence spans are optional verbatim grounds.
+  Every span validated as before (verbatim subset + sentence/line boundary).
+- Strict-with-flagging: an argument without a valid claim_span is a
+  validation error — never silently dropped; the eval counts how often the
+  model cannot find one (span-selection quality signal).
+- No paraphrase anywhere: conclusions are quoted, not composed. Old (v1/v2)
+  = paraphrased claim + evidence; v3 = evidence only; v4 = verbatim claim
+  + optional verbatim evidence.
+- Recommendation span unchanged from D62.
+- v3 pilot gold worksheets purged (unreviewed, superseded same day);
+  round-1 claim worksheets remain archived at
+  `gold/25-110-round1-claims/` per D47 discipline.
+
+**D64 — Extraction recall fix (owner-ordered NTIA review, 2026-12-05).**
+Owner review of `1030622877502` (NTIA's 42 KB, 81-chunk D2D letter) found
+v4b captured 1 position (I08), 2 arguments, 0 recommendations in a filing
+with ~6 issue positions, ~12-18 arguments, and 2 explicit recommendation
+spans. Two root causes, both confirmed in code: (1) **candidate coverage**
+— `top_k=4` per issue × 38 issues, round-robin deduped to 31 of 81 chunks
+(the cap of 40 never bound; per-issue k did), so ~62% of the letter never
+reached the model; (2) **prompt conservatism** — the KDB-guidance
+recommendation chunk (7931) and the "30 dB difference" claim chunk (7918)
+were in the candidate set yet emitted nothing; the "only include issues…"
++ "omit" framing let the model conflate "no perfect claim span" with "drop
+the position." Fix: candidate selection now passes ALL chunks for filings
+≤ cap (default 100) directly (natural order; vector selection only for
+longer filings, k=8); prompt now requires including EVERY issue the filing
+addresses and states that a position may have zero arguments — never drop
+a position to avoid an imperfect span (argument-level strictness
+unchanged). Validation/boundary/claim requirements unchanged. Re-extract
+pilot; NTIA is the recall spot-check.
+
+**D64 addendum — mode + shape fixes (2026-12-05, same session).** Full
+coverage exposed a second failure: the 61K-char NTIA prompt made thinking
+mode exhaust the output budget during reasoning (73K chars of reasoning,
+empty content). Measured on NTIA: thinking@16k -> empty (parse_error, 0
+positions); thinking@32k -> 1 position; **no-thinking -> 10 positions in
+22s** — the reasoning path itself under-extracts on a selection task whose
+grounding is already mechanical. Decisions: extraction default is
+no-thinking with thinking as the parse-failure fallback (max_tokens default
+32768); parse failures are now flagged into validation_errors instead of
+scoring as zero positions; span SHAPES are hydrated mechanically
+(`normalize_extraction_spans`: bare-string claim_span/evidence/recommendation
+-> {quote,page,chunk_id} via exact chunk-text match; never invents text);
+position vs argument requirements decoupled (a position may have zero
+arguments). Result on NTIA: 10 positions / 15 arguments / 3 recommendation
+spans (I09, I11, I12, I21, I23, I30, I31, I33, I34, I35), 1 validation
+error. Pilot re-extracted with final config; gold worksheets rebuilt after.
+
+**D64 addendum 2 — gold/eval methodology + final pilot state
+(2026-12-05).** The pre-existing prefill logic silently dropped positions
+with any validation error, which would have hidden model errors from the
+eval (precision inflated, recall unmeasurable). Gold prefill now includes
+ALL model positions, each carrying `prefill_errors` (per-position
+validation output) as reviewer hints; `evaluate_extraction` scores all
+model positions (valid_position_indices no longer filters). Validation
+remains loud in extraction JSON but is a review aid, never a silent filter.
+Final pilot state: 25 files, **320 positions, 501 arguments, 83 positions
+carrying prefill_errors (26%), 1 zero-position filing**; NTIA
+(1030622877502): **9 positions, 24 arguments, 4 recommendation spans** (was
+1 position / 2 arguments / 0 in v4b), incl. I09/I11/I12 positions and the
+7931 gather-information ask captured. Remaining error mix after span
+snapping: ~96 not-in-source spans (model paraphrase — reviewer deletes/fixes
+in gold), ~41 boundary (snapped where mechanically possible). Tests
+106/106.
+
+**D65 — Reasoning-effort A/B for extraction (owner directive, 2026-12-05).**
+The TRX50 vLLM endpoint accepts `reasoning_effort` ∈ {off, low, high,
+xhigh} ("medium" → HTTP 400). Measured on the 3-filing test set
+(1030622877502 / 100100979276 / 104280476117508): low collapses recall
+(NTIA 1 position); no-thinking (D64 default) is fast but under-extracts on
+two of three; **xhigh is decisively best** — NTIA 10 positions/30 args/0
+errors, oneNav 11/25/0, Neology 15/37/0 (all clean spans, no parse
+failures, no fallbacks). A full 25-filing xhigh batch is generated into
+`enrichment/25-110-xhigh/` with gold worksheets at
+`gold/25-110-xhigh/` for A/B comparison against the current
+`gold/25-110/` batch (no-thinking). `lib/llm.chat` gained
+`reasoning_effort`; `extract_positions.py` gained `--reasoning-effort`
+(primary mode: thinking at that effort, fallback no-thinking on parse
+failure) and `--out-dir`; `prepare_gold.py` gained `--extractions-dir`.
+Production default stays no-thinking until the owner compares batches;
+if xhigh wins, flip the default to `reasoning_effort=xhigh` (the owner's
+standing xhigh directive for reasoning calls, V2_TEXT_ENRICHMENT_SCOPE
+§2) and regenerate the production extraction set.
+
+**D65 addendum — batch comparison results (2026-12-05).**
+Full 25-filing xhigh batch: **243 positions / 499 arguments / 3 flagged
+(1%)** / 1 zero-position filing (same thin individual comment as the
+no-thinking batch). Current no-thinking batch: **319 positions / 499
+arguments / 83 flagged (26%)** / 1 zero. Issue distributions healthy in
+both (all 38 issues; no I01 concentration). Neither mode dominates:
+xhigh has a long-filing bail mode — four filings (10428207122908 NextNav
+155 chunks, 1042865931387 SIA 55, 10428285655685 CARMEN+ 155,
+1042846153376 GPSIA 172) collapse to a single generic I01 position —
+while no-thinking over-extracts long filings (38 positions, 10-13
+flagged) and under-extracts others (Neology 52 chunks -> 1 position).
+Equal argument totals (499) suggest both modes find the same underlying
+argument content but group it differently. Recommendation: xhigh is the
+cleaner gold base; the four long-filing bails need windowed extraction
+(or per-filing mode selection) before full review. Owner compares
+batches; production default unchanged pending that decision.
+
+**D65 addendum 2 — xhigh is the workflow default (owner decision,
+2026-12-05).** Owner reviewed the comparison batches: xhigh output is
+"meaningably better" than Thinking=False. `extract_positions.py
+--reasoning-effort` now DEFAULTS to `xhigh` (no-thinking remains the
+parse-failure fallback; `--reasoning-effort off` for the old path).
+Adopted xhigh batch: `enrichment/25-110-xhigh/extractions/` +
+`gold/25-110-xhigh/` (25 worksheets). The older default dirs
+(`enrichment/25-110/extractions`, `gold/25-110`) remain as the
+no-thinking baseline for the owner's side-by-side review.
+
+**D66 — Bedrock Ergo 1.0 A/B (owner request, 2026-12-05; not adopted).**
+Wired Amazon Bedrock Converse: `ECFS_LLM_PROVIDER=bedrock`, model
+`us.amazon.ergo-1.0` (inference profile; base `amazon.ergo-1.0`), region
+us-east-2 from ~/.aws/config, key from pass `aws/bedrock_inference_key`
+(via lib/secrets, never logged). `lib/llm.bedrock_payload/chat` handles
+the Converse shape (system list, content blocks, inferenceConfig
+maxTokens only — Ergo rejects `temperature`); extractor label records
+the Bedrock model id; `tests/test_llm.py` covers payload conversion.
+Findings: Ergo reasons by default with REDACTED reasoning and no honored
+control (all additionalModelRequestFields variants ignored); needs
+32K-64K output budget (Neology completed only at 64K: 24 positions, 6
+errors) and runs ~3.5-4 min/filing. 3-filing results: NTIA 9/0, oneNav
+11/0, Neology 24/6 (vs xhigh 10/0, 11/0, 21/0). Owner declined the full
+25-filing batch; Ergo is kept for on-demand A/B only, xhigh Qwen4 stays
+the workflow default. Ergo outputs preserved:
+`enrichment/25-110-ergo/extractions/` + `gold/25-110-ergo/` (3
+worksheets).
+
+**D67 — qwen38-flashnext-nvfp4 A/B on :8007 (owner request,
+2026-12-06; not adopted).** Tested `qwen38-flashnext-nvfp4` (vLLM,
+TRX50:8007, 256k ctx, 4-way concurrent request capacity) on the same
+3-filing set with full-coverage prompts and xhigh reasoning. Wiring:
+`ECFS_LLM_URL=:8007`, `ECFS_LLM_MODEL=qwen38-flashnext-nvfp4`,
+`ECFS_NO_VECTOR_CALLS=1` + `--cached-vectors-only` (no :8003/:8004 calls
+during the batch), `--shard I N` support for concurrent workers, 4
+concurrent requests verified against the endpoint. Results:
+NTIA 1 position (vs xhigh 6), oneNav 23 (vs 11), Neology 1/1-error (vs
+21). Mixed: short-filing over-extraction (23 positions from a 16-chunk
+slide deck) and long-filing bail to a single generic position (NTIA I07,
+Neology I01) — the same long-context selectivity failure seen with
+Qwen4 xhigh, worse here despite 256k ctx. Not adopted; xhigh Qwen4
+remains the workflow default (D65 addendum 2). The 4-shard full-docket
+run was aborted before any writes; only the 3-filing comparison set was
+produced (`enrichment/25-110-qwen38/`, `gold/25-110-qwen38/`). Open
+option: windowed extraction for long filings is the remaining lever
+across all three configs.
+
+**D68 — Windowed extraction for long filings (EXPERIMENT; owner-approved
+design, 2026-12-06).** The long-filing bail (NTIA 81 chunks -> 1 position;
+Neology/SIA/GPSIA/CARMEN/NextNav long filings -> 1) is attention
+dilution, not context capacity. Implementation in
+`tools/extract_positions.py` + `lib/windowed.py`: filings over
+`--window-threshold` 50 chunks split into ~20,000-char windows at chunk
+boundaries with 2-chunk overlap; each window extracts independently with
+the same prompt/issue spine/full visibility within the window;
+per-window files (`extractions/<sid>/w###.json`) are resumable and merged
+into the filing record. Merge rules: positions merge by (issue_id,
+stance) with argument/evidence dedupe; the same issue with different
+stances stays as separate positions flagged `stance_conflict` (owner
+decision: keep both + flag, never majority-vote); validation re-runs
+against the FULL filing text; `windows`/`window_index` provenance
+preserved. Windows extract concurrently (`--window-concurrency`, default
+8). Test results: NTIA 6->15 positions (1 error), NextNav-155 1->16 (1),
+SIA-55 1->22 (0), GPSIA-172 1->52 (0), CARMEN-155 1->38 (43 fabricated
+spans flagged; 20/38 positions valid), Neology-52 NOT windowed (49
+Qdrant chunks after noise exclusion <= 50 threshold — a threshold
+artifact; rerun variance 1-vs-21 on the same config). Citation healing
+at merge reassigns a mis-cited span when exactly one filing chunk
+contains it (never invents text). Gold for the 6:
+`gold/25-110-windowed/`. **Status: EXPERIMENT — not a production
+replacement until it beats the single-prompt baseline on reviewed gold.**
+
+**D69 — Retrieval-driven extraction + evaluation hardening (EXPERIMENT;
+2026-12-06).** Two parts. (a) Retrieval prototype
+(`tools/extract_retrieval.py`): per issue, Qdrant top-k chunks by cached
+issue vector, one small prompt per (filing, issue), no embedding/reranker
+calls; 6-filing result: 198 positions (87% of all 228 issue-filing
+pairs — leading-question bias), 641 arguments. Evidence coverage of
+spans found by full-read/windowed extraction: 14% at k=6, 25% at k=12,
+38% at k=24, 63% at k=48 — issue names are abstract queries; top-k
+either misses the evidence or approaches full-read cost. Verdict (b)
+evaluation harness rebuilt BEFORE any score is trusted
+(`tools/evaluate_extraction.py`): gold rows filtered to
+`review_status == 'reviewed'` only; metrics split into detection
+(issue_id), stance (on detected issues), argument-type micro P/R/F1
+(on detected issues), recommendation match, span validity/boundary,
+zero-error rate; multiple `--extractions-dir` candidates score against
+the SAME reviewed rows. Retrieval candidate sets now persist
+(`retrieved_chunk_ids` fallback in the merger — a bug had made them
+empty). `tools/measure_retrieval_coverage.py` checks reviewed gold
+claim/evidence/recommendation chunk ids against each issue's candidate
+set. Result on the ONE active reviewed row (oneNav 100100979276, gold
+`25-110-xhigh`): claim coverage 69.6% (16/23), evidence 77.8% (7/9),
+recommendation 40% (2/5) at k=6; harness sanity on that row: xhigh
+1.0/1.0/1.0 (prefill source — circular, not a gate), no-thinking
+detection F1 0.167, Ergo 0.909 (arg-type F1 0.458), qwen38 0.647
+(arg-type 0.294), RAG 0.462 (arg-type 0.400). **N=1 reviewed row: these
+are smoke numbers, not gates.** D68 and D69 remain EXPERIMENTS pending
+more reviewed gold; production default stays Qwen4 xhigh. Tests 121/121.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

@@ -122,7 +122,7 @@ def _query(docket: str, sort_field: str, gte: str | None, lte: str,
               f"&limit={limit}&offset={offset}")
     if gte is not None:  # [gte] only works paired with [lte]
         params += f"&{date_field}=%5Bgte%5D{gte}%5Blte%5D{lte}"
-    return fetch_json(f"{config.ECFS_BASE}/filings?{params}").get("filing") or []
+    return fetch_json(config.ecfs_url(f"/filings?{params}")).get("filing") or []
 
 def _unique_ids(docket: str) -> int:
     n = set()
@@ -135,8 +135,8 @@ def _unique_ids(docket: str) -> int:
     return len(n)
 
 def _agg_total(docket: str) -> int:
-    data = fetch_json(f"{config.ECFS_BASE}/filings?proceedings.name={docket}"
-                      "&limit=1&aggregations=filingstatus_description")
+    data = fetch_json(config.ecfs_url(f"/filings?proceedings.name={docket}"
+                      "&limit=1&aggregations=filingstatus_description"))
     return sum(b["doc_count"] for b in
                ((data.get("aggregations") or {}).get("filingstatus_description")
                 or {}).get("buckets", []))
@@ -260,7 +260,7 @@ def _drain_by_field(docket: str, ts: str, field: str, limit: int, write) -> tupl
             params += f"&{field}=%5Bgte%5D{fb_wm}%5Blte%5D{LTE_SENTINEL}"
         else:
             params += f"&{field}=%5Bgte%5D0001-01-01T00:00:00.000Z%5Blte%5D{LTE_SENTINEL}"
-        recs = fetch_json(f"{config.ECFS_BASE}/filings?{params}").get("filing") or []
+        recs = fetch_json(config.ecfs_url(f"/filings?{params}")).get("filing") or []
         if not recs:
             return (None if not got_any else True), fb_wm
         got_any = True

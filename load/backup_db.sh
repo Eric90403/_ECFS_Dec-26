@@ -8,7 +8,7 @@ NEO4J_HOME=/mnt/data/_ECFS_/opt/neo4j
 OUT=/mnt/data/_ECFS_/backups
 mkdir -p "$OUT"
 TS=$(date +%Y%m%d-%H%M%S)
-PW=$(grep '^NEO4J_PASSWORD=' /home/eric/_ECFS_/.env | cut -d= -f2)
+PW=$(pass show ecfs/neo4j_password)
 cypher() {
   curl -s -u "neo4j:$PW" -H "Content-Type: application/json" \
     -X POST http://127.0.0.1:7474/db/neo4j/tx/commit \

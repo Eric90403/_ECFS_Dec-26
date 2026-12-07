@@ -21,9 +21,32 @@ PROBE_ROOT = RAW_ROOT / "probe"
 # --- ECFS API (NOTES.md D2/D5) ---
 ECFS_KEYLESS_BASE = "https://ecfsapi.fcc.gov"          # no api_key
 ECFS_KEYED_BASE = "https://publicapi.fcc.gov/ecfs"     # +api_key= param
-ECFS_API_KEY = os.environ.get("ECFS_API_KEY", "")      # Eric's registered key (pending)
-USE_KEYED = bool(ECFS_API_KEY)
-ECFS_BASE = ECFS_KEYED_BASE if USE_KEYED else ECFS_KEYLESS_BASE
+_key_cache: list[str] = []
+
+
+def ecfs_api_key() -> str:
+    """Registered key: env override, else pass `ecfs/api_key` (D58). Empty if
+    unavailable — callers fall back to the keyless gateway (D3)."""
+    if os.environ.get("ECFS_API_KEY"):
+        return os.environ["ECFS_API_KEY"]
+    if not _key_cache:
+        from lib.secrets import load
+        try:
+            load({"ECFS_API_KEY": "ecfs/api_key"})
+        except RuntimeError:
+            pass
+        _key_cache.append(os.environ.get("ECFS_API_KEY", ""))
+    return _key_cache[0]
+
+
+def ecfs_url(path: str) -> str:
+    """Keyed URL when enabled (ECFS_USE_KEYED != "0") and the key resolves;
+    else keyless. Never log the result — fetch() redacts api_key (D59)."""
+    key = ecfs_api_key() if os.environ.get("ECFS_USE_KEYED", "1") != "0" else ""
+    if key:
+        sep = "&" if "?" in path else "?"
+        return f"{ECFS_KEYED_BASE}{path}{sep}api_key={key}"
+    return f"{ECFS_KEYLESS_BASE}{path}"
 
 # --- truth spine ---
 FR_API = "https://www.federalregister.gov/api/v1"
@@ -57,12 +80,24 @@ ENRICH_ROOT = DATA_ROOT / "enrichment"
 GOLD_ROOT = DATA_ROOT / "gold"
 LLM_URL = os.environ.get("ECFS_LLM_URL", "http://100.80.65.112:8009/v1/chat/completions")
 LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "qwen4-35b-a3b-fp8")
-EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://localhost:8003/v1/embeddings")
+LLM_PROVIDER = os.environ.get("ECFS_LLM_PROVIDER", "openai").lower()
+LLM_API_KEY = os.environ.get("ECFS_LLM_API_KEY", "")
+BEDROCK_MODEL_ID = os.environ.get("ECFS_BEDROCK_MODEL_ID", "us.amazon.ergo-1.0")
+BEDROCK_REGION = (os.environ.get("ECFS_BEDROCK_REGION")
+                  or os.environ.get("AWS_REGION")
+                  or os.environ.get("AWS_DEFAULT_REGION")
+                  or "us-east-2")
+BEDROCK_API_KEY = os.environ.get("BEDROCK_API_KEY", "")
+LLM_LABEL = BEDROCK_MODEL_ID if LLM_PROVIDER == "bedrock" else LLM_MODEL
+EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://100.80.65.112:8003/v1/embeddings")
 EMBED_MODEL = os.environ.get("ECFS_EMBED_MODEL", "dunzhang/stella_en_1.5B_v5")
 QDRANT_URL = os.environ.get("ECFS_QDRANT_URL", "http://localhost:6333")
-RERANK_URL = os.environ.get("ECFS_RERANK_URL", "http://localhost:8004/v1/rerank")
+RERANK_URL = os.environ.get("ECFS_RERANK_URL", "http://100.80.65.112:8004/v1/rerank")
 RERANK_MODEL = os.environ.get("ECFS_RERANK_MODEL", "bge-reranker-large")
+DOCS_COLLECTION = os.environ.get("ECFS_DOCS_COLLECTION", "fcc_docs_trx")
+COLLECTION_SUFFIX = os.environ.get("ECFS_COLLECTION_SUFFIX", "_trx")
 
 
 def docket_collection(docket: str) -> str:
-    return "fcc_" + docket.replace("-", "_").replace(".", "_")
+    base = "fcc_" + docket.replace("-", "_").replace(".", "_")
+    return base + COLLECTION_SUFFIX

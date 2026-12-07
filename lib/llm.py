@@ -2,19 +2,98 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import urllib.error
 import urllib.request
 
 from lib import config
 
+_bedrock_key = None
+
+
+def _get_bedrock_key():
+    global _bedrock_key
+    if config.BEDROCK_API_KEY:
+        return config.BEDROCK_API_KEY
+    if _bedrock_key is None:
+        from lib.secrets import load
+        load({"BEDROCK_API_KEY": "aws/bedrock_inference_key"})
+        _bedrock_key = os.environ.get("BEDROCK_API_KEY", "")
+    if not _bedrock_key:
+        raise RuntimeError("BEDROCK_API_KEY unavailable (pass: "
+                           "aws/bedrock_inference_key)")
+    return _bedrock_key
+
+
+def bedrock_payload(messages, max_tokens, temperature):
+    """Convert OpenAI-style messages to a Bedrock Converse request body."""
+    system = []
+    converted = []
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, str):
+            parts = [{"text": content}]
+        else:
+            parts = [{"text": part} if isinstance(part, str) else
+                     {"text": part["text"]} for part in (content or [])
+                     if isinstance(part, str) or
+                     (isinstance(part, dict) and "text" in part)]
+        if message.get("role") == "system":
+            system.extend(parts)
+        else:
+            converted.append({"role": message.get("role", "user"),
+                              "content": parts})
+    # Bedrock model ids that reject temperature (e.g. amazon.ergo-1.0)
+    # are the norm here; send only maxTokens.
+    body = {"messages": converted,
+            "inferenceConfig": {"maxTokens": max_tokens}}
+    if system:
+        body["system"] = system
+    return body
+
+
+def _bedrock_chat(messages, *, max_tokens, temperature, timeout, attempts):
+    key = _get_bedrock_key()
+    url = (f"https://bedrock-runtime.{config.BEDROCK_REGION}.amazonaws.com"
+           f"/model/{config.BEDROCK_MODEL_ID}/converse")
+    data = json.dumps(bedrock_payload(messages, max_tokens,
+                                      temperature)).encode()
+    last = None
+    for attempt in range(attempts):
+        try:
+            request = urllib.request.Request(
+                url, data=data,
+                headers={"Content-Type": "application/json",
+                         "Authorization": f"Bearer {key}"})
+            response = json.load(urllib.request.urlopen(request,
+                                                        timeout=timeout))
+            blocks = (response.get("output", {}).get("message", {})
+                      .get("content", []))
+            text = "".join(block.get("text", "") for block in blocks
+                           if isinstance(block, dict) and "text" in block)
+            return {"content": text, "reasoning": "",
+                    "usage": response.get("usage", {})}
+        except urllib.error.HTTPError as exc:
+            last = f"HTTP {exc.code}: {exc.read().decode(errors='replace')[:200]}"
+        except Exception as exc:
+            last = str(exc)
+        time.sleep(5 * (attempt + 1))
+    raise RuntimeError(f"bedrock chat failed after {attempts}: {last}")
+
 
 def chat(messages, *, max_tokens=8192, temperature=0.0, thinking=True,
-         timeout=600, attempts=4):
+         reasoning_effort=None, timeout=600, attempts=4):
+    if config.LLM_PROVIDER == "bedrock":
+        return _bedrock_chat(messages, max_tokens=max_tokens,
+                             temperature=temperature, timeout=timeout,
+                             attempts=attempts)
     body = {"model": config.LLM_MODEL, "messages": messages,
             "max_tokens": max_tokens, "temperature": temperature}
     if not thinking:
         body["chat_template_kwargs"] = {"enable_thinking": False}
+    if reasoning_effort:
+        body["reasoning_effort"] = reasoning_effort
     data = json.dumps(body).encode()
     last = None
     for attempt in range(attempts):
@@ -36,6 +115,9 @@ def chat(messages, *, max_tokens=8192, temperature=0.0, thinking=True,
 
 
 def embed(texts, *, timeout=300, attempts=6):
+    if os.environ.get("ECFS_NO_VECTOR_CALLS"):
+        raise RuntimeError("embedding calls disabled "
+                           "(ECFS_NO_VECTOR_CALLS=1)")
     if not texts:
         return []
     body = json.dumps({"model": config.EMBED_MODEL, "input": list(texts)}).encode()

@@ -32,11 +32,26 @@ def recommendation_key(position, index):
     return f"{position['submission_id']}|r:{position['issue_id']}|{index}"
 
 
-def extraction_positions(extractions):
-    """Flatten extractions, preserving deterministic per-filing position index."""
+def extraction_positions(extractions, valid_only=True):
+    """Flatten extractions, preserving deterministic per-filing position index.
+
+    With valid_only, positions rejected by extraction validation are excluded
+    from canonicalization and recommendation counts.
+    """
     positions = []
     for sid in sorted(extractions):
-        for index, raw in enumerate(extractions[sid].get("positions", [])):
+        extraction = extractions[sid]
+        if valid_only:
+            valid = extraction.get("valid_position_indices")
+            if valid is None and extraction.get("validation_errors"):
+                valid = []
+            if valid is not None:
+                valid = set(valid)
+        else:
+            valid = None
+        for index, raw in enumerate(extraction.get("positions", [])):
+            if valid is not None and index not in valid:
+                continue
             position = dict(raw)
             position["submission_id"] = sid
             position["_index"] = index

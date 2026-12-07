@@ -29,7 +29,7 @@ def main():
     total = 0
     with out_file.open("w") as fh:
         while True:
-            url = f"{config.ECFS_BASE}/proceedings?limit={limit}&offset={offset}"
+            url = config.ecfs_url(f"/proceedings?limit={limit}&offset={offset}")
             try:
                 data = fetch_json(url)
             except Exception as e:

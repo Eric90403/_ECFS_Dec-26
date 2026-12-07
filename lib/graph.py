@@ -1,4 +1,4 @@
-"""Neo4j connection helpers (read .env), schema + constraints installer."""
+"""Neo4j connection helpers (read .env + pass secrets), schema installer."""
 from __future__ import annotations
 
 import os
@@ -7,7 +7,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
 
+from lib.secrets import load as load_secrets
+
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+load_secrets({"NEO4J_PASSWORD": "ecfs/neo4j_password"})
 
 NEO4J_URI = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
 NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
@@ -19,7 +22,8 @@ def driver():
     global _driver
     if _driver is None:
         if not NEO4J_PASSWORD:
-            raise RuntimeError("NEO4J_PASSWORD empty — set ~/_ECFS_/.env")
+            raise RuntimeError("NEO4J_PASSWORD empty — fix the pass store "
+                               "(ecfs/neo4j_password) or export it")
         _driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
     return _driver
 

@@ -6,6 +6,9 @@ Endpoints:
   GET /filer/{name}/profile         filer profile via normalizer/alias
   GET /rule/{section}/history       amendment chain + current eCFR text
   GET /coalition/{seed}             GDS co-filing community + shared counsel
+  GET /docket/{bureau_id}/positions issue/stance inventory for a docket
+  GET /filer/{name}/positions       extracted positions for a filer
+  GET /issue/{issue_id}/landscape   issue -> positions/recs/arguments
 All queries are read-only (open a default READ session; no writes are
 executed by this service). GDS projections are created with
 gds.graph.project and dropped after use (in-memory only).
@@ -22,8 +25,10 @@ from neo4j import GraphDatabase
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib.normalize import normalize_name
+from lib.secrets import load as load_secrets
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+load_secrets({"NEO4J_PASSWORD": "ecfs/neo4j_password"})
 
 app = FastAPI(title="ECFS Research API", version="1.0",
               description="Read-only research access to the ECFS knowledge graph")

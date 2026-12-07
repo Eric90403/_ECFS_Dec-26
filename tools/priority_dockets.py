@@ -58,8 +58,8 @@ def derive() -> list[dict]:
 def probe_size(docket: str) -> tuple[int, int] | None:
     try:
         data = fetch_json(
-            f"{config.ECFS_BASE}/filings?proceedings.name={docket}"
-            f"&limit=1&aggregations=express_comment")
+            config.ecfs_url(f"/filings?proceedings.name={docket}"
+                            "&limit=1&aggregations=express_comment"))
         b = (data.get("aggregations") or {}).get("express_comment", {}).get("buckets", [])
         std = sum(x["doc_count"] for x in b if x["key"] == 0)
         exp = sum(x["doc_count"] for x in b if x["key"] == 1)

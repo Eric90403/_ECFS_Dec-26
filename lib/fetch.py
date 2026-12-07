@@ -13,6 +13,7 @@ process, because the limit appears to be per-client/per-host, not per-request.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import threading
 import time
@@ -28,6 +29,8 @@ BASE_HEADERS = {
 
 PACE_SECONDS = 0.5          # min spacing between requests (≈2 req/s per process)
 AKAMAI_COOLDOWNS = [60, 120, 240, 600, 900]  # escalating sleeps on denial
+RATE_CAP_SLEEP = 60          # per-attempt wait on HTTP 429 (api.data.gov hourly
+                             # window; keyed quota measured 500/h, D59)
 RETRY_LIMIT = 16            # attempts per request — must outlast observed
                             # degradation WINDOWS (92-264 burned the old 8
                             # inside one burst; D35 addendum)
@@ -51,9 +54,10 @@ def _pace():
 
 class FetchError(RuntimeError):
     def __init__(self, message: str, *, status: int | None = None, url: str | None = None):
+        message = re.sub(r"api_key=[^&\s]+", "api_key=REDACTED", message)
         super().__init__(message)
         self.status = status
-        self.url = url
+        self.url = re.sub(r"api_key=[^&\s]+", "api_key=REDACTED", url) if url else url
 
 class AkamaiDenied(FetchError):
     pass
@@ -114,6 +118,11 @@ def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
             return out if raw else text
         if status == 403 and b"API_KEY_MISSING" in out:
             raise FetchError("API key missing/rejected", status=403, url=url)
+        if status == 429:
+            time.sleep(RATE_CAP_SLEEP)
+            last_err = FetchError(f"HTTP 429 rate cap (attempt {attempt + 1})",
+                                 status=429, url=url)
+            continue
         if status is not None and 400 <= status < 500 and status != 429:
             raise FetchError(f"HTTP {status}", status=status, url=url)
         last_err = FetchError(f"HTTP {status} (attempt {attempt + 1})", status=status, url=url)

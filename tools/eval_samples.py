@@ -8,6 +8,7 @@ Run with the embed venv (qdrant-client):
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import sys
 import time
@@ -31,6 +32,8 @@ QUERIES = [
 
 
 def rerank(query: str, documents: list[str], top_n: int) -> list[dict]:
+    if os.environ.get("ECFS_NO_VECTOR_CALLS"):
+        raise RuntimeError("rerank calls disabled (ECFS_NO_VECTOR_CALLS=1)")
     body = json.dumps({"model": config.RERANK_MODEL, "query": query,
                        "documents": documents, "top_n": top_n}).encode()
     request = urllib.request.Request(

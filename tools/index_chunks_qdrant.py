@@ -223,7 +223,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docket", default="25-110")
     parser.add_argument("--collection", default=None,
-                        help="default fcc_<docket>; e.g. fcc_25_110")
+                        help="default fcc_<docket>_trx; e.g. fcc_25_110_trx")
     parser.add_argument("--min-words", type=int, default=2)
     parser.add_argument("--limit", type=int, default=0, help="index first N (test)")
     parser.add_argument("--batch", type=int, default=BATCH)

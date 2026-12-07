@@ -21,7 +21,14 @@ def test_position_index_and_keys():
         "S1|I1|0", "S2|I1|0"]
 
 
-def test_exact_dedup_across_refiled_text():
+def test_extraction_positions_skips_invalid_when_requested():
+    extractions = {"S1": {"positions": [{"issue_id": "I1"}, {"issue_id": "I2"}],
+                          "valid_position_indices": [1]},
+                   "S2": {"positions": [{"issue_id": "I1"}],
+                          "validation_errors": ["bad"]}}
+    assert [(position["submission_id"], position["_index"])
+            for position in extraction_positions(extractions)] == [("S1", 1)]
+    assert len(extraction_positions(extractions, valid_only=False)) == 3
     positions = [
         dict(_position("S1", "I1", "Reject the swap."), _key="S1|I1|0"),
         dict(_position("S2", "I1", "reject  the swap.", index=0),

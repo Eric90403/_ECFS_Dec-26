@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
+from lib.extract_schema import validate_position
 
 
 def load_jsonl(path):
@@ -37,18 +38,32 @@ def filing_source_chunks(chunks_path, sid):
     return chunks
 
 
-def prefill_positions(extraction):
-    valid = extraction.get("valid_position_indices")
+def prefill_positions(extraction, source_chunks=None, issue_ids=None):
+    """ALL model positions (honest prefill): gold must include false
+    positives so the C5 eval measures real precision/recall. Each position
+    carries source_position_index plus any per-position validation errors
+    (prefill_errors) as reviewer hints."""
     positions = extraction.get("positions", [])
-    if valid is None:
-        if extraction.get("validation_errors"):
-            return []
-        valid = list(range(len(positions)))
-    return [dict(positions[index], source_position_index=index)
-            for index in valid if 0 <= index < len(positions)]
+    chunks = None
+    source = ""
+    if source_chunks is not None:
+        chunks = [{"id": int(cid) if str(cid).isdigit() else cid,
+                   "page": chunk.get("page"),
+                   "text": chunk.get("text", "")}
+                  for cid, chunk in source_chunks.items()]
+        source = "\n".join(chunk["text"] for chunk in chunks)
+    prefilled = []
+    for index, position in enumerate(positions):
+        item = dict(position, source_position_index=index)
+        if issue_ids is not None and chunks is not None:
+            errors = validate_position(position, issue_ids, source, chunks)
+            if errors:
+                item["prefill_errors"] = errors
+        prefilled.append(item)
+    return prefilled
 
 
-def build_worksheet(sid, extraction, meta, source_chunks):
+def build_worksheet(sid, extraction, meta, source_chunks, issue_ids=None):
     return {
         "submission_id": sid,
         "docket": extraction.get("docket"),
@@ -57,11 +72,14 @@ def build_worksheet(sid, extraction, meta, source_chunks):
         "date_received": meta.get("date_received"),
         "review_status": "prefill_unreviewed",
         "instructions": (
-            "Review positions against source_chunks. Edit gold_positions to add "
-            "missing issues/stances, remove false positives, and correct "
-            "recommendations/arguments/quotes/pages. Set review_status to "
-            "reviewed and reviewer before saving."),
-        "gold_positions": prefill_positions(extraction),
+            "Review positions against source_chunks (D62 quote-first schema: "
+            "arguments are verbatim spans + arg_type; no claims). Edit "
+            "gold_positions to add missing issues/stances, remove false "
+            "positives, fix arg_types, and adjust spans (each must start/end "
+            "at a sentence or line boundary). Set review_status to reviewed "
+            "and reviewer before saving."),
+        "gold_positions": prefill_positions(extraction, source_chunks,
+                                            issue_ids),
         "source_chunks": source_chunks,
     }
 
@@ -72,6 +90,9 @@ def parse_args(argv=None):
     parser.add_argument("--sids", type=Path, default=None,
                         help="JSON file with sids list (default: enrichment/<docket>/pilot_sids.json)")
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--extractions-dir", type=Path, default=None,
+                        help="alternate extractions dir (A/B runs; default: "
+                             "enrichment/<docket>/extractions)")
     parser.add_argument("--force", action="store_true")
     return parser.parse_args(argv)
 
@@ -84,6 +105,8 @@ def main(argv=None):
     out = args.output or (config.GOLD_ROOT / args.docket)
     out.mkdir(parents=True, exist_ok=True)
     chunks_path = config.DATA_ROOT / "chunks" / args.docket / "chunks.jsonl"
+    issue_ids = {issue["issue_id"] for issue in json.loads(
+        (enrichment / "issues.json").read_text())}
     manifest = {row["sid"]: row for row in load_jsonl(
         config.RAW_ROOT / "ecfs-filing-text" / args.docket / "manifest.jsonl")}
 
@@ -93,14 +116,15 @@ def main(argv=None):
         if destination.exists() and not args.force:
             skipped += 1
             continue
-        extraction_path = enrichment / "extractions" / f"{sid}.json"
+        extraction_path = ((args.extractions_dir or
+                            (enrichment / "extractions")) / f"{sid}.json")
         if not extraction_path.exists():
             print(f"missing extraction: {sid}")
             continue
         extraction = json.loads(extraction_path.read_text())
         worksheet = build_worksheet(
             sid, extraction, manifest.get(sid, {}),
-            filing_source_chunks(chunks_path, sid))
+            filing_source_chunks(chunks_path, sid), issue_ids)
         destination.write_text(json.dumps(worksheet, indent=1))
         written += 1
     print(f"gold worksheets: {written} written, {skipped} preserved; dir={out}")
