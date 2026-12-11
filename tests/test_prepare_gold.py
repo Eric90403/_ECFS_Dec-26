@@ -31,3 +31,19 @@ def test_worksheet_preserves_model_prefill_and_source():
     assert worksheet["review_status"] == "prefill_unreviewed"
     assert worksheet["gold_positions"][0]["source_position_index"] == 0
     assert worksheet["source_chunks"]["7"]["page"] == 3
+
+
+def test_prefill_snaps_fragment_across_chunks():
+    chunks = {"1": {"page": 1, "text": "Intro. The swap would be"},
+              "2": {"page": 2, "text": "worse for the public."}}
+    extraction = {"positions": [{
+        "issue_id": "I1", "stance": "oppose",
+        "arguments": [{"arg_type": "other",
+                       "claim_span": {"quote": "worse for the public.",
+                                      "page": 2, "chunk_id": 2},
+                       "evidence_spans": []}]}]}
+    position = prefill_positions(extraction, chunks, {"I1"})[0]
+    claim = position["arguments"][0]["claim_span"]
+    assert claim["quote"] == "The swap would be worse for the public."
+    assert claim["chunk_ids"] == [1, 2]
+    assert "prefill_errors" not in position

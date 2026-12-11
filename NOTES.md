@@ -1320,6 +1320,117 @@ detection F1 0.167, Ergo 0.909 (arg-type F1 0.458), qwen38 0.647
 are smoke numbers, not gates.** D68 and D69 remain EXPERIMENTS pending
 more reviewed gold; production default stays Qwen4 xhigh. Tests 121/121.
 
+**D70 — Validator flags circular/non-independent evidence (2026-12-07).
+Model/schema frozen. `lib/extract_schema.py` gains three deterministic
+checks in `validate_position` (helper `_evidence_independence_errors`):
+evidence normalize-equal to the same argument's `claim_span` ->
+"duplicates claim_span (circular evidence)"; evidence normalize-equal to
+the position's `recommendation` -> "duplicates recommendation (circular
+evidence)"; evidence normalize-equal to an earlier evidence span in the
+same argument -> "duplicate evidence span (circular evidence)".
+Comparisons use `norm_quote` and require both normalized quotes non-empty;
+non-dict/missing claims are skipped (already flagged missing claim_span);
+spans are never removed or mutated (D63 strict-with-flagging preserved).
+Motivating counts on `gold/25-110-xhigh` (25 files): 15 claim / 3
+recommendation / 1 sibling; reproduced on 100100979276 I01:
+`argument[0].evidence_spans[0] duplicates recommendation (circular
+evidence)`. Adjacent observation, NOT enforced: `claim_span` ==
+`recommendation` occurs in the same file (I29/I30) but involves no
+evidence span. Downstream effect: the eval's zero-error rate will shift.
+Tests 127/127.
+
+**D71 — Full-filing span snapping (non-destructive; extends D62/D64,
+ 2026-12-07).** Owner review of `104280476117508` (Neology) found spans
+clipped at chunk edges: the chunker is double-spaced-PDF aware only by
+accident (blank lines between every body line), so chunks are ~51 words and
+~20-27% of model spans start/end mid-sentence. `span_at_boundary` treated
+`start == 0` / `end == len(chunk)` as sentence boundaries, so these passed
+validation. Decision: snap spans to sentences in the FULL filing, without
+re-chunking yet (re-chunk invalidates the two reviewed files' chunk_ids):
+
+- `lib/extract_schema.py`: `snap_span_to_document` expands a mid-sentence
+  span outward across chunks; it only joins a boundary when the next text
+  looks like a continuation (lowercase start or previous word in a
+  continuation set), skips citation/footnote chunks, and leaves
+  line-structured (bullet/slide/table) chunks untouched. `norm_quote`-stable
+  `find_quote` replaces the old fragile whitespace regex. Cross-chunk spans
+  carry `chunk_ids[]` (content chunks in reading order, interleaved citations
+  excluded) and `page_end`; `chunk_id` remains the start chunk for backward
+  compatibility.
+- Validation: `_validate_quote` accepts a `chunk_ids` span when the quote is
+  contiguous and sentence-bounded in the joined cited chunks, and keeps the
+  legacy single-chunk path. Snapping never heals a wrong citation/page
+  (validation still flags those; `lib/windowed.heal_citation` remains the
+  explicit repair path).
+- `tools/resnap_gold.py`: dry-run by default; `--write` backs up the gold
+  directory; `--status` limits writes. Applied to the 23
+  `prefill_unreviewed` worksheets only; the two reviewed files are untouched.
+- Result on `gold/25-110-xhigh` (25 files, 919 verifiable spans): true
+  edge-fragment spans 209 (22.7%) -> 93 (10.1%); Neology 54/113 (47.8%) ->
+  6/113 (5.3%). Prose residual is ~2.6%; the remaining ~69 are slide/bullet
+  chunks (line boundaries, not prose) deferred to paragraph chunking.
+  Non-circular validation errors unchanged (4 -> 4); +10 D70
+  circular-evidence flags exposed (claim and evidence were two halves of the
+  same sentence).
+- Tests: 51 relevant pass (schema/prepare/eval/windowed/extract_positions;
+  integration tests excluded). Phase 2 (paragraph chunks: one paragraph,
+  merge <40w, split >300w; slide/table/figure chunks preserving newlines)
+  remains pending and will regenerate chunks + Qdrant + extractions.
+
+**D72 — Paragraph chunking for prose filings (2026-12-07).** D71 healed
+spans but the underlying chunks were still 3-line fragments: the PDFs are
+double-spaced (blank line between every body line), so blank-line paragraph
+splitting produced ~51-word chunks cut mid-sentence. The prose chunker is
+rewritten (`tools/chunk_filing_texts.py`):
+
+- Paragraph recovery uses indentation + terminal punctuation, not blank
+  lines; consecutive heading lines start a paragraph (kept as section
+  context). Paragraphs are merged to a 40-word floor and split at sentence
+  boundaries (max 300 words, overlap 0 so filing text reconstructs exactly
+  for D71).
+- Cross-page carry: a body paragraph cut by a page break is joined with the
+  next page's first body paragraph (e.g. Neology "...would be worse" |
+  "for the public...").
+- Chunk classes: `body`, `bullet`, `slide`, `table`, `figure`, `footnote`,
+  `numbered`. Bullets/slides/tables/figures preserve line breaks (line, not
+  prose, is the boundary). Slides are page-level (bullet glyphs anywhere, or
+  deck-like pages with no terminal punctuation); footnotes are emitted last
+  per page so bibliography never interleaves with body. Citation-only scraps
+  ("Id.", "HFR Study at 3.") are dropped.
+- `split_long` uses an abbreviation-aware sentence splitter (U.S., No.,
+  Inc., D.C., Id., etc.). Defaults: `--max-words 300 --overlap 0`.
+- Result on the full 25-110 docket: **7,896 chunks** (was 8,905), body
+  chunks median **89 words** (was 59), body chunks starting lowercase
+  **10.6%** (was 26.3%), ending non-terminal **11.3%** (was 52.1%),
+  mid-sentence boundaries **1.7%** (was 21.1%). Residual non-terminal body
+  pieces are TOC/signature/URL blocks and max-length page-spanning sentences.
+- Rerun: backed up chunks/extractions/gold
+  (`*-preparagraph-20261207-190614`), re-chunked, re-indexed
+  `fcc_25_110_trx` with `--reuse-vectors` (7,870 points), re-extracted the
+  25 pilot filings xhigh into `enrichment/25-110-paragraph/`, and regenerated
+  worksheets at `gold/25-110-paragraph/` (D71 snap runs in `prepare_gold`;
+  resnap dry-run is idempotent).
+- New gold: **383 positions / 1,349 arguments / 2,387 spans**, only **5
+  cross-chunk spans** (paragraph chunks reduced the need), **74 validation
+  errors** (mostly not-in-source/paraphrase in the windowed technical
+  filings CARMEN+/NextNav reply; 3 circular-evidence), 0-error filings
+  dominate. Neology: 27 positions / 60 args / 0 errors (old: 21/54).
+  Long-filing windowed extraction now produces real coverage (e.g. NextNav
+  31 positions, GPSIA 57) rather than the old 1-position bail. The larger
+  argument counts are candidates for owner review, not a quality gate.
+- **Recall caveat (max-words=300):** two short filings regressed because
+  their paragraph chunks are now large selection units: oneNav Comments
+  (`1042804249261`) 12 -> 1 position, CARMEN+ one-pager (`10425287673958`)
+  9 -> 1. A `--window-threshold 20` trial on oneNav restored 31 positions /
+  95 args, and all 33 validation errors there were boundary-only (D71-
+  healable) — so this is selection-unit size, not paragraphing. Test
+  re-chunk at `--max-words 150`: oneNav Comments 39 -> 55 chunks (crosses
+  the 50-chunk windowing threshold), CARMEN+ one-pager 6 -> 7, Neology
+  24 -> 33, docket 7,896 -> 9,634 chunks (body median 82w). Recommended
+  retune before adoption; max=300 is the current stored batch.
+- Tests 56/56 relevant (chunker regression, schema, prepare, eval, windowed,
+  retrieval coverage).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

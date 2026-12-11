@@ -83,17 +83,19 @@ def _bedrock_chat(messages, *, max_tokens, temperature, timeout, attempts):
 
 
 def chat(messages, *, max_tokens=8192, temperature=0.0, thinking=True,
-         reasoning_effort=None, timeout=600, attempts=4):
+         reasoning_effort=None, thinking_token_budget=None, timeout=600,
+         attempts=4):
     if config.LLM_PROVIDER == "bedrock":
         return _bedrock_chat(messages, max_tokens=max_tokens,
                              temperature=temperature, timeout=timeout,
                              attempts=attempts)
     body = {"model": config.LLM_MODEL, "messages": messages,
-            "max_tokens": max_tokens, "temperature": temperature}
-    if not thinking:
-        body["chat_template_kwargs"] = {"enable_thinking": False}
+            "max_tokens": max_tokens, "temperature": temperature,
+            "chat_template_kwargs": {"enable_thinking": bool(thinking)}}
     if reasoning_effort:
         body["reasoning_effort"] = reasoning_effort
+    if thinking_token_budget is not None:
+        body["thinking_token_budget"] = thinking_token_budget
     data = json.dumps(body).encode()
     last = None
     for attempt in range(attempts):

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from lib.config import LLM_LABEL
 from lib.extract_schema import (EXTRACTOR_VERSION, norm_quote, quote_in_source,
-                                validate_position)
+                                snap_span_to_document, validate_position)
 
 
 def window_chunks(chunks: list[dict], budget: int = 20000,
@@ -74,6 +74,11 @@ def merge_extractions(window_extractions: list[dict], submission_id: str,
                         page=matches[0].get("page"))
         return span
 
+    def heal_span(span):
+        """Repair a mis-cited span, then snap it to full-filing sentence
+        boundaries across chunk cuts (D71)."""
+        return snap_span_to_document(heal_citation(span), chunks)
+
     positions_by_key = {}
     order = []
     for extraction in window_extractions:
@@ -113,15 +118,15 @@ def merge_extractions(window_extractions: list[dict], submission_id: str,
         if key[0] in conflicts:
             position["stance_conflict"] = True
         if isinstance(position.get("recommendation"), dict):
-            position["recommendation"] = heal_citation(
+            position["recommendation"] = heal_span(
                 position["recommendation"])
         for argument in position.get("arguments", []):
             if isinstance(argument.get("claim_span"), dict):
-                argument["claim_span"] = heal_citation(
+                argument["claim_span"] = heal_span(
                     argument["claim_span"])
             if isinstance(argument.get("evidence_spans"), list):
                 argument["evidence_spans"] = [
-                    heal_citation(span)
+                    heal_span(span)
                     for span in argument["evidence_spans"]]
         positions.append(position)
         errors.extend(

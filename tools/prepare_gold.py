@@ -12,13 +12,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
-from lib.extract_schema import validate_position
+from lib.extract_schema import normalize_position_spans, validate_position
 
 
 def load_jsonl(path):
@@ -38,11 +39,13 @@ def filing_source_chunks(chunks_path, sid):
     return chunks
 
 
-def prefill_positions(extraction, source_chunks=None, issue_ids=None):
+def prefill_positions(extraction, source_chunks=None, issue_ids=None,
+                      snap=True):
     """ALL model positions (honest prefill): gold must include false
     positives so the C5 eval measures real precision/recall. Each position
     carries source_position_index plus any per-position validation errors
-    (prefill_errors) as reviewer hints."""
+    (prefill_errors) as reviewer hints. Spans are snapped to full-filing
+    sentence boundaries first (D71) so chunk-cut fragments are healed."""
     positions = extraction.get("positions", [])
     chunks = None
     source = ""
@@ -54,9 +57,12 @@ def prefill_positions(extraction, source_chunks=None, issue_ids=None):
         source = "\n".join(chunk["text"] for chunk in chunks)
     prefilled = []
     for index, position in enumerate(positions):
-        item = dict(position, source_position_index=index)
+        item = copy.deepcopy(position)
+        item["source_position_index"] = index
+        if chunks is not None and snap:
+            normalize_position_spans(item, chunks)
         if issue_ids is not None and chunks is not None:
-            errors = validate_position(position, issue_ids, source, chunks)
+            errors = validate_position(item, issue_ids, source, chunks)
             if errors:
                 item["prefill_errors"] = errors
         prefilled.append(item)

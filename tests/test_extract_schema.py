@@ -1,8 +1,10 @@
 from lib.extract_schema import (quote_in_source, validate_position,
                                 validate_extraction, normalize_extraction_spans, snap_span_to_boundary,
+                                normalize_position_spans, snap_span_to_document,
                                 STANCES, ARG_TYPES)
 
 SRC = "The swap would cause harmful interference to incumbent tolling operations."
+SRC2 = SRC + " A second complete sentence."
 
 
 def _p(**over):
@@ -102,13 +104,88 @@ def test_chunk_citation_must_match_quote_and_page():
     assert any("page does not match" in error for error in errors)
 
 
-def test_normalize_extraction_spans_hydrates_strings():
+def test_evidence_duplicates_claim_span():
     chunks = [{"id": 3, "page": 7, "text": SRC}]
+    bad = _p(arguments=[{"arg_type": "interference",
+                         "claim_span": {"quote": SRC, "page": 7,
+                                        "chunk_id": 3},
+                         "evidence_spans": [{"quote": SRC, "page": 7,
+                                             "chunk_id": 3}]}])
+    errors = validate_position(bad, {"25-110:I01"}, SRC, chunks)
+    assert any("duplicates claim_span" in error for error in errors)
+
+
+def test_evidence_duplicates_recommendation():
+    chunks = [{"id": 3, "page": 7, "text": SRC2}]
+    position = _p(
+        recommendation={"quote": "A second complete sentence.",
+                        "page": 7, "chunk_id": 3},
+        arguments=[{"arg_type": "interference",
+                    "claim_span": {"quote": SRC, "page": 7, "chunk_id": 3},
+                    "evidence_spans": [{"quote": "A second complete sentence.",
+                                        "page": 7, "chunk_id": 3}]}])
+    errors = validate_position(position, {"25-110:I01"}, SRC2, chunks)
+    assert any("duplicates recommendation" in error for error in errors)
+
+
+def test_duplicate_evidence_span_within_argument():
+    chunks = [{"id": 3, "page": 7, "text": SRC2}]
+    position = _p(
+        recommendation=None,
+        arguments=[{"arg_type": "interference",
+                    "claim_span": {"quote": "A second complete sentence.",
+                                   "page": 7, "chunk_id": 3},
+                    "evidence_spans": [
+                        {"quote": SRC, "page": 7, "chunk_id": 3},
+                        {"quote": SRC, "page": 7, "chunk_id": 3}]}])
+    errors = validate_position(position, {"25-110:I01"}, SRC2, chunks)
+    assert any("duplicate evidence span" in error for error in errors)
+
+
+def test_distinct_evidence_is_not_flagged():
+    chunks = [{"id": 3, "page": 7, "text": SRC2}]
+    position = _p(
+        recommendation=None,
+        arguments=[{"arg_type": "interference",
+                    "claim_span": {"quote": SRC, "page": 7, "chunk_id": 3},
+                    "evidence_spans": [{"quote": "A second complete sentence.",
+                                        "page": 7, "chunk_id": 3}]}])
+    assert validate_position(position, {"25-110:I01"}, SRC2, chunks) == []
+
+
+def test_empty_quotes_not_flagged_as_duplicates():
+    chunks = [{"id": 3, "page": 7, "text": SRC}]
+    position = _p(
+        recommendation=None,
+        arguments=[{"arg_type": "interference",
+                    "claim_span": {"quote": SRC, "page": 7, "chunk_id": 3},
+                    "evidence_spans": [{"quote": "", "page": 7, "chunk_id": 3},
+                                       {"quote": "", "page": 7, "chunk_id": 3}]}])
+    errors = validate_position(position, {"25-110:I01"}, SRC, chunks)
+    assert not any("duplicate" in error for error in errors)
+
+
+def test_whitespace_variant_duplicate_is_flagged():
+    chunks = [{"id": 3, "page": 7, "text": SRC}]
+    variant = SRC.replace("The swap would", "The  swap   would")
+    position = _p(
+        recommendation=None,
+        arguments=[{"arg_type": "interference",
+                    "claim_span": {"quote": SRC, "page": 7, "chunk_id": 3},
+                    "evidence_spans": [{"quote": variant, "page": 7,
+                                        "chunk_id": 3}]}])
+    errors = validate_position(position, {"25-110:I01"}, SRC, chunks)
+    assert any("duplicates claim_span" in error for error in errors)
+
+
+def test_normalize_extraction_spans_hydrates_strings():
+    chunks = [{"id": 3, "page": 7, "text": SRC2}]
     obj = {"positions": [{"issue_id": "25-110:I01", "stance": "oppose",
                           "recommendation": SRC,
                           "arguments": [{"arg_type": "interference",
                                          "claim_span": SRC,
-                                         "evidence_spans": [SRC]}]}]}
+                                         "evidence_spans": [
+                                             "A second complete sentence."]}]}]}
     normalized = normalize_extraction_spans(obj, chunks)
     position = normalized["positions"][0]
     assert position["recommendation"] == {"quote": SRC, "page": 7, "chunk_id": 3}
@@ -117,7 +194,7 @@ def test_normalize_extraction_spans_hydrates_strings():
     assert argument["evidence_spans"][0]["page"] == 7
     assert validate_extraction(
         {"submission_id": "S1", "positions": normalized["positions"]},
-        {"25-110:I01"}, SRC, chunks) == []
+        {"25-110:I01"}, SRC2, chunks) == []
 
 
 def test_snap_span_to_boundary_expands_and_preserves():
@@ -133,3 +210,93 @@ def test_extraction_shape():
     obj = {"submission_id": "S1", "positions": [_p()]}
     assert validate_extraction(obj, {"25-110:I01"}, SRC) == []
     assert validate_extraction({"positions": {}}, {"25-110:I01"}, SRC)
+
+
+def _chunks(*texts):
+    return [{"id": index + 1, "page": index + 1, "text": text}
+            for index, text in enumerate(texts)]
+
+
+def test_snap_expands_across_chunk_boundary():
+    chunks = _chunks("Intro sentence. The swap would be",
+                     "worse for the public.")
+    span = {"quote": "worse for the public.", "page": 2, "chunk_id": 2}
+    out = snap_span_to_document(span, chunks)
+    assert out["quote"] == "The swap would be worse for the public."
+    assert out["chunk_ids"] == [1, 2]
+    assert out["chunk_id"] == 1
+    assert out["page"] == 1
+    assert out["page_end"] == 2
+
+
+def test_snap_skips_interleaved_citation_chunk():
+    chunks = _chunks(
+        "Intro. It would be hard to imagine a backup that would be worse",
+        "See available at https://www.fcc.gov/ecfs/document/123 "
+        "(filed Apr. 1, 2025).",
+        "for the public and more costly than NextNav.")
+    span = {"quote": "for the public and more costly than NextNav.",
+            "page": 3, "chunk_id": 3}
+    out = snap_span_to_document(span, chunks)
+    assert out["quote"].startswith("It would be hard")
+    assert out["chunk_ids"] == [1, 3]
+    assert out["page"] == 1 and out["page_end"] == 3
+
+
+def test_validate_cross_chunk_span():
+    chunks = _chunks("Intro. The swap would be", "worse for the public.")
+    position = {"issue_id": "25-110:I01", "stance": "oppose",
+                "recommendation": None,
+                "arguments": [{"arg_type": "other",
+                               "claim_span": {
+                                   "quote": "The swap would be worse for the public.",
+                                   "page": 1, "chunk_id": 1,
+                                   "chunk_ids": [1, 2], "page_end": 2},
+                               "evidence_spans": []}]}
+    source = "Intro. The swap would be worse for the public."
+    assert validate_position(position, {"25-110:I01"}, source, chunks) == []
+
+
+def test_normalize_position_snaps_across_chunks():
+    chunks = _chunks("Intro sentence. The swap would be",
+                     "worse for the public.")
+    position = {"issue_id": "25-110:I01", "stance": "oppose",
+                "recommendation": None,
+                "arguments": [{"arg_type": "other",
+                               "claim_span": {"quote": "worse for the public.",
+                                              "page": 2, "chunk_id": 2},
+                               "evidence_spans": []}]}
+    normalize_position_spans(position, chunks)
+    claim = position["arguments"][0]["claim_span"]
+    assert claim["quote"] == "The swap would be worse for the public."
+    assert claim["chunk_ids"] == [1, 2]
+
+
+def test_snap_joins_proper_noun_continuation():
+    chunks = _chunks(
+        "According to the",
+        "Department of Transportation, the solution needs 100 towers.")
+    span = {"quote": "Department of Transportation, the solution needs 100 towers.",
+            "page": 2, "chunk_id": 2}
+    out = snap_span_to_document(span, chunks)
+    assert out["quote"] == (
+        "According to the Department of Transportation, the solution "
+        "needs 100 towers.")
+    assert out["chunk_ids"] == [1, 2]
+
+
+def test_snap_does_not_cross_signature_or_heading():
+    chunks = _chunks(
+        "Intro sentence. The swap causes interference.",
+        "Sincerely, J. Doe Counsel to Filer",
+        "The Plum Report evaluates the assumptions in the study.")
+    span = {"quote": "The Plum Report evaluates the assumptions in the study.",
+            "page": 3, "chunk_id": 3}
+    assert snap_span_to_document(span, chunks) == span
+
+
+def test_snap_skips_line_structured_chunk():
+    chunks = _chunks(
+        "Intro. \u2022 GPS is vulnerable \u2022 L5 is resilient")
+    span = {"quote": "GPS is vulnerable", "page": 1, "chunk_id": 1}
+    assert snap_span_to_document(span, chunks) == span

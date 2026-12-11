@@ -91,3 +91,23 @@ def test_metrics_separate_detection_stance_and_argument_type():
     assert metrics["detection"]["f1"] == 1.0       # issue found
     assert metrics["stance"]["f1"] == 0.0          # wrong stance
     assert metrics["argument_type"]["f1"] == 1.0   # type still right
+
+
+def test_cross_chunk_span_counts_as_valid_and_bounded():
+    extractions = {"S1": {
+        "positions": [{"issue_id": "I1", "stance": "support",
+                       "arguments": [{"claim_span": {
+                           "quote": "The swap would be worse for the public.",
+                           "page": 1, "chunk_id": 1,
+                           "chunk_ids": [1, 2], "page_end": 2},
+                           "evidence_spans": []}]}],
+        "valid_position_indices": [0], "validation_errors": []}}
+    gold_rows = {"S1": {
+        "review_status": "reviewed",
+        "gold_positions": [{"issue_id": "I1", "stance": "support"}],
+        "source_chunks": {
+            "1": {"page": 1, "text": "Intro. The swap would be"},
+            "2": {"page": 2, "text": "worse for the public."}}}}
+    metrics = evaluate(extractions, gold_rows, [])["metrics"]
+    assert metrics["argument_quote_validity"] == 1.0
+    assert metrics["argument_span_boundary_rate"] == 1.0

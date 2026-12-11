@@ -43,6 +43,13 @@ def gold_spans(position):
         yield "recommendation", recommendation
 
 
+def span_chunk_ids(span):
+    chunk_ids = span.get("chunk_ids")
+    if isinstance(chunk_ids, list) and chunk_ids:
+        return chunk_ids
+    return [span.get("chunk_id")]
+
+
 def candidate_chunks_by_issue(extraction):
     candidates = {}
     for candidate in extraction.get("candidates", []):
@@ -65,10 +72,11 @@ def measure(gold_rows, extractions):
             if not spans:
                 stats["positions_without_spans"] += 1
             for kind, span in spans:
-                chunk_id = span.get("chunk_id")
+                chunk_ids = span_chunk_ids(span)
                 stats[f"{kind}_total"] += 1
                 totals[f"{kind}_total"] += 1
-                if chunk_id in candidates.get(issue_id, set()):
+                available = candidates.get(issue_id, set())
+                if all(chunk_id in available for chunk_id in chunk_ids):
                     stats[f"{kind}_covered"] += 1
                     totals[f"{kind}_covered"] += 1
                 else:

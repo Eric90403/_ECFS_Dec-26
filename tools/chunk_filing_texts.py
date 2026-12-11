@@ -6,10 +6,13 @@ chunking. Mixed-corpus pre-pass per filing:
   - numbered-paragraph density (sequence-validated ^(N). heads) >= threshold
       -> numbered-atom machine: each numbered point is an atom (para_no),
          split only if >260 words (sentence-aligned, 25-word overlap).
-  - else -> prose: blank-line paragraphs, <40-word paragraphs merged forward,
-         >260-word paragraphs split; letter/comment header block (Re:,
-         In the Matter of, docket no.) captured as breadcrumbs + self-cite.
-Pages tracked via pdftotext/OCR form-feed (\f) separators. Every chunk
+  - else -> prose: paragraph-aware per page. Paragraphs are recovered from
+         indentation + terminal punctuation (double-spaced PDFs put a blank
+         line between every body line, so blank-line blocks are not
+         paragraphs), merged to a floor and split at sentence boundaries.
+         Bullet lists, slides, tables, figures and footnotes become their own
+         chunk classes; line breaks are preserved for line-structured content.
+         paged tracked via pdftotext/OCR form-feed (\f) separators. Every chunk
 carries provenance: sid, docket, filer, type, date, page, chunk_i, class,
 breadcrumbs, self_cite, salvage marker. Results must self-cite.
 
@@ -20,7 +23,7 @@ Writes (under --out, default /mnt/data/_ECFS_/chunks/<docket>/):
 Re-runnable; --limit N for an eval sample; --dry-run classifies only.
 
 Usage: chunk_filing_texts.py <docket> [--out DIR] [--limit N] [--dry-run]
-                          [--max-words 260] [--overlap 25] [--merge-floor 40]
+                          [--max-words 300] [--overlap 0] [--merge-floor 40]
 """
 from __future__ import annotations
 
@@ -137,35 +140,54 @@ def clean_body(text: str) -> tuple[str, int]:
     return t, nmark
 
 
+SENT_SPLIT = re.compile(r'(?<=[.!?])\s+(?=[A-Z"\u201c(\[])')
+ABBREVIATIONS = {"No.", "Inc.", "Jr.", "Sr.", "U.S.C.", "Rcd", "U.S.", "D.C.",
+                 "Mr.", "Ms.", "Dr.", "Hon.", "v.", "cf.", "Id.", "et al.",
+                 "FCC", "TRX", "Co.", "Corp.", "Ltd.", "St.", "Gen."}
+
+
+def _ends_abbreviation(text: str) -> bool:
+    words = text.rstrip().split()
+    return bool(words) and words[-1] in ABBREVIATIONS
+
+
+def sentences(text: str) -> list[str]:
+    """Sentence split that does not split on common legal abbreviations."""
+    parts = [part for part in SENT_SPLIT.split(text or "") if part.strip()]
+    merged: list[str] = []
+    for part in parts:
+        if merged and _ends_abbreviation(merged[-1]):
+            merged[-1] = merged[-1].rstrip() + " " + part.strip()
+        else:
+            merged.append(part.strip())
+    return merged
+
+
 def split_long(text: str, max_w: int, min_w: int, overlap: int) -> list[str]:
     """Sentence-aligned split of an oversized atom (proven chunk_fcc.py)."""
     if len(text.split()) <= max_w:
         return [text]
-    words = text.split()
-    sents, cur = [], []
-    for w in words:
-        cur.append(w)
-        if w[-1:] in ".!?" and not w.endswith(("No.", "Inc.", "Jr.", "Sr.", "U.S.C.", "Rcd")):
-            sents.append(" ".join(cur)); cur = []
-    if cur:
-        sents.append(" ".join(cur))
-    chunks, buf, bufw = [], [], 0
-    for snt in sents:
+    pieces, buf = [], []
+    bufw = 0
+    for snt in sentences(text):
         n = len(snt.split())
         if bufw and bufw + n > max_w and bufw >= min_w:
-            chunks.append(" ".join(buf))
+            pieces.append(" ".join(buf))
             carry, wsum = [], 0
             for x in reversed(buf):
                 xw = len(x.split())
                 if wsum + xw > overlap:
                     break
-                carry.insert(0, x); wsum += xw
-            buf = carry + [snt]; bufw = wsum + n
+                carry.insert(0, x)
+                wsum += xw
+            buf = carry + [snt]
+            bufw = wsum + n
         else:
-            buf.append(snt); bufw += n
+            buf.append(snt)
+            bufw += n
     if buf:
-        chunks.append(" ".join(buf))
-    return chunks
+        pieces.append(" ".join(buf))
+    return pieces
 
 
 def classify(text: str) -> str:
@@ -231,34 +253,365 @@ def chunk_numbered(text: str, max_w: int, min_w: int, overlap: int) -> list[dict
     return out
 
 
+PAGE_NUM = re.compile(r"^\s*\d{1,3}\s*$")
+BULLET = re.compile(
+    r"^\s*(?:[\u2022\u25aa\u25cf\u25e6\u25a0\u25a1\u25c6\u25c7\u2192\u2023]"
+    r"|[-*]\s|o\s)")
+HEADING_ROMAN = re.compile(r"^(?:[IVXLC]+\.|[A-Z]\.|\d{1,2}\.)\s+\S")
+COL_GAP = re.compile(r"\S\s{3,}\S")
+SLIDE_PAGE_MARK = re.compile(r"^\s*-\s*\d+\s*-\s*$")
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def is_bullet(line: str) -> bool:
+    return bool(BULLET.match(line))
+
+
+def is_table_row(line: str) -> bool:
+    return len(COL_GAP.findall(line)) >= 2
+
+
+def is_heading(line: str, median_len: float = 80) -> bool:
+    """Conservative section-heading signal. Deliberately does NOT use
+    'short + indented' (that catches equations, letterhead and wrapped body
+    lines in technical filings)."""
+    s = line.strip()
+    if not s or len(s) > 120:
+        return False
+    words = s.split()
+    if len(words) > 14 or s.endswith((".", "?", "!", ";")):
+        return False
+    if s.isupper() and len(words) <= 12:
+        return True
+    if HEADING_ROMAN.match(s) and len(words) <= 12 and not s.endswith(","):
+        after = s[s.find(".") + 1:].strip()
+        if after[:1].isupper():
+            return True
+    if s.endswith(":") and len(words) <= 10:
+        return True
+    return False
+
+
+def footnote_ranges(lines: list[str]) -> list[tuple[int, int]]:
+    """Citation-gated footnote line ranges (standalone N + citation text)."""
+    ranges = []
+    index = 0
+    while index < len(lines):
+        if not PAGE_NUM.match(lines[index]):
+            index += 1
+            continue
+        start = index
+        buffer: list[str] = []
+        cursor = index + 1
+        blanks = 0
+        while cursor < len(lines) and len(buffer) < 40:
+            stripped = lines[cursor].strip()
+            if PAGE_NUM.match(lines[cursor]) and stripped:
+                break
+            if not stripped:
+                blanks += 1
+                if blanks >= 2 and buffer:
+                    break
+            else:
+                blanks = 0
+                buffer.append(stripped)
+            cursor += 1
+        candidate = " ".join(buffer)
+        if candidate and RE_CITE.search(candidate):
+            ranges.append((start, cursor))
+            index = cursor
+        else:
+            index += 1
+    return ranges
+
+
+def _table_blocks(lines: list[str], excluded: set[int]):
+    blocks = []
+    index = 0
+    while index < len(lines):
+        if index in excluded or not is_table_row(lines[index]):
+            index += 1
+            continue
+        start = index
+        cursor = index + 1
+        while (cursor < len(lines) and cursor not in excluded
+               and (is_table_row(lines[cursor]) or not lines[cursor].strip())):
+            cursor += 1
+        rows = [line for line in lines[start:cursor] if line.strip()]
+        if len(rows) >= 2:
+            blocks.append((start, cursor, rows))
+            index = cursor
+        else:
+            index += 1
+    return blocks
+
+
+def _paragraphs(lines: list[str], indexes: list[int],
+                median_len: float) -> list[tuple[str, str]]:
+    paragraphs: list[tuple[str, str]] = []
+    current: list[str] = []
+    previous = ""
+    bullet_lines: list[str] = []
+
+    def flush_body():
+        nonlocal current
+        if current:
+            paragraphs.append(("body", " ".join(current)))
+            current = []
+
+    def flush_bullets():
+        nonlocal bullet_lines
+        if bullet_lines:
+            paragraphs.append(("bullet", "\n".join(bullet_lines)))
+            bullet_lines = []
+
+    for index in indexes:
+        line = lines[index]
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if is_bullet(line):
+            flush_body()
+            bullet_lines.append(stripped)
+            previous = stripped
+            continue
+        flush_bullets()
+        if is_heading(line, median_len):
+            # A heading starts a paragraph so it keeps its section context;
+            # consecutive heading lines are kept together.
+            if current and len(current) == 1 and is_heading(current[0], median_len):
+                current.append(stripped)
+            else:
+                flush_body()
+                current = [stripped]
+            previous = stripped
+            continue
+        starts_new = bool(current) and (
+            previous.endswith((".", "!", "?", "\u2026")) and
+            (_indent(line) >= 2 or len(previous) < 0.72 * median_len))
+        if starts_new:
+            flush_body()
+        current.append(stripped)
+        previous = stripped
+    flush_bullets()
+    flush_body()
+    return [(kind, text) for kind, text in paragraphs if text.strip()]
+
+
+def _merge_short(paragraphs: list[tuple[str, str]], min_words: int,
+                 max_words: int) -> list[tuple[str, str]]:
+    """Merge tiny body paragraphs with a neighbouring body paragraph."""
+    merged: list[tuple[str, str]] = []
+    index = 0
+    while index < len(paragraphs):
+        kind, text = paragraphs[index]
+        words = len(text.split())
+        if kind == "body" and words < min_words and index + 1 < len(paragraphs) \
+                and paragraphs[index + 1][0] == "body":
+            next_text = paragraphs[index + 1][1]
+            if words + len(next_text.split()) <= max_words:
+                merged.append(("body", text + " " + next_text))
+                index += 2
+                continue
+        if kind == "body" and words < min_words and merged \
+                and merged[-1][0] == "body" \
+                and len(merged[-1][1].split()) + words <= max_words:
+            merged[-1] = ("body", merged[-1][1] + " " + text)
+            index += 1
+            continue
+        merged.append((kind, text))
+        index += 1
+    return merged
+
+
+def _split_lines(text: str, max_w: int) -> list[str]:
+    lines = [line.rstrip() for line in text.split("\n") if line.strip()]
+    pieces: list[str] = []
+    buffer: list[str] = []
+    words = 0
+    for line in lines:
+        count = len(line.split())
+        if buffer and words + count > max_w:
+            pieces.append("\n".join(buffer))
+            buffer, words = [line], count
+        else:
+            buffer.append(line)
+            words += count
+    if buffer:
+        pieces.append("\n".join(buffer))
+    return pieces
+
+
+def _emit(text: str, page: int, kind: str, chunk_i: int,
+          preserve_lines: bool = False) -> dict:
+    if preserve_lines:
+        lines = [re.sub(r"[ \t]{2,}", " ", line).strip()
+                 for line in text.split("\n") if line.strip()]
+        cleaned = "\n".join(lines)
+    else:
+        cleaned = re.sub(r"\s+", " ", text).strip()
+    return {"class": kind, "para_no": None, "chunk_i": chunk_i,
+            "page": page, "text": cleaned}
+
+
+TERMINALS = ".!?\"')]\u201d\u2019"
+CITATION_ONLY = re.compile(
+    r"^(?:Id\.|Ibid\.|Supra\b|See\b|Cf\.\b|But see\b|Comments? of\b|"
+    r"Letter from\b|available at\b|https?://|[A-Z][A-Za-z.&' ]+ at \d+)")
+ACTION_WORDS = re.compile(
+    r"\b(?:is|are|was|were|be|been|being|has|have|had|would|should|could|"
+    r"will|can|may|might|must|does|do|did)\b", re.I)
+
+
+def _is_citation_scrap(text: str) -> bool:
+    words = text.split()
+    if len(words) > 8 or not CITATION_ONLY.match(text.strip()):
+        return False
+    return not ACTION_WORDS.search(text)
+
+
+def _join_cross_page(pieces: list[dict], max_w: int) -> list[dict]:
+    """Carry a body paragraph cut by a page break into the next page's body
+    (e.g. '...would be worse' | 'for the public...')."""
+    terminal = tuple(TERMINALS)
+    consumed: set[int] = set()
+    out: list[dict] = []
+    index = 0
+    while index < len(pieces):
+        if index in consumed:
+            index += 1
+            continue
+        current = pieces[index]
+        if current["class"] == "body":
+            while (not current["text"].rstrip().endswith(terminal)
+                   and len(current["text"].split()) < max_w):
+                cursor = index + 1
+                while (cursor < len(pieces)
+                       and (cursor in consumed
+                            or pieces[cursor]["class"] != "body")):
+                    cursor += 1
+                if cursor >= len(pieces):
+                    break
+                following = pieces[cursor]
+                if following["page"] - current["page"] > 1:
+                    break
+                merged = current["text"].rstrip() + " " + following["text"].lstrip()
+                if len(merged.split()) > max_w:
+                    break
+                current = dict(current, text=merged)
+                consumed.add(cursor)
+        out.append(current)
+        index += 1
+    return out
+
+
 def chunk_prose(text: str, merge_floor: int, max_w: int, min_w: int,
                 overlap: int) -> list[dict]:
-    """Blank-line paragraphs; merge short ones forward; split long ones."""
-    # work page-aware so chunk_i/page stay honest
-    out = []
+    """Page-aware paragraph chunks.
+
+    Prose pages are split into paragraphs using indentation + terminal
+    punctuation (double-spaced PDFs put a blank line between every body line,
+    so blank-line paragraphs are wrong). Bullet lists, slides, tables, figures
+    and footnotes are emitted as their own chunk classes; line breaks are
+    preserved for line-structured content. Overlap defaults to 0 so the
+    filing text can be reconstructed exactly for D71 span snapping.
+    """
+    page_infos = []
     for page_no, page_text in pagesplit(text):
-        # paragraphs = blank-line-separated blocks
-        paras = [re.sub(r"[ \t]+", " ", p).strip()
-                 for p in re.split(r"\n\s*\n", page_text)]
-        paras = [p for p in paras if p]
-        # merge forward any paragraph under the floor
-        merged, buf = [], ""
-        for p in paras:
-            buf = (buf + " " + p).strip() if buf else p
-            if len(buf.split()) >= merge_floor:
-                merged.append(buf); buf = ""
-        if buf:
-            if merged:
-                merged[-1] = (merged[-1] + " " + buf).strip()
-            else:
-                merged.append(buf)
-        for p in merged:
-            for k, piece in enumerate(split_long(p, max_w, min_w, overlap)):
-                out.append({"class": "prose", "para_no": None,
-                            "chunk_i": k, "page": page_no,
-                            "text": re.sub(r"\s+", " ", piece).strip()})
-    # pagesplit loses page info for numbered; re-attach for prose
-    return out
+        lines = page_text.split("\n")
+        nonblank = [line for line in lines if line.strip()]
+        page_infos.append({
+            "page": page_no, "lines": lines, "nonblank": nonblank,
+            "bullets": sum(page_text.count(ch)
+                           for ch in "\u2022\u25aa\u25cf\u25e6\u25a0\u25a1\u2192"),
+            "arrows": page_text.count("\u2192"),
+        })
+    if page_infos:
+        deck_pages = sum(
+            1 for info in page_infos
+            if info["bullets"] >= 2 or info["arrows"] >= 1
+            or len(info["nonblank"]) <= 8)
+        deck_like = deck_pages / len(page_infos) >= 0.35
+    else:
+        deck_like = False
+
+    out: list[dict] = []
+    for info in page_infos:
+        page_no = info["page"]
+        lines = info["lines"]
+        nonblank = info["nonblank"]
+        if not nonblank:
+            continue
+        widths = [len(line.strip()) for line in nonblank if len(line.strip()) > 20]
+        median_len = statistics.median(widths) if widths else 80
+        fn_ranges = footnote_ranges(lines)
+        fn_indexes = {i for low, high in fn_ranges for i in range(low, high)}
+        body_indexes = [i for i in range(len(lines))
+                        if i not in fn_indexes
+                        and not PAGE_NUM.match(lines[i])
+                        and not SLIDE_PAGE_MARK.match(lines[i])]
+        body_nonblank = [lines[i].strip() for i in body_indexes
+                         if lines[i].strip()]
+        word_count = sum(len(line.split()) for line in body_nonblank)
+        bullets = info["bullets"]
+        no_terminal = not any(line.strip().endswith((".", "?", "!"))
+                              for line in body_nonblank)
+        is_slide = (bullets >= 2 or info["arrows"] >= 1
+                    or (bullets >= 1 and len(nonblank) <= 12)
+                    or (deck_like and len(nonblank) <= 8)
+                    or (deck_like and len(nonblank) <= 15 and no_terminal))
+        chunk_i = 0
+        if is_slide or (word_count <= 12 and not is_table_row(
+                "\n".join(body_nonblank))):
+            kind = "slide" if is_slide else "figure"
+            body = "\n".join(lines[i] for i in body_indexes if lines[i].strip())
+            for piece in _split_lines(body, max_w):
+                out.append(_emit(piece, page_no, kind, chunk_i,
+                                 preserve_lines=True))
+                chunk_i += 1
+        else:
+            table_blocks = _table_blocks(lines, fn_indexes)
+            table_indexes = {i for low, high, _ in table_blocks
+                             for i in range(low, high)}
+            prose_indexes = [i for i in body_indexes if i not in table_indexes]
+            segments: list[list[int]] = []
+            current: list[int] = []
+            for index in prose_indexes:
+                if current and index != current[-1] + 1:
+                    segments.append(current)
+                    current = []
+                current.append(index)
+            if current:
+                segments.append(current)
+            for segment in segments:
+                paragraphs = _merge_short(
+                    _paragraphs(lines, segment, median_len), merge_floor, max_w)
+                for kind, paragraph in paragraphs:
+                    for piece in split_long(paragraph, max_w, min_w, overlap):
+                        out.append(_emit(piece, page_no, kind, chunk_i,
+                                         preserve_lines=(kind == "bullet")))
+                        chunk_i += 1
+            for _, _, rows in table_blocks:
+                for piece in _split_lines("\n".join(rows), max_w):
+                    out.append(_emit(piece, page_no, "table", chunk_i,
+                                     preserve_lines=True))
+                    chunk_i += 1
+        for low, high in fn_ranges:
+            footnote = " ".join(line.strip() for line in lines[low:high]
+                                if line.strip())
+            if not footnote:
+                continue
+            for piece in split_long(footnote, max_w, min_w, overlap):
+                out.append(_emit(piece, page_no, "footnote", chunk_i))
+                chunk_i += 1
+    out = _join_cross_page(out, max_w)
+    return [piece for piece in out
+            if not (piece["class"] == "body"
+                    and (_is_citation_scrap(piece["text"])
+                         or len(piece["text"].split()) < 2))]
 
 
 def self_cite(filer: str, docket: str, ftype: str, date: str, page: int | None) -> str:
@@ -292,8 +645,8 @@ def main() -> int:
     out_dir = Path(flags.get("out") or (CHUNK_ROOT / docket))
     limit = int(flags.get("limit", 0) or 0)
     dry = "dry-run" in flags
-    max_w = int(flags.get("max-words", 260))
-    overlap = int(flags.get("overlap", 25))
+    max_w = int(flags.get("max-words", 300))
+    overlap = int(flags.get("overlap", 0))
     merge_floor = int(flags.get("merge-floor", 40))
     min_w = max(40, max_w // 2)
 
@@ -309,6 +662,7 @@ def main() -> int:
     chunks, metas = [], []
     cid = 0
     cls_count = {"numbered": 0, "prose": 0}
+    piece_classes: dict[str, int] = {}
     for r in rows:
         sid = r["sid"]
         txts = list((TEXT_ROOT / docket / sid).glob("*.txt"))
@@ -325,29 +679,30 @@ def main() -> int:
             continue
         text = txt.read_text(errors="replace")
         # Footnote handling: extract structured footnotes (-> metadata, graph-linkable)
-        # and clean the body (strip welded markers, drop standalone noise lines).
-        # Footnote citation text also stays in the body, so it remains searchable.
+        # and clean the body for the numbered path. Prose chunking needs the RAW
+        # lines: it uses standalone footnote numbers to separate bibliography
+        # from body (clean_body would delete those markers).
         try:
             footnotes = extract_footnotes(text)
         except Exception:
             footnotes = {}
-        body, n_markers = clean_body(text)
+        body, cleaned_markers = clean_body(text)
         n_footnotes = sum(len(v) for v in footnotes.values())
         cls = classify(body)
         cls_count[cls] += 1
         bc = header_breadcrumbs(body)
         if cls == "numbered":
             pieces = chunk_numbered(body, max_w, min_w, overlap)
+            n_markers = cleaned_markers
         else:
-            pieces = chunk_prose(body, merge_floor, max_w, min_w, overlap)
-        # post-chunk marker strip: clean_body runs BEFORE paragraph merging, but
-        # merging can fuse a footnote digit that sat at a paragraph end with the
-        # next paragraph's first word (e.g. '...multilateration."46\n\nMore Is
-        # More:' -> '...multilateration."46 More Is More:'), re-creating a welded
-        # marker the body pass could not see. Strip again on the final pieces.
+            pieces = chunk_prose(text, merge_floor, max_w, min_w, overlap)
+            n_markers = 0
+        # post-chunk marker strip: strip inline footnote markers welded into the
+        # text (paragraph merging can also fuse a marker with the next word).
         for piece in pieces:
             piece["text"], mk = strip_markers(piece["text"])
             n_markers += mk
+            piece_classes[piece["class"]] = piece_classes.get(piece["class"], 0) + 1
         # attach provenance
         for p in pieces:
             cid += 1
@@ -374,7 +729,8 @@ def main() -> int:
     n_fn_tot = sum(m["n_footnotes"] for m in metas)
     n_fn_fil = sum(1 for m in metas if m["n_footnotes"])
     n_mk_tot = sum(m["markers_stripped"] for m in metas)
-    print(f"chunks: {len(chunks)} | classes {cls_count} | "
+    print(f"chunks: {len(chunks)} | filing classes {cls_count} | "
+          f"chunk classes {piece_classes} | "
           f"words min {min(wc)} med {statistics.median(wc):.0f} max {max(wc)} "
           f"mean {sum(wc)//len(wc)}")
     print(f"footnotes: {n_fn_tot} extracted across {n_fn_fil}/{len(metas)} filings | "

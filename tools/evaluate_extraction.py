@@ -126,6 +126,14 @@ def argument_spans(argument):
             yield "evidence", span
 
 
+def span_chunk_ids(span):
+    """Chunk ids covering a span (D71 cross-chunk spans carry chunk_ids)."""
+    chunk_ids = span.get("chunk_ids")
+    if isinstance(chunk_ids, list) and chunk_ids:
+        return chunk_ids
+    return [span.get("chunk_id")]
+
+
 def argument_quote_valid(position, source_chunks):
     arguments = [argument for argument in position.get("arguments", [])
                  if isinstance(argument, dict)]
@@ -135,14 +143,16 @@ def argument_quote_valid(position, source_chunks):
     for argument in arguments:
         for kind, span in argument_spans(argument):
             total += 1
-            chunk = source_chunks.get(str(span.get("chunk_id")))
-            if not chunk:
+            chunks = [source_chunks.get(str(chunk_id))
+                      for chunk_id in span_chunk_ids(span)]
+            if not chunks or any(chunk is None for chunk in chunks):
                 continue
+            joined = " ".join(chunk.get("text", "") for chunk in chunks)
             quote = span.get("quote", "")
-            if (span.get("page") == chunk.get("page")
-                    and quote_in_source(quote, chunk.get("text", ""))):
+            if (span.get("page") == chunks[0].get("page")
+                    and quote_in_source(quote, joined)):
                 valid += 1
-                if span_at_boundary(quote, chunk.get("text", "")):
+                if span_at_boundary(quote, joined):
                     bounded += 1
     return valid, bounded, total
 
