@@ -96,6 +96,11 @@ All read-only (raw pulls + registry, `mode=ro`). No writes, no network.
 - **OpenCode permission prompts:** if you hand a brief to the coding agent, keep all
   paths *inside* the repo or it stalls on `external_directory` prompts. `opencode --auto`
   avoids this (recorded in the `opencode` skill).
+- **OpenCode review session is resumable:** `ses_d9deccec0ffet3v2vlazEFCcgZ`
+  ("ecfs-v3-review-brief.md Read-Only Review") holds the full transcript of the 60-tool-call
+  review. Resume with `opencode -s ses_d9deccec0ffet3v2vlazEFCcgZ` (add `--auto` to avoid
+  permission stalls). The TUI process was killed at checkpoint time — nothing is lost, the
+  conversation lives in `~/.local/share/opencode/opencode.db`.
 
 ## 8. Still open (not blocking)
 
