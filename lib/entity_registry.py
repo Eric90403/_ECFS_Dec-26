@@ -13,6 +13,7 @@ import math
 import re
 import sqlite3
 import sys
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,6 +21,7 @@ ROOT = Path("/home/eric/_ECFS_").resolve()
 sys.path.insert(0, str(ROOT))
 
 from lib.llm import embed  # noqa: E402
+from lib.normalize import identity_key  # noqa: E402
 from sandbox import extract  # noqa: E402
 
 DB_DEFAULT = Path("/mnt/data/_ECFS_/gold_v3/entity_registry.sqlite")
@@ -76,6 +78,35 @@ class EntityRegistry:
         """)
         c.commit()
 
+    def rebuild_aliases(self, *, dry_run=False):
+        """Rebuild the alias index from canonical.aliases using identity_key().
+
+        The alias table is a derived index, so rebuilding is deterministic. Run
+        this after any change to the normalization spec (v3 previously keyed
+        aliases with its own weaker norm()).
+
+        Returns (canonicals, keys, conflicts) where conflicts maps a key to the
+        list of canonical ids claiming it — i.e. the duplicates the stricter key
+        exposes. Conflicts are reported, never silently merged.
+        """
+        rows = self.conn.execute(
+            "SELECT id, name, type, aliases FROM canonical ORDER BY id").fetchall()
+        claims = defaultdict(list)
+        for r in rows:
+            names = [r["name"]] + (json.loads(r["aliases"] or "[]") or [])
+            for a in names:
+                k = identity_key(a, r["type"])
+                if k and r["id"] not in claims[k]:
+                    claims[k].append(r["id"])
+        conflicts = {k: v for k, v in claims.items() if len(v) > 1}
+        if not dry_run:
+            self.conn.execute("DELETE FROM alias")
+            self.conn.executemany(
+                "INSERT OR REPLACE INTO alias(alias_norm, canonical_id) VALUES(?,?)",
+                [(k, v[0]) for k, v in claims.items()])
+            self.conn.commit()
+        return len(rows), len(claims), conflicts
+
     # ---------- canonical ----------
     def _new_id(self, name, type):
         base = f"{(type or 'other').lower()}:{slug(name)}"
@@ -98,7 +129,7 @@ class EntityRegistry:
             row = self.conn.execute(
                 "SELECT c.id AS id, c.type AS type FROM alias a "
                 "JOIN canonical c ON a.canonical_id=c.id WHERE a.alias_norm=?",
-                (norm(name),)).fetchone()
+                (identity_key(name, type),)).fetchone()
             if row and row["type"] == type:
                 return row["id"]
             row = self.conn.execute(
@@ -117,7 +148,7 @@ class EntityRegistry:
             (cid, name, type or "Other", subtype or "", json.dumps(aliases),
              description or "", source, confidence, review_status, NOW))
         for a in aliases:
-            k = norm(a)
+            k = identity_key(a, type)
             if not k:
                 continue
             try:
@@ -206,7 +237,7 @@ class EntityRegistry:
         out = []
         ambiguous = []
         for m in mentions:
-            k = norm(m["name"])
+            k = identity_key(m["name"], m.get("type"))
             if not k:
                 out.append(self._record(m, None, 0.0, "empty", "unresolved"))
                 continue

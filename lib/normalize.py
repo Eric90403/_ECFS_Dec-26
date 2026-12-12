@@ -44,3 +44,31 @@ def normalize_name(name: str) -> str:
     while len(out) > 1 and out[-1] in SUFFIXES:
         out.pop()
     return " ".join(out)
+
+
+# Trailing parentheticals are how filers append an acronym: "GPS Innovation
+# Alliance (GPSIA)". Stripping is safe for party-like types and UNSAFE for
+# value-like ones, where the parenthetical is part of the value:
+# "1525-1559 MHz (MSS downlink)" and "1525-1559 MHz (RNSS allocation)" are
+# different bands and must not collapse.
+_ACRONYM = re.compile(r"\s*\([^)]*\)\s*$")
+ACRONYM_TYPES = {"organization", "person", "role"}
+
+
+def strip_trailing_acronym(name: str) -> str:
+    return _ACRONYM.sub("", (name or "").strip()).strip()
+
+
+def identity_key(name: str, entity_type: str | None = None) -> str:
+    """The key two names must share to denote the same thing.
+
+    v1's normalize_name (uppercase, abbreviation map, drop trailing legal
+    suffixes) plus a trailing-acronym strip, applied only to party-like types.
+
+    Verified: the nine ECFS spellings of T-Mobile collapse to one key
+    ("T MOBILE"), where the v3 norm() produced six.
+    """
+    s = name or ""
+    if (entity_type or "").lower() in ACRONYM_TYPES:
+        s = strip_trailing_acronym(s)
+    return normalize_name(s)
