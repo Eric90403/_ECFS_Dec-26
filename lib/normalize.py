@@ -26,13 +26,20 @@ ABBREVIATIONS = {
     "TEL": "TELECOM",
 }
 
-SUFFIXES = {"LLP", "LLC", "INC", "LTD", "PC", "PA", "CO", "CORP", "CORPORATION",
+SUFFIXES = {"LLP", "LLC", "PLLC", "INC", "LTD", "PC", "PA", "CO", "CORP", "CORPORATION",
             "COMPANY", "LP", "PLC", "GMBH", "SRL", "PSC", "PS", "NA", "USA", "US"}
 
+# Fold dotted legal suffixes (e.g. L.L.P. -> LLP, P.L.L.C. -> PLLC, P.C. -> PC)
+# BEFORE stripping punctuation so they don't split into single-letter tokens.
+_DOTTED_LEGAL = re.compile(
+    r"\b(?:P\.L\.L\.C\.?|L\.L\.P\.?|L\.L\.C\.?|P\.L\.C\.?|P\.C\.?|P\.A\.?|L\.P\.?)(?=\s|$|,)",
+    re.I,
+)
 _PUNCT = re.compile(r"[^A-Z0-9 ]")
 
 def normalize_name(name: str) -> str:
     s = (name or "").upper()
+    s = _DOTTED_LEGAL.sub(lambda m: m.group(0).replace(".", ""), s)
     s = s.replace("&", " AND ")
     s = _PUNCT.sub(" ", s)
     tokens = [t for t in s.split() if t]

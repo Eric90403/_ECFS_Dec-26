@@ -88,6 +88,12 @@ def test_same_band_with_and_without_parenthetical_stays_distinct():
 
 def test_suffix_dropping():
     assert identity_key("Covington & Burling LLP", "Organization") == identity_key("Covington & Burling", "Organization")
+    assert identity_key("Covington & Burling L.L.P.", "Organization") == "COVINGTON AND BURLING"
+    assert identity_key("Dow Lohnes PLLC", "Organization") == "DOW LOHNES"
+    assert identity_key("Fletcher, Heald & Hildreth, P.L.C.", "Organization") == "FLETCHER HEALD AND HILDRETH"
+    assert identity_key("Mintz, Levin, Cohn, Ferris, Glovsky and Popeo, P.C.", "Organization") == "MINTZ LEVIN COHN FERRIS GLOVSKY AND POPEO"
+    assert identity_key("Leventhal, Senter & Lerman P.L.L.C.", "Organization") == "LEVENTHAL SENTER AND LERMAN"
+    assert identity_key("Larry A. Blosser, P.A.", "Organization") == "LARRY A BLOSSER"
     assert identity_key("Cooley LLP", "Organization") == "COOLEY"
 
 

@@ -60,7 +60,7 @@ FETCH_BACKOFF = 2.0
 
 # --- campaign rules (plan: Campaign nodes) ---
 CAMPAIGN_TEXT_THRESHOLD_DEFAULT = 25   # per-docket configurable override
-NORM_VERSION = "1"                     # bump when hashing/normalization changes
+NORM_VERSION = "2"                     # bump when hashing/normalization changes (v2: PLLC + dotted suffixes)
 
 TEXT_HASH_SPEC_VERSION = "1"           # NFKC, strip ctrl, lower, ws-collapse,
                                        # punct-variant fold, sha256; no punct strip
