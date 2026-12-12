@@ -2,58 +2,56 @@
 
 **Target consumer:** Purpose-built **Hermes research agent** + **automated daily
 cron policy reports** for the owner.
-**Architectural direction (D73):** Three-tier warehouse — **v1 Neo4j metadata +
-Qdrant semantic retrieval + v2 structured policy enrichment** — with v3 deep
+**Architectural direction (D73/D74):** Three-tier standard-only warehouse —
+**v1 Neo4j metadata + Qdrant semantic retrieval + v2 structured policy
+enrichment** — with Express mass comments excluded end-to-end and v3 deep
 document-graph extraction archived in `archive/v3/` for surgical revival later.
 
 ---
 
 ## P1 — `Filing` / `Filer` & Law-Firm Identity Quality (v1 Foundation)
 
-Goal: bring `:Filer` (both parties and `kind='law_firm'`) to gold-standard
-identity hygiene so every dossier, coalition, and daily report is trustworthy.
+1. **P1.1 — Loader hygiene & blank-node cleanup (W12): DONE (`ac183e6`)**
+   - Promoted `is_junk_lawfirm()` into `lib/normalize.py`, guarded
+     `load/load_filings.py`, purged 365,956 junk `REPRESENTED_BY` edges (incl.
+     363,515 to `''`) + 20 orphan nodes, pinned with `validate_graph.py` W12.
+2. **P1.2 — Law-firm identity synthesis & merges: DONE (`8fab3ff`)**
+   - Added `PLLC` + dotted legal suffix folding (`NORM_VERSION="2"`).
+   - Built `tools/synthesize_lawfirms.py`, reviewed 797 Firecrawl pages, and
+     applied 73 verified merges (1,127 edges moved; modern successors preserved
+     e.g. Dow Lohnes → Cooley LLP).
+3. **P1.3 — Standard-filing `:Filer` deduplication: IN PROGRESS (`16e8746`)**
+   - Express filings purged end-to-end (D74/W13: 317,273 express Filings +
+     165,432 express-only Filers removed; 32,430 standard non-law-firm Filers
+     remain).
+   - `tools/verify_filers.py` running in background across Tier 1 (3,312
+     org-like, search 100% done, scraping in progress) → Tier 2 (11,069
+     multi-filing), with Tier 3 (18,049 single-filing) optional before the
+     **2026-12-20** Firecrawl credit reset.
+   - Next: synthesize captured `:Filer` evidence + deterministic v2/`identity_key`
+     clusters into `aliases.csv`, resolve `docs/DISPLAY_NAME_CANDIDATES.csv`,
+     and apply via `load/apply_aliases.py`.
 
-1. **Loader hygiene & blank-node cleanup (W12):**
-   - Guard `load/load_filings.py` against empty/whitespace strings and ECFS
-     junk/address fragments (`is_junk()` from `tools/verify_lawfirms.py`) on
-     both `filers[]` and `lawfirms[]`.
-   - Prune the existing blank `Filer {norm_key: '', kind: 'law_firm'}` node
-     (608 NAB filings currently linked to `''`) and add a `validate_graph.py`
-     invariant asserting zero empty-key Filers.
-   - Adopt `identity_key()` (trailing-acronym strip for party types, Move 2)
-     consistently in v1 normalization once `NORM_VERSION` is bumped.
-2. **Law-firm identity synthesis (from Move 1 evidence):**
-   - Synthesize the **797 captured law-firm web pages**
-     (`/mnt/data/_ECFS_/identity/lawfirms/`) into structured identity decisions:
-     canonical name, aliases, renames (e.g. Wiley Rein & Fielding → Wiley Rein),
-     and mergers/dissolutions (e.g. Dow Lohnes → Cooley, 2014).
-   - Feed approved mappings into `aliases.csv` and apply via `load/apply_aliases.py`.
-3. **Cross-docket `:Filer` deduplication (same quality bar as law firms):**
-   - Run the Firecrawl search-then-batch-scrape harness on the **4,926
-     near-duplicate filer clusters** before the **2026-12-20** monthly credit
-     reset (94,072 credits remaining).
-   - Resolve `docs/DISPLAY_NAME_CANDIDATES.csv` (392 display/raw mismatches) and
-     apply verified aliases + coalition `JOINT_MEMBER` edges cleanly.
+## P2 — V2 Structured Policy Enrichment (`25-110` & Priority Dockets): PILOT DONE (`5f8081c`)
 
-## P2 — V2 Structured Policy Enrichment (`25-110` & Priority Dockets)
-
-1. Decide which `25-110` extraction batch (`enrichment/25-110/` vs
-   `25-110-xhigh/` vs `25-110-paragraph/`) is the canonical pilot set.
-2. Run `tools/canonicalize_recommendations.py --docket 25-110` and
-   `load/load_enrichment.py --docket 25-110` so `Issue`, `Position`,
-   `Recommendation`, and `Argument` go live in Neo4j and `validate_graph.py`
-   W9–W11 execute against real nodes.
-3. Verify `/docket/25-110/positions`, `/filer/{name}/positions`, and
-   `/issue/{id}/landscape` on `:8005`.
+- Fixed `extract-v4` span-dict support in `tools/canonicalize_recommendations.py`
+  and `load/load_enrichment.py`.
+- Loaded `25-110-paragraph` into Neo4j: **38 Issues, 355 Positions, 1,130
+  Arguments, 182 Recommendations**; `validate_graph.py` W9–W11 pass against
+  real nodes; `:8005` v2 endpoints live.
+- Future: expand full 272-filing `25-110` extraction or add next priority
+  docket (e.g. `22-459` QRR) using the same pipeline.
 
 ## P3 — Hermes Research Agent Contract & Automated Daily Reports
 
-1. Define a clean, stable read-only tool contract for Hermes combining:
-   - `:8005` Research API (dossiers, profiles, coalitions, rule history, positions)
-   - Qdrant semantic search (`*_trx` collections) with reranking
-   - Curated Cypher templates (`queries/*.cypher`)
-2. Build the automated daily cron report generator on top of Tier 1 v1 deltas
-   (new filings by priority docket, notable filers/counsel, FR/eCFR rule changes).
+1. **P3.1 — Read-only consumption contract: DONE (`5f8081c`)**
+   - Active contract at `docs/HERMES_AGENT_CONTRACT.md` covering `:8005`
+     Research API routing, Qdrant `*_trx`, read-only Cypher, guardrails, and
+     citation rules.
+2. **P3.2 — Automated daily cron report generator: NEXT**
+   - Build daily policy digest on top of Tier 1 v1 deltas (new standard filings
+     in priority dockets, notable filers/counsel, FR/eCFR rule changes) +
+     `:8005` health / `validate_graph.py` status.
 
 ## P4 — Surgical Revival of v3 Deep Document Graph (Later)
 

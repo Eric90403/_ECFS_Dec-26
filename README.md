@@ -7,10 +7,11 @@ purpose-built **Hermes research agent** and **automated daily policy reports**.
 ## Architecture at a glance (3 tiers)
 
 1. **Tier 1 — Warehouse (v1, Neo4j + raw cache, 100% of tracked dockets):**
-   Proceedings, standard & express filing metadata, filers, law firms, bureaus,
-   and the Federal Register / eCFR truth spine (`Rulemaking` → `Document` →
-   `RuleSection` / `Statute`). Scales to 100k–1M+ filings; drives daily cron
-   reports and the read-only Research API (`:8005`).
+   Proceedings, standard filing metadata (Express mass comments excluded
+   end-to-end per D74/W13), filers, law firms, bureaus, and the Federal
+   Register / eCFR truth spine (`Rulemaking` → `Document` → `RuleSection` /
+   `Statute`). Scales to 100k–1M+ filings; drives daily cron reports and the
+   read-only Research API (`:8005`).
 2. **Tier 2 — Semantic Retrieval (Qdrant, 100k+ filings):**
    Paragraph/citation-anchored filing chunks embedded on TRX50 GPU (`*_trx`
    collections). Full text stays in Qdrant and disk caches, never duplicated as
@@ -30,14 +31,15 @@ loader is idempotent (`MERGE`), and failures are loud.
 
 | Doc | Role |
 |---|---|
-| [`docs/CHECKPOINT.md`](docs/CHECKPOINT.md) | **Start here** — current branch state, verified baseline, active handoff |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Prioritized engineering roadmap (identity quality, v2 load, Hermes agent contract, surgical v3) |
+| [`docs/CHECKPOINT.md`](docs/CHECKPOINT.md) | **Start here** — current state on `master`, verified baseline, active handoff |
+| [`docs/HERMES_AGENT_CONTRACT.md`](docs/HERMES_AGENT_CONTRACT.md) | Read-only consumption contract & citation rules for Hermes research agents and daily cron reports |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Prioritized engineering roadmap (P1 identity quality, P2 v2 enrichment, P3 Hermes & cron reports, P4 surgical v3) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System map, fetch/ETL discipline, services & timers, validation gates, recovery |
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Node/edge ontology, keying & normalization specs, live counts snapshot, known caveats |
 | [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, web-verification model |
 | [`docs/embedding.md`](docs/embedding.md) | Qdrant collections & TRX50 GPU embedding/reranking topology |
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + V2 pilot) |
-| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D73`) |
+| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D74`) |
 | [`queries/`](queries/) | 16 saved Cypher queries (v1 metadata + v2 positions/issues) |
 | [`archive/v3/README.md`](archive/v3/README.md) | Archived v3 deep-graph pipeline, `sandbox/`, and revival notes |
 

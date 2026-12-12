@@ -133,27 +133,26 @@ docket never skips the load+validate of the rest).
 
 ## Query-layer rules
 
-- **Express omission (D36, owner directive):** every analytical path —
-  research API endpoints, `queries/*.cypher` — filters `kind='standard'`;
-  express data surfaces only via Campaign aggregates. Verified in code.
-- **Express detail fetches retired (D38, owner scope correction):** nothing
-  fetches express `text_data` — the fetchers were deleted and the campaign
-  step disabled in the daily ETL; `compute_campaigns.py` is an on-demand
-  tool for the 14,332 cached texts. Express metadata (summary records +
-  `kind='express'` Filing nodes) stays in scope.
+- **Express exclusion (D36, D38, D74 — owner directive):** Express mass
+  comments are excluded end-to-end across fetch (`express_comment=0`), load
+  (`load_filings.py` skips `express_comment == 1`), and Neo4j (`W13` asserts
+  `0` express `Filing` nodes). Every `:Filing` in the warehouse is a
+  `kind='standard'` filing by a party with standing.
 - **Docket priority (D37):** `tools/priority_dockets.py` derives the
   MB/broadcast/cable docket ranking from the truth spine (47 CFR parts
   73/74/76/78/79); re-run as the FR spine grows.
 
-## Test + validation gates (D48, D53, D73)
+## Test + validation gates (D48, D53, D73, D74)
 
 - `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py` —
-  147 offline unit/regression tests (normalization, identity_key, Research API
-  Cypher/GDS contracts, ER merge, v2 chunker/indexer/extractor/eval). Fast (<1s).
+  175 offline unit/regression tests (normalization v2 + `is_junk_lawfirm`,
+  `identity_key`, Research API Cypher/GDS contracts, ER merge, v2
+  chunker/indexer/extractor/eval). Fast (~1s).
 - `venv/bin/python -m pytest tests/test_service.py -q` — 7 live Research API
   smoke tests against `:8005`.
-- `venv/bin/python tools/validate_graph.py` — 11 graph invariants (W1–W3,
-  schema, raw-subset reconciliation, hash determinism, W9–W11 v2 provenance).
+- `venv/bin/python tools/validate_graph.py` — 14 graph invariants (W1–W3,
+  schema, raw-subset reconciliation, hash determinism, W9–W11 v2 provenance,
+  W12 empty/junk filer+lawfirm hygiene, W13 zero express filings).
 - `validate_graph.py` runs nightly at the end of `etl_daily.sh` (blocking) — a
   red gate means the run's loads are NOT to be trusted.
 
