@@ -43,9 +43,23 @@ FC = Path("/home/eric/.hermes/skills/firecrawl/scripts/fc.py")
 # ECFS puts non-firms in lawfirms[]: the Commission itself, bureaus, placeholders,
 # and government legal offices (which are not retained counsel).
 JUNK = re.compile(
-    r"^(FCC|Federal Communications Commission|None|N/A|n/a|none|-|"
-    r".*Bureau|Office of .*|.*Attorney General.*)$"
-)
+    r"^(FCC|Federal Communications Commission|None|N/A|NA|N\.A\.|n\.a|none|-|"
+    r".*Bureau|Office of .*|.*Attorney General.*)$", re.I)
+
+# Fragments that survive when ECFS splits a multi-firm string, plus stray
+# contact details. Observed in the real data: ',', '---', 'and Johnson',
+# '1818 N ST NW', '1400 16th St NW', '60074 5747'.
+# Deliberately does NOT catch all-letter acronyms (MMTC, APTS, ACLU, IPR are real).
+FRAGMENT = re.compile(
+    r"^[^A-Za-z]*$"                                        # no letters at all
+    r"|^and\s"                                             # leading 'and ' -> split fragment
+    r"|^\d+\s+\S+\s+(st|street|ave|avenue|blvd|rd|dr)\b"   # street address
+    r"|^\d+\s+\S+\s+(nw|ne|sw|se)\b", re.I)                # quadrant address
+
+
+def is_junk(name: str) -> bool:
+    n = (name or "").strip()
+    return bool(JUNK.match(n) or FRAGMENT.match(n))
 
 # Sources that reliably carry a firm's canonical identity, in priority order.
 PRIORITY = (
@@ -111,8 +125,8 @@ def cmd_harvest(args):
                     if fl:
                         represents[nm][fl] += 1
 
-    junk = sorted(n for n in lawfirms if JUNK.match(n))
-    real = {n: c for n, c in lawfirms.items() if not JUNK.match(n)}
+    junk = sorted(n for n in lawfirms if is_junk(n))
+    real = {n: c for n, c in lawfirms.items() if not is_junk(n)}
     rows = [{
         "name": n,
         "filings": c,
