@@ -1,112 +1,98 @@
 # CHECKPOINT — start here
 
-**Written:** 2026-12-10 (evening PST). **Repo:** `/home/eric/_ECFS_`. **HEAD:** `8aa9046`.
-**Working tree:** clean (0 untracked, 0 modified).
+**Written:** 2026-12-12 (PST). **Repo:** `/home/eric/_ECFS_`. **Pre-checkpoint HEAD:** `c87619c`.
+**Working tree:** clean (0 untracked, 0 modified). **Background jobs:** none running.
 
-This file is the "start here tomorrow" handoff. It is overwritten at each checkpoint.
+This file is the "start here" handoff for a fresh session. It is overwritten at each checkpoint.
 
 ---
 
 ## 1. One-line state
 
-The ECFS v3 content graph works, but its **identity layer is wrong** and must be
-replaced with v1's discipline. The codebase is now fully committed, the diagnosis is
-written down, and the four owner decisions are locked. Nothing is half-done.
+**Moves 1, 2, and 3 are done, verified, and committed.** The Neo4j graph is **clean and not
+duplicated** (verified directly: 0 duplicate keys, 0 parallel edges, 34 constraints intact).
+All code is resident in `/home/eric/_ECFS_`. Nothing is running in the background.
 
-## 2. What was done today
+## 2. What was completed (2026-12-10 → 2026-12-12)
 
-| # | Action | Artifact |
-|---|---|---|
-| 1 | Independent read-only review of the v3 pipeline vs the live graph | `~/Desktop/ecfs-v3-review-findings.md` |
-| 2 | Diagnosis of ECFS name reliability + proposed identity/evidence model | `docs/IDENTITY_EVIDENCE_MODEL.md` |
-| 3 | Three read-only probes that reproduce every number in (2) | `docs/identity-evidence/*.py` |
-| 4 | **Committed 56 previously-unversioned files + 11 modified files** | commits `831e6b7`, `d092600`, `bd582f9`, `0842696`, `8aa9046` |
+| # | Work | Commit | Verified state |
+|---|---|---|---|
+| — | Initial repo checkpoint (56 untracked + 11 modified files) | `831e6b7`–`8aa9046` | Full v3 pipeline & triage docs under version control |
+| — | Independent read-only review brought into repo | `ce41bdf` | `docs/V3_PIPELINE_REVIEW.md` (384 lines) |
+| — | Identity & evidence model design note + read-only probes | `bd582f9` | `docs/IDENTITY_EVIDENCE_MODEL.md`, `docs/identity-evidence/*.py` |
+| **Move 1** | Law-firm web verification harness + full run + scrape/ranking/junk fixes | `acc949b`, `d2b1f0e`, `c87619c` | `tools/verify_lawfirms.py`; **968/969 firms searched**, **797 (82%) with page content** across 643 distinct `.md` files under `/mnt/data/_ECFS_/identity/lawfirms/` (17 MB), **0 broken references**. Read-only w.r.t. Neo4j. |
+| **Move 2** | Adopt v1 identity key + trailing-`(ACRONYM)` rule + alias rebuild | `acc949b` | `lib/normalize.py` (`identity_key`, `strip_trailing_acronym`, party-types only); `lib/entity_registry.py` (`rebuild_aliases`); `tools/rebuild_alias_index.py`; `tests/test_normalize_identity.py` (17/17 pass). T-Mobile 9 ECFS spellings → 1 (`organization:t-mobile`). Alias rows 3,204 → 3,079 (backed up first); **47 duplicate conflict clusters** surfaced to `/mnt/data/_ECFS_/gold_v3/ALIAS_CONFLICTS.json` (reported, not auto-merged). |
+| **Move 3** | Mention-level provenance (`filer_name_raw`, `id_submission`, `as_of`) | `5c98f3a` | Written by **OpenCode** (`ses_d951df492ffeRJHyB23Gm3Zxjf`) from `docs/BRIEF_MOVE3_MENTION_PROVENANCE.md`. `load/load_v3_graph.py:load_filing()` + `tests/test_mention_provenance.py` (2/2 pass). Single-filing verification reload (`--sids 1042817716000`): all 104 mentions carry `filer_name_raw='Wi-Fi Alliance'` verbatim. |
 
-**The most important thing today was #4.** A third of the repo — including the entire v3
-pipeline — existed only on disk. It is now recoverable.
+Also fixed a live Firecrawl v2 bug in the `firecrawl` skill (`scripts/fc.py` + `references/api.md`):
+`/v2/batch/scrape` requires `urls` as plain strings (not `[{"url": ...}]` objects), with
+`formats`/`onlyMainContent` top-level.
 
-## 3. Owner decisions locked (2026-12-10)
+## 3. Owner decisions locked (2026-12-10, D71)
 
-1. **Evidence ladder** — keep `ecfs_filer_other_docket` as its own labeled rung; report
-   both numbers instead of hiding the 45 organizations that don't match 25-110.
-2. **Firecrawl** — burn the monthly credits (98,379 left, period ends **2026-12-20**).
-   Search-then-batch-scrape harness; law firms first (960 strings), then the 4,926
-   duplicate clusters (~30k credits total). There is **no batch-search endpoint** —
-   search is 2 credits/10 results; `batch` applies to scraping.
-3. **v1 vs v3** — **keep v3's content graph; replace v3's identity layer with v1's
-   discipline.** Do *not* drop v3: it holds the 26-document content graph. Blast radius
-   confirmed at ~2,700 lines / ~15 files (~15% of ~18,155).
+1. **Evidence ladder** — keep `ecfs_filer_other_docket` as its own labeled rung; report both
+   numbers instead of hiding the 45 organizations that don't match 25-110.
+2. **Firecrawl** — burn monthly credits (**94,072 remaining**, period ends **2026-12-20**;
+   ~4,307 spent on the law-firm run). Search-then-batch-scrape harness; law firms done, next
+   are the 4,926 duplicate filer clusters (~25k credits). No batch-search endpoint exists.
+3. **v1 vs v3** — **keep v3's content graph (`:FCCDocGraphV3`, 26 docs); replace v3's identity
+   layer with v1's discipline.** Do *not* drop v3.
 4. **Law firms** — same normalization + web verification, modeled as v1 does
-   (`Filer.kind='law_firm'`, `REPRESENTED_BY`). v3 has **no** law-firm type today.
+   (`Filer.kind='law_firm'`, `REPRESENTED_BY`). v3 currently has no law-firm type.
 
-## 4. First actions tomorrow (in order)
+## 4. Next actions (in order — nothing started yet)
 
-1. **Build the law-firm harness** — `fc.py search` per firm, then `fc.py batch` the
-   result URLs. Prove the pattern on ~20 firms before running all 960.
-2. **Swap the normalizer** in `load/load_v3_graph.py` to `lib/normalize.normalize_name`
-   (v1's). Add the trailing-`(ACRONYM)` strip rule. Verified effect: T-Mobile 6 → 1
-   identity; 25-110 187 → 181 keys.
-3. **Add `filer_name_raw` + `id_submission` + `as_of` to `FDG3Mention`** — currently the
-   raw ECFS string is discarded at extraction time. This blocks everything else.
-4. **Bridge** `FDG3Entity` → `:Filer` (today: **zero edges**).
-5. Then the review's top-5 fixes, starting with the `ecfs_filer_match` docket-gate
-   (`tools/verify_global_candidates_ecfs.py:175-180` — gates only Persons, so 45 of 54
-   organizations are wrongly `verified`).
+1. **Reload the remaining 25 v3 filings** so all mentions carry `filer_name_raw`,
+   `id_submission`, and `as_of` — right now only `1042817716000` (104 mentions) has them;
+   **1,582 mentions in the other 25 filings** still lack them.
+2. **Analyze the 797 captured law-firm pages** (`/mnt/data/_ECFS_/identity/lawfirms/`) into
+   structured identity decisions (canonical name, aliases, renames, mergers/successors — e.g.
+   Dow Lohnes → Cooley 2014, Wiley Rein & Fielding → Wiley Rein 2008).
+3. **Bridge `FDG3Entity` → `:Filer`** (today: **0 edges**; only documents/proceedings bridge).
+4. **Review & resolve the 47 alias conflict clusters** in
+   `/mnt/data/_ECFS_/gold_v3/ALIAS_CONFLICTS.json` (16 Role, 8 Organization, 7 Document, …).
+5. **Review's top-5 fixes** (`docs/V3_PIPELINE_REVIEW.md`), starting with the `ecfs_filer_match`
+   docket-gate bug in `tools/verify_global_candidates_ecfs.py:175-180` (docket-gates only
+   Persons; 45/54 verified orgs match only other dockets).
+6. **Firecrawl duplicate-cluster run** on the 4,926 cross-docket near-duplicate filer clusters
+   before the 2026-12-20 credit reset.
 
-## 5. Numbers to not re-derive
+## 5. Verified graph & system baseline (2026-12-12)
 
-| Fact | Value |
+| Check | Value |
 |---|---|
-| Total nodes in DB | 650,964 (grew by 3 when the test suite loaded pending filings) |
-| `:Filer` | 198,677 — of which **856 are law firms** |
-| `:Filing` | 391,825 · `:Proceeding` 20,492 · `:Document` 21,567 |
-| `:FCCDocGraph` (v1 content) | 1,534 nodes / **5 documents** — a dead end, zero edges to the catalog |
-| `:FCCDocGraphV3` (v3 content) | 8,819 nodes / **26 documents** — the valuable work |
-| v3 → v1 bridges | `SAME_FILING` 25 · `SAME_PROCEEDING` 1 (documents only, **no entity bridges**) |
-| 25-110 filer strings | 194 distinct, **11 variant clusters**, 23 with trailing `(ACRONYM)` |
-| T-Mobile variants | 9 raw → v1 normalizer **1** identity / v3 normalizer **6** |
-| Cross-docket (32 dockets) | 193,159 filer strings · 4,926 duplicate clusters (snapshot 2026-12-10 16:18) |
-| Firecrawl | 98,379 credits · period ends **2026-12-20** · concurrency 50 |
-| Tests | 135 passed, 1 failed (see §7) |
+| Total Neo4j nodes / rels | **650,983** / **1,256,214** |
+| `:FCCDocGraphV3` (v3 content) | **8,819** nodes / 26 documents |
+| `:FCCDocGraph` (v1 content) | **1,534** nodes / 5 documents (dead end, 0 bridges) |
+| `:Filer` | 198,677 (856 `law_firm`) |
+| Duplicate unique keys (all 9 `FDG3*` labels) | **0** |
+| Parallel edges in `:FCCDocGraphV3` | **0** |
+| Neo4j constraints | **34** intact |
+| Reloaded filing `1042817716000` | 1 doc · 104 mentions · 104 distinct IDs · 104 `HAS_MENTION` edges |
+| Entity registry (`gold_v3/entity_registry.sqlite`) | 1,084 canonicals · **3,079** alias rows (backup: `gold_v3/backups/entity_registry.20261212-072631.sqlite`) |
+| Law-firm evidence (`/mnt/data/_ECFS_/identity/lawfirms/`) | 968/969 searched · **797** firms w/ pages across **643** `.md` files · 0 broken refs · 17 MB |
+| Firecrawl credits | **94,072 / 100,000** remaining · resets **2026-12-20** |
+| Test suite (`venv/bin/python -m pytest -q`) | **155 passed, 0 failed** (last full run after `5c98f3a`) |
 
-## 6. Reproduce the analysis
+## 6. Working rules & gotchas for the next session
 
-```bash
-cd /home/eric/_ECFS_
-venv/bin/python -B docs/identity-evidence/in_docket_variants.py
-venv/bin/python -B docs/identity-evidence/normalizer_compare.py
-venv/bin/python -B docs/identity-evidence/cross_docket_variance.py
-```
-
-All read-only (raw pulls + registry, `mode=ro`). No writes, no network.
-
-## 7. Known state / gotchas
-
-- **Test suite: 135 pass, 1 fail.** `tests/test_loaders.py::test_loader_rerun_is_noop`
-  fails because the daily ETL queued new filings, so the loader correctly adds them
-  (650,961 → 650,964 nodes). **Data drift, not a defect** — `load/load_filings.py` is
-  untouched. Re-running the loader in the test *did* mutate the live graph by 3 nodes /
-  4 edges (benign: real pending data).
-- **Pre-commit hook:** any commit touching code must also update `docs/` or `NOTES.md`
-  in the *same* commit. Honor it; do not `--no-verify`.
-- **Neo4j password** lives in the `pass` store (`ecfs/neo4j_password`), never in `.env`
-  (which holds only `NEO4J_URI` / `NEO4J_USER`).
-- **Naming is genuinely confusing** and worth fixing: the README says "v1", the commit
-  messages say "V2", the database says "V3" — same numbers, different meanings.
-- **OpenCode permission prompts:** if you hand a brief to the coding agent, keep all
-  paths *inside* the repo or it stalls on `external_directory` prompts. `opencode --auto`
-  avoids this (recorded in the `opencode` skill).
-- **OpenCode review session is resumable:** `ses_d9deccec0ffet3v2vlazEFCcgZ`
-  ("ecfs-v3-review-brief.md Read-Only Review") holds the full transcript of the 60-tool-call
-  review. Resume with `opencode -s ses_d9deccec0ffet3v2vlazEFCcgZ` (add `--auto` to avoid
-  permission stalls). The TUI process was killed at checkpoint time — nothing is lost, the
-  conversation lives in `~/.local/share/opencode/opencode.db`.
-
-## 8. Still open (not blocking)
-
-1. How much web verification to buy — all Organization/Person types (~9,000 entities), or
-   only above a recurrence threshold, or on demand when a memo cites them?
-2. Does `Filer` (v1) or `FDG3Entity` (v3) survive long-term? This checkpoint assumes v3's
-   content absorbs v1's *policies*, not that the two merge.
-3. `CHELSEY BROADCASTING` / `SHERJAN BROADCASTING C0` spellings (owner, since 2026-12-04).
-4. The 392 display/raw mismatches in `docs/DISPLAY_NAME_CANDIDATES.csv` (owner review).
+- **Let OpenCode do repo coding from within `/home/eric/_ECFS_`** (owner directive, 2026-12-12).
+  Write a brief inside `docs/` so OpenCode stays inside the repo tree (no `external_directory`
+  permission stalls), launch with `opencode --model openrouter/deepseek/deepseek-v4.1-flash-1017 --auto`,
+  and verify its work independently against tests and Neo4j before committing.
+- **Keep all code resident in `/home/eric/_ECFS_`** — never leave driver scripts in scratch.
+- **Pre-commit hook:** any commit touching code must also update `docs/` or `NOTES.md` in the
+  same commit. Honor it; do not `--no-verify`.
+- **Neo4j password** lives in `pass` (`ecfs/neo4j_password`), never in `.env`.
+- **`tests/test_loaders.py::test_loader_rerun_is_noop`** can fail with data drift if the daily
+  ETL has queued new filings since the last load (running it loads them into Neo4j).
+- **Resumable OpenCode sessions** (in `~/.local/share/opencode/opencode.db`):
+  - `ses_d9deccec0ffet3v2vlazEFCcgZ` — Read-only v3 pipeline review (60 tool calls)
+  - `ses_d951df492ffeRJHyB23Gm3Zxjf` — Move 3 implementation (20 tool calls)
+- **Read-only reproduction probes:**
+  ```bash
+  cd /home/eric/_ECFS_
+  venv/bin/python -B docs/identity-evidence/in_docket_variants.py
+  venv/bin/python -B docs/identity-evidence/normalizer_compare.py
+  venv/bin/python -B docs/identity-evidence/cross_docket_variance.py
+  ```
