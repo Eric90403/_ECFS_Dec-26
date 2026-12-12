@@ -1,12 +1,11 @@
-# Hermes Research Agent Contract (Draft)
+# Hermes Research Agent Contract
 
-Status: **draft** (pre-P1/P2; refactor once Filer/Law-Firm identity cleanup and
-v2 `25-110` enrichment load are complete).
+Status: **active** (v1.0 — updated after P1.1/P1.2 law-firm cleanup, P2 v2
+`25-110` enrichment load, and D74 Express filing purge).
 
 This document is the read-only consumption contract for Hermes research agents
 and automated daily cron reports querying the ECFS warehouse. For schema and
-system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md` (do not duplicate
-them here).
+system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 
 ---
 
@@ -29,9 +28,9 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 
 1. **Strictly read-only.** Never run `CREATE`, `MERGE`, `SET`, `DELETE`, or
    `DETACH DELETE` against Neo4j, and never modify `/mnt/data/_ECFS_/raw/`.
-2. **Standard filings by default (D36).** Always filter `Filing {kind:'standard'}`
-   for party/stakeholder analysis. Mass comments (`kind:'express'`) are surfaced
-   only as `Campaign` aggregates or when explicitly requested.
+2. **Standard filings only (D74).** Express mass comments have been purged from
+   Neo4j and excluded from fetch/load (`W13`). Every `:Filing` node is a
+   `kind='standard'` filing by a party with standing.
 3. **Production namespaces only.** Query v1 (`Proceeding`, `Filing`, `Filer`,
    `Rulemaking`, `Document`, `RuleSection`, `Statute`, `Bureau`) and v2 (`Issue`,
    `Position`, `Recommendation`, `Argument`). **Ignore** `:FCCDocGraph`,
@@ -45,14 +44,20 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
    `(party)<-[:JOINT_MEMBER]-(coalition)<-[:FILED_BY]-(f)`. See
    `queries/11-member-everywhere.cypher`.
 
-## 3. Current data caveats (pre-P1/P2)
+## 3. Data coverage & known caveats
 
-- **V2 enrichment not yet loaded in Neo4j:** `/docket/{id}/positions`,
-  `/filer/{name}/positions`, and `/issue/{id}/landscape` return empty until P2
-  loads `25-110`.
-- **Filer & law-firm identity cleanup in progress (W12):** `research_api.py`
-  filters blank `norm_key=''` law firms, but some ECFS address/fragment noise
-  and unmerged firm renames remain until P1 finishes.
+- **V2 enrichment live for WT Docket `25-110` (pilot):** 38 Issues, 355
+  Positions, 1,130 verbatim-quoted Arguments, and 182 canonical Recommendations
+  are live on `:8005` (`/docket/25-110/positions`, `/issue/25-110:I01/landscape`,
+  `/filer/{name}/positions`). Other dockets return empty on v2 endpoints until
+  enriched.
+- **Law-firm identity cleaned (P1.1/P1.2):** Blank/junk law-firm noise removed
+  (W12), dotted legal suffixes + `PLLC` folded, and 73 verified duplicate/M&A
+  firms merged into modern successors (e.g. Dow Lohnes → Cooley LLP), with
+  original raw ECFS strings preserved on `REPRESENTED_BY.filer_name_raw`.
+- **Standard-filer Firecrawl dedupe in progress (P1.3):** Some non-law-firm
+  `:Filer` variants and prolific individual commenters (e.g. RF-health filers)
+  remain until P1.3 completes.
 - **Heuristic rule-amendment join (W5):** `RuleSection-[:AMENDED_BY]->Document`
   joins on `(part, publication_date)`; 109 ambiguous cases were skipped rather
   than guessed.

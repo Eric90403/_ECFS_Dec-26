@@ -71,7 +71,10 @@ def main() -> int:
         for f in sorted(d.glob("*.jsonl")):
             for line in f.open():
                 try:
-                    raw_ids.add(str(json.loads(line)["id_submission"]))
+                    rec = json.loads(line)
+                    if rec.get("express_comment") == 1:
+                        continue  # D74: express filings excluded
+                    raw_ids.add(str(rec["id_submission"]))
                 except Exception:
                     pass
         missing = run(
@@ -150,6 +153,10 @@ def main() -> int:
     lfs = run("MATCH (x:Filer {kind:'law_firm'}) RETURN x.canonical_name AS name")
     junk_lf = sum(1 for r in lfs if is_junk_lawfirm(r["name"]))
     check("W12 no-junk-lawfirms", junk_lf == 0, f"{junk_lf} junk law_firm Filers")
+
+    # W13: no express filings anywhere in the graph (D74)
+    exp_n = run("MATCH (f:Filing {kind:'express'}) RETURN count(f) AS c")[0]["c"]
+    check("W13 no-express-filings", exp_n == 0, f"{exp_n} express Filings remain")
 
     print()
     if FAILURES:

@@ -60,14 +60,26 @@ def extraction_positions(extractions, valid_only=True):
     return positions
 
 
+def recommendation_text(value) -> str:
+    """Extract normalized recommendation text from either legacy str or extract-v4 span dict."""
+    if isinstance(value, dict):
+        return norm_quote(value.get("quote") or "")
+    return norm_quote(value or "")
+
+
 def position_signature(position):
+    def _arg_sig(argument):
+        cs = argument.get("claim_span") if isinstance(argument.get("claim_span"), dict) else {}
+        claim = argument.get("claim") or cs.get("quote") or ""
+        quote = argument.get("quote") or cs.get("quote") or ""
+        return (argument.get("arg_type"), norm_quote(claim).lower(), norm_quote(quote).lower())
+
     arguments = tuple(sorted(
-        (argument.get("arg_type"), norm_quote(argument.get("claim", "")).lower(),
-         norm_quote(argument.get("quote", "")).lower())
+        _arg_sig(argument)
         for argument in position.get("arguments", [])
         if isinstance(argument, dict)))
     return (position.get("issue_id"), position.get("stance"),
-            norm_quote(position.get("recommendation") or "").lower(), arguments)
+            recommendation_text(position.get("recommendation")).lower(), arguments)
 
 
 def exact_dedup(positions):
@@ -86,7 +98,7 @@ def exact_dedup(positions):
 def recommendation_entries(positions):
     entries = []
     for position in positions:
-        text = norm_quote(position.get("recommendation") or "")
+        text = recommendation_text(position.get("recommendation"))
         if not text:
             continue
         entry = dict(position)

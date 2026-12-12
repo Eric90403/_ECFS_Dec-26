@@ -118,7 +118,8 @@ def docket_dir(docket: str) -> tuple[Path, Path]:
 
 def _query(docket: str, sort_field: str, gte: str | None, lte: str,
            date_field: str, offset: int, limit: int) -> list:
-    params = (f"proceedings.name={docket}&sort={sort_field},ASC"
+    # Standard filings only (D74): never fetch express mass comments.
+    params = (f"proceedings.name={docket}&express_comment=0&sort={sort_field},ASC"
               f"&limit={limit}&offset={offset}")
     if gte is not None:  # [gte] only works paired with [lte]
         params += f"&{date_field}=%5Bgte%5D{gte}%5Blte%5D{lte}"
@@ -129,14 +130,17 @@ def _unique_ids(docket: str) -> int:
     for f in sorted((config.RAW_ROOT / "ecfs-filings" / docket).glob("*.jsonl")):
         for line in f.open():
             try:
-                n.add(str(json.loads(line)["id_submission"]))
+                rec = json.loads(line)
+                if rec.get("express_comment") == 1:
+                    continue
+                n.add(str(rec["id_submission"]))
             except Exception:
                 pass
     return len(n)
 
 def _agg_total(docket: str) -> int:
     data = fetch_json(config.ecfs_url(f"/filings?proceedings.name={docket}"
-                      "&limit=1&aggregations=filingstatus_description"))
+                      "&express_comment=0&limit=1&aggregations=filingstatus_description"))
     return sum(b["doc_count"] for b in
                ((data.get("aggregations") or {}).get("filingstatus_description")
                 or {}).get("buckets", []))

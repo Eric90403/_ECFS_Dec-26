@@ -1458,6 +1458,23 @@ rewritten (`tools/chunk_filing_texts.py`):
   updated `docs/ARCHITECTURE.md` and `docs/DATA_MODEL.md` (removed stale W1–W3
   notes, refreshed live counts via `tools/sync_doc_counts.py`).
 
+### D74 (2026-12-12) — P2 v2 load (`25-110-paragraph`) & end-to-end Express filing purge
+- **V2 `extract-v4` loader compatibility & load (P2):** updated
+  `tools/canonicalize_recommendations.py` and `load/load_enrichment.py` to
+  handle both legacy flat fields and `extract-v4` span dicts
+  (`recommendation.quote`, `claim_span.{quote,page,chunk_id}`). Loaded
+  `25-110-paragraph` into Neo4j: 38 Issues, 355 Positions, 1,130 Arguments,
+  182 Recommendations; W9–W11 pass against real nodes; `:8005` v2 endpoints live.
+- **End-to-end Express filing purge (owner directive, W13):** empirically
+  probed ECFS `express_comment=0` (confirmed working on both `/filings` and
+  `aggregations=filingstatus_description`). Updated `fetch/fetch_filings_docket.py`
+  to pass `express_comment=0`, `load/load_filings.py` to skip `express_comment == 1`
+  and drop the retired `ecfs-filing-text` hash block, and `tools/validate_graph.py`
+  to reconcile standard filings only and assert `W13 no-express-filings`. Purged
+  317,273 express `Filing` nodes and pruned 165,432 orphan express-only `Filer`
+  nodes from Neo4j.
+- **Hermes contract active:** refactored `docs/HERMES_AGENT_CONTRACT.md` to v1.0.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

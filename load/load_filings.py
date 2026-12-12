@@ -94,10 +94,11 @@ def main(docket_filter: str | None = None):
             print(f"loading {path}")
             for line in path.open():
                 r = json.loads(line)
+                if r.get("express_comment") == 1:
+                    continue  # D74: express filings excluded from the warehouse
                 sid = str(r.get("id_submission") or "")
                 if not sid:
                     continue
-                express = r.get("express_comment") == 1
                 dockets = sorted({p.get("name") for p in (r.get("proceedings") or [])
                                   if p.get("name")})
                 lawfirms = r.get("lawfirms") or []
@@ -110,7 +111,7 @@ def main(docket_filter: str | None = None):
                 lawfirm_norm = (normalize_name(lawfirm_raw) or None) if lawfirm_raw else None
                 batch.append({
                     "submission_id": sid,
-                    "kind": "express" if express else "standard",
+                    "kind": "standard",
                     "type": (r.get("submissiontype") or {}).get("short"),
                     "date_received": to_utc(r.get("date_received")) or None,
                     "date_submission": to_utc(r.get("date_submission")) or None,
@@ -132,37 +133,7 @@ def main(docket_filter: str | None = None):
                     flush(batch); n += len(batch); batch = []
         if batch:
             flush(batch); n += len(batch)
-    print(f"merged {n} filings")
-
-    # express text detail file, if any exists yet
-    text_root = config.RAW_ROOT / "ecfs-filing-text"
-    if text_root.exists():
-        rows = []
-        with driver().session() as s:
-            def flush_text(rows):
-                s.execute_write(lambda tx: tx.run(
-                    """
-                    UNWIND $rows AS row
-                    MERGE (f:Filing {submission_id: row.submission_id})
-                    SET f.text_hash = coalesce(row.text_hash, f.text_hash),
-                        f.description = coalesce(row.description, f.description)
-                    """, rows=rows))
-            for f in sorted(text_root.glob("*.jsonl")):
-                for line in f.open():
-                    d = json.loads(line)
-                    body = d.get("text_data")
-                    if body is None:
-                        continue
-                    rows.append({
-                        "submission_id": d["id_submission"],
-                        "text_hash": text_hash(body),
-                        "description": (body or "")[:300] or None,
-                    })
-                    if len(rows) >= 500:
-                        flush_text(rows); rows = []
-            if rows:
-                flush_text(rows)
-        print("express text hashes applied")
+    print(f"merged {n} standard filings")
 
     for q, label in [
         ("MATCH (f:Filing) RETURN count(f) AS c", "Filing"),

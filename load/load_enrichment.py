@@ -26,7 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import run_write, install_schema
 from tools.canonicalize_recommendations import (extraction_positions,
-                                                 recommendation_key)
+                                                 recommendation_key,
+                                                 recommendation_text)
 
 CONSTRAINTS = [
     "CREATE CONSTRAINT issue_id IF NOT EXISTS FOR (i:Issue) REQUIRE i.issue_id IS UNIQUE",
@@ -191,14 +192,14 @@ def load_positions(positions, data, docket):
             sid=sid, issue_id=position.get("issue_id"),
             position_id=pos_id, docket=docket,
             stance=position.get("stance"),
-            recommendation_text=position.get("recommendation"),
+            recommendation_text=recommendation_text(position.get("recommendation")) or None,
             confidence=position.get("confidence"),
             extractor=meta.get("extractor"),
             extractor_version=meta.get("extractor_version"),
             extracted_at=meta.get("extracted_at"),
             duplicate_of=duplicate_id)
 
-        if position.get("recommendation"):
+        if recommendation_text(position.get("recommendation")):
             rec_key = recommendation_key(position, position["_index"])
             rec_id = rec_map.get(rec_key)
             if rec_id:
@@ -212,6 +213,11 @@ def load_positions(positions, data, docket):
             if not isinstance(argument, dict):
                 continue
             arg_id = argument_id(pos_id, index)
+            cs = argument.get("claim_span") if isinstance(argument.get("claim_span"), dict) else {}
+            quote = argument.get("quote") or cs.get("quote")
+            claim = argument.get("claim") or quote
+            page = argument.get("page") if argument.get("page") is not None else cs.get("page")
+            chunk_id = argument.get("chunk_id") if argument.get("chunk_id") is not None else cs.get("chunk_id")
             run_write(
                 "MATCH (p:Position {position_id:$position_id}) "
                 "MERGE (a:Argument {argument_id:$argument_id}) "
@@ -223,8 +229,8 @@ def load_positions(positions, data, docket):
                 "MERGE (p)-[:HAS_ARGUMENT]->(a)",
                 position_id=pos_id, argument_id=arg_id, docket=docket,
                 doc_id=sid, arg_type=argument.get("arg_type"),
-                claim=argument.get("claim"), quote=argument.get("quote"),
-                page=argument.get("page"), chunk_id=argument.get("chunk_id"),
+                claim=claim, quote=quote,
+                page=page, chunk_id=chunk_id,
                 extractor=meta.get("extractor"),
                 extractor_version=meta.get("extractor_version"),
                 extracted_at=meta.get("extracted_at"))
