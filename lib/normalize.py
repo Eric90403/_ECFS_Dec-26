@@ -72,3 +72,27 @@ def identity_key(name: str, entity_type: str | None = None) -> str:
     if (entity_type or "").lower() in ACRONYM_TYPES:
         s = strip_trailing_acronym(s)
     return normalize_name(s)
+
+
+# ECFS puts non-firms in lawfirms[]: blank strings, placeholders, the Commission
+# itself, bureaus, government legal offices (not retained counsel), split
+# fragments, and street addresses (W12, D72).
+# Deliberately does NOT catch all-letter acronyms (MMTC, APTS, ACLU, IPR are real).
+_JUNK_LAWFIRM = re.compile(
+    r"^(FCC|Federal Communications Commission|None|N/A|NA|N\.A\.|n\.a|none|-|"
+    r".*Bureau|Office of .*|.*Attorney General.*)$", re.I)
+
+_JUNK_FRAGMENT = re.compile(
+    r"^[^A-Za-z]*$"                                        # empty or no letters
+    r"|^and\s"                                             # leading 'and ' -> split fragment
+    r"|^\d+\s+\S+\s+(st|street|ave|avenue|blvd|rd|dr)\b"   # street address
+    r"|^\d+\s+\S+\s+(nw|ne|sw|se)\b", re.I)                # quadrant address
+
+
+def is_junk_lawfirm(name: str | None) -> bool:
+    """Return True if an ECFS lawfirms[] string is blank, placeholder, address,
+    split fragment, or non-retained government office (W12)."""
+    n = (name or "").strip()
+    if not n or not normalize_name(n):
+        return True
+    return bool(_JUNK_LAWFIRM.match(n) or _JUNK_FRAGMENT.match(n))

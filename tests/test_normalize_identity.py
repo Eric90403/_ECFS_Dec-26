@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lib.normalize import identity_key, normalize_name, strip_trailing_acronym
+from lib.normalize import identity_key, is_junk_lawfirm, normalize_name, strip_trailing_acronym
 
 RAW_25_110 = Path("/mnt/data/_ECFS_/raw/ecfs-filings/25-110")
 
@@ -124,3 +124,29 @@ def test_25_110_collapse_counts():
     assert plain == 186, f"v1 normalize_name baseline drifted: {plain}"
     assert with_acr == 181, f"identity_key baseline drifted: {with_acr}"
     assert with_acr < plain, "the acronym rule must strictly improve collapsing"
+
+
+# ---------------------------------------------------------------- W12 junk law-firm filter
+
+@pytest.mark.parametrize("raw", [
+    "", "   ", "---", ",", "60074 5747",
+    "FCC", "Federal Communications Commission",
+    "none", "None", "N/A", "na", "N.A.",
+    "and Johnson",
+    "1771 N Street, NW", "1818 N ST NW", "1400 16th St NW", "4685 muir ave",
+    "Office of City Attorney", "Office of the Connecticut Attorney General",
+    "Wireless Telecommunications Bureau",
+])
+def test_is_junk_lawfirm_rejects_noise(raw):
+    assert is_junk_lawfirm(raw)
+
+
+@pytest.mark.parametrize("raw", [
+    "Wiley Rein LLP",
+    "Wilkinson Barker Knauer, LLP",
+    "Harris, Wiltshire & Grannis, LLP",
+    "Covington & Burling LLP",
+    "MMTC", "APTS", "ACLU", "IPR",
+])
+def test_is_junk_lawfirm_keeps_real_firms_and_acronyms(raw):
+    assert not is_junk_lawfirm(raw)

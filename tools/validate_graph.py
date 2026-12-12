@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import driver, run
+from lib.normalize import is_junk_lawfirm
 from lib.text_hash import text_hash
 
 FAILURES: list[str] = []
@@ -140,6 +141,15 @@ def main() -> int:
     check("W11 recommendation-issue-consistency",
           r_bad == 0,
           f"{r_bad} recommendations lack a matching Issue edge")
+
+    # W12: no empty-key Filers and no junk law_firm nodes (D73/P1.1)
+    empty_f = run(
+        "MATCH (x:Filer) WHERE x.norm_key IS NULL OR trim(x.norm_key) = '' "
+        "RETURN count(x) AS c")[0]["c"]
+    check("W12 no-empty-filers", empty_f == 0, f"{empty_f} empty-key Filers")
+    lfs = run("MATCH (x:Filer {kind:'law_firm'}) RETURN x.canonical_name AS name")
+    junk_lf = sum(1 for r in lfs if is_junk_lawfirm(r["name"]))
+    check("W12 no-junk-lawfirms", junk_lf == 0, f"{junk_lf} junk law_firm Filers")
 
     print()
     if FAILURES:

@@ -36,30 +36,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from lib.normalize import is_junk_lawfirm as is_junk  # noqa: E402
+
 RAW = Path("/mnt/data/_ECFS_/raw/ecfs-filings")
 OUT = Path("/mnt/data/_ECFS_/identity/lawfirms")
 FC = Path("/home/eric/.hermes/skills/firecrawl/scripts/fc.py")
-
-# ECFS puts non-firms in lawfirms[]: the Commission itself, bureaus, placeholders,
-# and government legal offices (which are not retained counsel).
-JUNK = re.compile(
-    r"^(FCC|Federal Communications Commission|None|N/A|NA|N\.A\.|n\.a|none|-|"
-    r".*Bureau|Office of .*|.*Attorney General.*)$", re.I)
-
-# Fragments that survive when ECFS splits a multi-firm string, plus stray
-# contact details. Observed in the real data: ',', '---', 'and Johnson',
-# '1818 N ST NW', '1400 16th St NW', '60074 5747'.
-# Deliberately does NOT catch all-letter acronyms (MMTC, APTS, ACLU, IPR are real).
-FRAGMENT = re.compile(
-    r"^[^A-Za-z]*$"                                        # no letters at all
-    r"|^and\s"                                             # leading 'and ' -> split fragment
-    r"|^\d+\s+\S+\s+(st|street|ave|avenue|blvd|rd|dr)\b"   # street address
-    r"|^\d+\s+\S+\s+(nw|ne|sw|se)\b", re.I)                # quadrant address
-
-
-def is_junk(name: str) -> bool:
-    n = (name or "").strip()
-    return bool(JUNK.match(n) or FRAGMENT.match(n))
 
 # Identity evidence ranks in this order. Wikipedia carries the canonical name,
 # founding, headquarters AND the rename/merger history; the firm's own site is

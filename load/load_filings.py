@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import driver
-from lib.normalize import normalize_name
+from lib.normalize import is_junk_lawfirm, normalize_name
 from lib.er import load_aliases, alias_target
 from lib.text_hash import text_hash
 from fetch.fetch_filings_docket import to_utc
@@ -63,8 +63,8 @@ def main(docket_filter: str | None = None):
                 MERGE (p:Proceeding {bureau_id: dk})
                 MERGE (f)-[r:FILED_IN]->(p)
                 WITH f, row
-                WHERE row.lawfirm IS NOT NULL OR row.filer_name IS NOT NULL
-                FOREACH (_ IN CASE WHEN row.filer_name IS NOT NULL AND row.is_staff_upload = 0 THEN [1] ELSE [] END |
+                WHERE row.lawfirm_norm IS NOT NULL OR row.filer_norm IS NOT NULL
+                FOREACH (_ IN CASE WHEN row.filer_norm IS NOT NULL AND row.is_staff_upload = 0 THEN [1] ELSE [] END |
                   MERGE (fl:Filer {norm_key: row.filer_norm})
                     ON CREATE SET fl.canonical_name = row.filer_name,
                                   fl.norm_version = row.norm_version
@@ -72,7 +72,7 @@ def main(docket_filter: str | None = None):
                   MERGE (f)-[fr:FILED_BY]->(fl)
                     ON CREATE SET fr.filer_name_raw = row.filer_raw
                 )
-                FOREACH (_ IN CASE WHEN row.lawfirm IS NOT NULL THEN [1] ELSE [] END |
+                FOREACH (_ IN CASE WHEN row.lawfirm_norm IS NOT NULL THEN [1] ELSE [] END |
                   MERGE (lf:Filer {norm_key: row.lawfirm_norm})
                     ON CREATE SET lf.canonical_name = row.lawfirm, lf.kind = 'law_firm',
                                   lf.norm_version = row.norm_version
@@ -103,7 +103,11 @@ def main(docket_filter: str | None = None):
                 lawfirms = r.get("lawfirms") or []
                 filers = r.get("filers") or []
                 filer_raw = filers[0].get("name") if filers else None
-                filer_norm = normalize_name(filer_raw) if filer_raw else None
+                filer_norm = (normalize_name(filer_raw) or None) if filer_raw else None
+                lawfirm_raw = lawfirms[0].get("name") if lawfirms else None
+                if lawfirm_raw and is_junk_lawfirm(lawfirm_raw):
+                    lawfirm_raw = None
+                lawfirm_norm = (normalize_name(lawfirm_raw) or None) if lawfirm_raw else None
                 batch.append({
                     "submission_id": sid,
                     "kind": "express" if express else "standard",
@@ -117,11 +121,11 @@ def main(docket_filter: str | None = None):
                     "dockets": dockets,
                     "bureaus": sorted({b.get("code") for b in (r.get("bureaus") or [])
                                        if b.get("code")}),
-                    "lawfirm": lawfirms[0].get("name") if lawfirms else None,
-                    "lawfirm_norm": alias_target(normalize_name(lawfirms[0].get("name")), aliases) if lawfirms else None,
+                    "lawfirm": lawfirm_raw if lawfirm_norm else None,
+                    "lawfirm_norm": alias_target(lawfirm_norm, aliases) if lawfirm_norm else None,
                     "filer_name": aliases.get(filer_norm, filer_raw) if filer_norm else None,
                     "filer_norm": alias_target(filer_norm, aliases) if filer_norm else None,
-                    "filer_raw": filer_raw,
+                    "filer_raw": filer_raw if filer_norm else None,
                     "norm_version": config.NORM_VERSION,
                 })
                 if len(batch) >= 500:
