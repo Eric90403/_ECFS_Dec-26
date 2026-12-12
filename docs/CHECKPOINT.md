@@ -1,8 +1,8 @@
 # CHECKPOINT — start here
 
 **Written:** 2026-12-12 (PST). **Repo:** `/home/eric/_ECFS_`.
-**Active branch:** `cleanup/foundation-v1-v2` (branched from `master` at `184f50f`).
-**Background jobs:** none running.
+**Active branch:** `master` (merged from `cleanup/foundation-v1-v2`).
+**Background jobs:** `tools/verify_filers.py` Tier 1 + Tier 2 Firecrawl run → `/mnt/data/_ECFS_/logs/verify-filers.log`.
 
 This file is the "start here" handoff for a fresh session. It is overwritten at
 each checkpoint. For the multi-step engineering plan, see `docs/ROADMAP.md`.
@@ -26,7 +26,11 @@ data deleted).
 | Research API & Cypher bugfixes | `610b036` | Fixed 3 broken `REPRESENTED_BY` queries + blank `norm_key=''` filter + per-request UUID GDS names + `try/finally` drop in `load/research_api.py` and `queries/10-shared-counsel.cypher`. `ecfs-research.service` restarted & live. |
 | Archive v3 & prototypes | `610b036` | Moved v3 `lib/`, `load/`, 15 `tools/`, `sandbox/`, `fcc_doc_graph_triage/`, `test_mention_provenance.py`, and 3 v3 docs to `archive/v3/` with `archive/v3/README.md`. Zero production imports from `sandbox/` or `archive/`. |
 | Test isolation & regression tests | `610b036` | Added `pytest.ini` (`testpaths = tests`) and `tests/test_research_api.py`; decoupled `tests/test_normalize_identity.py`. |
-| Documentation overhaul | *(this commit)* | Rewrote `README.md`, `docs/CHECKPOINT.md`, added `docs/ROADMAP.md`, updated `docs/ARCHITECTURE.md` & `docs/DATA_MODEL.md` (fixed stale W1–W3 notes, logged W12, refreshed live counts), appended D73 to `NOTES.md`. |
+| Documentation overhaul | `475c492` | Rewrote `README.md`, `docs/CHECKPOINT.md`, added `docs/ROADMAP.md`, updated `docs/ARCHITECTURE.md` & `docs/DATA_MODEL.md`, appended D73 to `NOTES.md`. |
+| P1.1 — W12 empty/junk hygiene | `ac183e6` | Promoted `is_junk_lawfirm()` into `lib/normalize.py`; purged 365,956 junk `REPRESENTED_BY` edges (incl. 363,515 to `''`) + 20 orphan nodes; added W12 to `validate_graph.py`. |
+| P1.2 — Law-firm synthesis & merges | `8fab3ff` | Added `PLLC` + dotted legal suffix folding (`NORM_VERSION="2"`); applied 73 verified law-firm merges (1,127 edges moved; modern successors preserved) via `tools/synthesize_lawfirms.py` + `aliases.csv`. |
+| P2 + D74 — V2 load & Express purge | `5f8081c` | Fixed `extract-v4` span-dict support in `canonicalize_recommendations.py` & `load_enrichment.py`; loaded `25-110-paragraph` (38 Issues, 355 Positions, 1,130 Arguments, 182 Recommendations); excluded Express filings end-to-end (W13) and purged 317,273 express Filings + 165,432 orphan Filers; activated `docs/HERMES_AGENT_CONTRACT.md` v1.0. |
+| P1.3 — Standard-filer Firecrawl harness | *(this commit)* | Added parallelized, resumable `tools/verify_filers.py` (`ThreadPoolExecutor` search + deduped `/v2/batch/scrape`, append-only `search.jsonl`); harvested 32,430 standard filers (3,312 org / 11,069 multi / 18,049 single); launched Tier 1 + Tier 2 run. |
 
 ## 3. Verified system baseline (2026-12-12)
 
