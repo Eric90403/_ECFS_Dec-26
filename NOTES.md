@@ -1431,6 +1431,33 @@ rewritten (`tools/chunk_filing_texts.py`):
 - Tests 56/56 relevant (chunker regression, schema, prepare, eval, windowed,
   retrieval coverage).
 
+### D73 (2026-12-12) — Codebase audit, 3-tier foundation consolidation, Research API fixes, and v3 archival
+- **Purpose confirmed (owner):** ETL, enrichment, and warehousing substrate
+  (Neo4j + Qdrant + append-only raw cache) to power a purpose-built Hermes
+  research agent and automated daily cron policy reports.
+- **Architectural consolidation (Option A):** standardize production on three
+  tiers — (1) v1 Neo4j metadata + truth spine + unified identity, (2) Qdrant
+  semantic retrieval (`*_trx`), (3) v2 structured policy enrichment
+  (`Issue`/`Position`/`Recommendation`/`Argument`) for priority dockets.
+- **v3 archived (not deleted):** moved v3 `lib/{entity_registry,roles,web_verify}.py`,
+  `load/{load_v3_graph,load_doc_graph}.py`, 15 v3 `tools/*.py`, `sandbox/`,
+  `fcc_doc_graph_triage/`, `test_mention_provenance.py`, and 3 v3 docs into
+  `archive/v3/` via `git mv` (`610b036` + docs commit). `lib/normalize.py`
+  (`identity_key`) and `tools/verify_lawfirms.py` remain in production. Known
+  v3 defects documented in `archive/v3/README.md` for future surgical revival.
+- **Production bugfixes (`load/research_api.py`, `queries/10-shared-counsel.cypher`):**
+  fixed 3 broken `REPRESENTED_BY` Cypher queries (`/rulemaking/{key}/dossier`,
+  `/filer/{name}/profile`, `/coalition/{seed}`), removed dead placeholder query,
+  filtered blank `Filer {norm_key: '', kind: 'law_firm'}` (logged as W12 in
+  `DATA_MODEL.md`), switched GDS projections to per-request UUID names, and
+  wrapped `gds.graph.drop` in `try/finally`. Restarted `ecfs-research.service`;
+  `tests/test_service.py` 7/7 pass, offline suite 147/147 pass (`pytest.ini`
+  scopes discovery to `tests/`).
+- **Documentation overhaul:** rewrote `README.md` and `docs/CHECKPOINT.md`,
+  added `docs/ROADMAP.md` (P1: `Filing`/`Filer` & law-firm identity quality),
+  updated `docs/ARCHITECTURE.md` and `docs/DATA_MODEL.md` (removed stale W1–W3
+  notes, refreshed live counts via `tools/sync_doc_counts.py`).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

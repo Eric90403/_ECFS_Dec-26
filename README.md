@@ -1,66 +1,85 @@
-# ECFS Knowledge Graph v1
+# ECFS Knowledge Graph & Research Warehouse
 
-Local Neo4j knowledge graph of the FCC policy universe — proceedings, filings,
-filers, rulemakings, rule sections, statutes, bureaus — with a Federal
-Register / eCFR truth spine, daily ETL, and a read-only research API for AI
-agents. Plan: `~/.local/share/kilo/plans/1795807766453-ecfs-graph-v1-plan.md`.
+Local ETL, enrichment, and warehousing substrate (Neo4j + Qdrant + append-only
+raw cache) for the FCC policy and rulemaking universe — built to power a
+purpose-built **Hermes research agent** and **automated daily policy reports**.
 
-Terminology: **standard** filings = parties with standing (individual Filing
-nodes); **express** filings = mass comments (aggregated into `Campaign` nodes
-at ≥ threshold, default 25). "Beard entities" (front groups) are v2 — funding
-truth is NOT in FCC primary sources.
+## Architecture at a glance (3 tiers)
+
+1. **Tier 1 — Warehouse (v1, Neo4j + raw cache, 100% of tracked dockets):**
+   Proceedings, standard & express filing metadata, filers, law firms, bureaus,
+   and the Federal Register / eCFR truth spine (`Rulemaking` → `Document` →
+   `RuleSection` / `Statute`). Scales to 100k–1M+ filings; drives daily cron
+   reports and the read-only Research API (`:8005`).
+2. **Tier 2 — Semantic Retrieval (Qdrant, 100k+ filings):**
+   Paragraph/citation-anchored filing chunks embedded on TRX50 GPU (`*_trx`
+   collections). Full text stays in Qdrant and disk caches, never duplicated as
+   graph nodes.
+3. **Tier 3 — Structured Policy Enrichment (v2, priority dockets):**
+   NOI question spine (`Issue`) → extracted `Position` (stance), canonical
+   `Recommendation`, and verbatim-quoted `Argument` nodes attached directly to
+   v1 `Filing` and `Filer`.
+   *(Experimental v3 deep document-graph extraction is preserved in
+   [`archive/v3/`](archive/v3/README.md) for future surgical revival.)*
+
+**Core principle:** **FR + eCFR are Sources of Truth; the sausage is made at
+the FCC.** Raw caches are append-only, fetch is decoupled from load, every
+loader is idempotent (`MERGE`), and failures are loud.
 
 ## Documentation index
 
-| Doc | Contents |
+| Doc | Role |
 |---|---|
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | system map, principles, fetch discipline, services/schedules, validation gates, recovery |
-| [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | full node/edge catalog, keying rules, normalization specs, provenance rules, known-wrong table (W1–W8) |
-| [`docs/PROGRESS.md`](docs/PROGRESS.md) | task ledger 0–12 with evidence, deferred list, open owner decisions, session log |
-| [`NOTES.md`](NOTES.md) | decision log D1–D29 (append-only) + task-0 probe record |
-| [`queries/`](queries/) | 10 saved Cypher queries (analysis starter kit) |
+| [`docs/CHECKPOINT.md`](docs/CHECKPOINT.md) | **Start here** — current branch state, verified baseline, active handoff |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Prioritized engineering roadmap (identity quality, v2 load, Hermes agent contract, surgical v3) |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System map, fetch/ETL discipline, services & timers, validation gates, recovery |
+| [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Node/edge ontology, keying & normalization specs, live counts snapshot, known caveats |
+| [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, web-verification model |
+| [`docs/embedding.md`](docs/embedding.md) | Qdrant collections & TRX50 GPU embedding/reranking topology |
+| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + V2 pilot) |
+| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D73`) |
+| [`queries/`](queries/) | 16 saved Cypher queries (v1 metadata + v2 positions/issues) |
+| [`archive/v3/README.md`](archive/v3/README.md) | Archived v3 deep-graph pipeline, `sandbox/`, and revival notes |
 
-## Layout
+## Repository & storage layout
 
-| Path | What |
+| Path | Contents |
 |---|---|
-| `~/_ECFS_/` (this dir) | Code + docs: `lib/` (fetch client, config, text_hash, normalize, ER), `fetch/` (workers), `load/` (loaders, research API, backup), `queries/`, `docs/` |
-| `/mnt/data/_ECFS_/raw/` | Append-only raw cache: `{source}/{YYYY-MM-DD}/`; probe archive `raw/probe/2026-11-28/` |
-| `/mnt/data/_ECFS_/neo4j/` | Neo4j 5.26 data dir |
-| `/mnt/data/_ECFS_/opt/` | neo4j-5.26 + GDS 2.20 jar + Temurin 21 |
-| `/mnt/data/_ECFS_/backups/` | `neo4j-admin database dump` outputs (keep 14) |
-| `/mnt/data/_ECFS_/logs/` | ETL + service logs (incl. neo4j logs) |
+| `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed` |
+| `fetch/` | Resumable ECFS/FR/eCFR workers + `etl_daily.sh` / `etl_weekly.sh` |
+| `load/` | Idempotent Neo4j loaders + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
+| `tools/` | Ops, validation (`validate_graph.py`), ER/identity (`verify_lawfirms.py`), and v2 chunk/index/extract/eval tooling |
+| `tests/` | Automated test suite (`pytest.ini` scopes discovery to `tests/`) |
+| `archive/v3/` | Quarantined v3 deep-graph pipeline, early `load_doc_graph.py`, `sandbox/`, and triage reports |
+| `/mnt/data/_ECFS_/` | Separate data volume: `raw/` (append-only), `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 
-Discipline mirrors `/mnt/data/README.md`: numbered decisions in NOTES.md,
-raw caches kept verbatim, loaders idempotent, failures loud. Fetch is
-decoupled from load — a Neo4j outage never re-fetches; a fetch outage never
-corrupts loaded data.
-
-## Truth spine
-
-RIN-keyed Rulemaking layer (FR API) groups multi-docket/legacy-child filings;
-no-RIN FCC docs stay per-doc (`fronly:`) until an owner-approved clustering
-derivation (D15/D28). `(Rulemaking)-COMPRISES→(Docket)` and
-`(Document)-IN_PROCEEDING→(Docket)` come only from primary-source fields or
-header-derived curated mappings, with provenance tags. Rule sections chain:
-R&O → FR final rule → eCFR amendment record → current 47 CFR text.
-**FR + eCFR are Sources of Truth; the sausage is made at the FCC.**
-
-## Services
+## Services & schedules
 
 | Unit | Port / schedule | Role |
 |---|---|---|
-| `neo4j-ecfs.service` | 7474/7687 (127.0.0.1) | graph, heap 3g + pagecache 2g |
-| `ecfs-research.service` | :8005 | read-only research API |
-| `ecfs-etl-daily.timer` | 05:30 | filings walk + FR sync + loads + campaigns |
-| `ecfs-etl-weekly.timer` | Mon 04:30 | proceedings + eCFR + spine reload |
-| `ecfs-backup.timer` | 03:30 | Neo4j dump (stop/dump/start), keep 14 |
+| `neo4j-ecfs.service` | `127.0.0.1:7474/7687` | Neo4j 5.26 Community + GDS 2.20 |
+| `ecfs-research.service` | `127.0.0.1:8005` | Read-only Research API (8 endpoints) |
+| `ecfs-etl-daily.timer` | `05:30` daily | Resumable filings walk + FR sync + load + `validate_graph.py` |
+| `ecfs-etl-weekly.timer` | `Mon 04:30` | Proceedings refresh + eCFR sync + truth-spine reload |
+| `ecfs-backup.timer` | `03:30` daily | `neo4j-admin database dump` (keep 14) |
 
-## Status snapshot (2026-11-28, mid-grind)
+## Quickstart & verification
 
-Tasks 0–4, 7–11 done; task 5 grind running (11/18 dockets complete and
-reconciled exactly; 18-152/16-106/16-42 in flight; 17-108/14-28 deferred by
-plan); campaigns activate when the express grind reaches deadline waves.
-Full ledger: `docs/PROGRESS.md`. Before touching the API read NOTES.md D1,
-D5, D25, D26 — the Akamai gate, date-filter syntax, pacing rules and walk
-key are all empirical findings, not guesses.
+```bash
+# Offline unit tests (no Neo4j or network required)
+venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py
+
+# Live Research API smoke tests (:8005)
+venv/bin/python -m pytest tests/test_service.py -q
+
+# Live Neo4j graph invariants (W1–W11)
+venv/bin/python tools/validate_graph.py
+
+# Refresh live node/edge counts in docs/DATA_MODEL.md
+venv/bin/python tools/sync_doc_counts.py
+```
+
+Secrets (`NEO4J_PASSWORD`, `ECFS_API_KEY`, `BEDROCK_API_KEY`) live in `pass`
+(`lib/secrets.py`), never in `.env`. Before modifying any ECFS fetcher, read
+`NOTES.md` D1, D5, D25, and D26 (Akamai headers, date-filter syntax, pacing,
+and watermark walk).

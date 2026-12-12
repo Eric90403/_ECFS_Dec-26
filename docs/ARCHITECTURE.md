@@ -1,8 +1,24 @@
-# Architecture — ECFS Knowledge Graph v1
+# Architecture — ECFS Knowledge Graph & Research Warehouse
 
 Status: living document. Decisions live in `../NOTES.md` (D-series, append
 only); this document describes the system as built and links every design
 point to its decision number.
+
+## Three-tier warehouse model (D73)
+
+1. **Tier 1 — Warehouse (v1, Neo4j + raw cache, 100% of tracked dockets):**
+   Metadata for proceedings, filings, filers, law firms, bureaus, and the
+   FR/eCFR truth spine. Scales to 100k–1M+ filings; powers automated daily
+   reports and the `:8005` Research API.
+2. **Tier 2 — Semantic Retrieval (Qdrant, 100k+ filings):**
+   Paragraph/citation-anchored filing chunks embedded on TRX50 GPU (`*_trx`
+   collections; see `docs/embedding.md`). Full text stays in Qdrant/raw cache,
+   never materialized as Neo4j nodes.
+3. **Tier 3 — Structured Policy Enrichment (v2, priority dockets):**
+   `Issue` → `Position` → `Recommendation` / `Argument` (verbatim quotes +
+   chunk provenance) attached directly to v1 `Filing`/`Filer`.
+   Experimental v3 deep document-graph extraction is archived in
+   `archive/v3/` for future surgical revival.
 
 ## Principles (all load-bearing, all verifiable)
 
@@ -62,9 +78,12 @@ point to its decision number.
                              │ bolt, READ-only sessions
                              ▼
  FastAPI research API :8005 — ecfs-research.service
+   /health
    /rulemaking/{key}/dossier   /docket/{id}/dossier
    /filer/{name}/profile       /rule/{section}/history
-   /coalition/{seed}  (GDS Louvain + PageRank, on-demand projection)
+   /coalition/{seed}           (GDS Louvain + PageRank, per-request UUID projection)
+   /docket/{id}/positions      /filer/{name}/positions
+   /issue/{issue_id}/landscape (v2 enrichment layer)
 ```
 
 ## Fetch discipline
@@ -126,14 +145,17 @@ docket never skips the load+validate of the rest).
   MB/broadcast/cable docket ranking from the truth spine (47 CFR parts
   73/74/76/78/79); re-run as the FR spine grows.
 
-## Test + validation gates (D48)
+## Test + validation gates (D48, D53, D73)
 
-- `venv/bin/python -m pytest tests/ -q` — 18 tests: unit (normalization
-  specs), service (all API endpoints + 404s), loaders (idempotency no-op,
-  staff-FILED_BY zero, hash re-derivation). Must pass clean.
-- `venv/bin/python tools/validate_graph.py` — 8 graph invariants (below).
-- Both run nightly at the end of `etl_daily.sh` (blocking) — a red gate
-  means the run's loads are NOT to be trusted.
+- `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py` —
+  147 offline unit/regression tests (normalization, identity_key, Research API
+  Cypher/GDS contracts, ER merge, v2 chunker/indexer/extractor/eval). Fast (<1s).
+- `venv/bin/python -m pytest tests/test_service.py -q` — 7 live Research API
+  smoke tests against `:8005`.
+- `venv/bin/python tools/validate_graph.py` — 11 graph invariants (W1–W3,
+  schema, raw-subset reconciliation, hash determinism, W9–W11 v2 provenance).
+- `validate_graph.py` runs nightly at the end of `etl_daily.sh` (blocking) — a
+  red gate means the run's loads are NOT to be trusted.
 
 ## Validation gates (run before trusting any load)
 
