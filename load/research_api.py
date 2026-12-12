@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import sys
+import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -68,7 +69,8 @@ def rulemaking_dossier(key: str):
         "ORDER BY filings DESC LIMIT 25", k=k)
     counsel = q(
         "MATCH (r:Rulemaking {key:$k})-[:COMPRISES]->(p:Proceeding)"
-        "<-[:REPRESENTED_BY]-(:Filing)<-[:REPRESENTED_BY]-(lf:Filer {kind:'law_firm'}) "
+        "<-[:FILED_IN]-(:Filing {kind:'standard'})-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'}) "
+        "WHERE lf.norm_key <> '' "
         "RETURN lf.canonical_name AS law_firm, count(DISTINCT p) AS dockets "
         "ORDER BY dockets DESC LIMIT 15", k=k)
     # no-RIN rulemakings are per-doc (D15); sibling rulemakings sharing a
@@ -128,18 +130,18 @@ def filer_profile(name: str):
         "MATCH (f)-[:FILED_IN]->(p:Proceeding) "
         "RETURN p.bureau_id AS docket, count(*) AS c ORDER BY c DESC LIMIT 25",
         keys=norm_keys)
-    reps = q(
-        "MATCH (f:Filing {kind:'standard'})-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'}) "
-        "WHERE (f)-[:FILED_BY]->(:Filer) AND size([(f)-[:FILED_BY]->(x) | x]) = 0 "
-        "RETURN 0 AS unused LIMIT 0")  # placeholder, kept for schema clarity
     lawfirms = q(
-        "MATCH (x:Filer)-[:REPRESENTED_BY]-() WHERE x.norm_key IN $keys "
-        "RETURN x.norm_key AS norm_key, x.canonical_name AS name LIMIT 5", keys=norm_keys)
-    # docket participation of the represented party's filings
+        "MATCH (x:Filer)<-[:FILED_BY]-(f:Filing {kind:'standard'})"
+        "-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'}) "
+        "WHERE x.norm_key IN $keys AND lf.norm_key <> '' "
+        "RETURN lf.norm_key AS norm_key, lf.canonical_name AS name, "
+        "count(DISTINCT f) AS filings ORDER BY filings DESC LIMIT 10", keys=norm_keys)
+    # docket participation when the queried filer itself acted as counsel
     repr_dockets = q(
-        "MATCH (cl:Filer)-[:REPRESENTED_BY]-()<-[:REPRESENTED_BY]-(f:Filing)"
-        "-[:FILED_IN]->(p:Proceeding) WHERE cl.norm_key IN $keys "
-        "RETURN p.bureau_id AS docket, count(*) AS c ORDER BY c DESC LIMIT 25",
+        "MATCH (lf:Filer)<-[:REPRESENTED_BY]-(f:Filing {kind:'standard'})"
+        "-[:FILED_IN]->(p:Proceeding) WHERE lf.norm_key IN $keys "
+        "RETURN p.bureau_id AS docket, count(DISTINCT f) AS c "
+        "ORDER BY c DESC LIMIT 25",
         keys=norm_keys)
     aliases = q(
         "MATCH (x:Filer) WHERE x.norm_key IN $keys "
@@ -246,44 +248,44 @@ def coalition(seed: str, community_size: int = 40):
     exists = q("MATCH (x:Filer {norm_key:$nk}) RETURN 1 AS ok LIMIT 1", nk=nk)
     if not exists:
         raise HTTPException(404, f"filer {seed} (norm {nk}) not found")
-    gname = f"cofiling_{nk.replace(' ', '_')}"
+    gname = f"cofiling_{uuid.uuid4().hex[:12]}"
     with _d.session() as s:
-        try:
-            s.run("CALL gds.graph.drop($g, false) YIELD graphName", g=gname).consume()
-        except Exception:
-            pass
         s.run(
             "MATCH (x:Filer)-[:FILED_BY]-(:Filing {kind:'standard'})-[:FILED_IN]->(p:Proceeding) "
             "WITH x, p "
             "RETURN gds.graph.project($g, x, p) AS g", g=gname).consume()
-        louvain = [r.data() for r in s.run(
-            "CALL gds.louvain.stream($g) YIELD nodeId, communityId "
-            "WITH gds.util.asNode(nodeId) AS x, communityId "
-            "WHERE x:Filer AND x.norm_key = $nk "
-            "WITH communityId AS c RETURN c", g=gname, nk=nk)]
-        if not louvain:
-            s.run("CALL gds.graph.drop($g, false)", g=gname).consume()
-            raise HTTPException(404, "filer has no co-filing community")
-        comm = louvain[0]["c"]
-        members = [r.data() for r in s.run(
-            "CALL gds.louvain.stream($g) YIELD nodeId, communityId "
-            "WITH gds.util.asNode(nodeId) AS fx, communityId WHERE communityId = $c "
-            "CALL { WITH fx OPTIONAL MATCH (fx)-[:FILED_BY]-(:Filing {kind:'standard'})"
-            "-[:FILED_IN]->(p:Proceeding) WITH fx, count(DISTINCT p) AS dockets "
-            "RETURN dockets } "
-            "RETURN fx.norm_key AS norm_key, fx.canonical_name AS name, dockets "
-            "ORDER BY dockets DESC LIMIT $sz", g=gname, c=comm, sz=community_size)]
-        pr = [r.data() for r in s.run(
-            "CALL gds.pageRank.stream($g) YIELD nodeId, score "
-            "WITH gds.util.asNode(nodeId) AS x, score WHERE x:Filer "
-            "RETURN x.norm_key AS norm_key, score ORDER BY score DESC LIMIT $sz",
-            g=gname, sz=community_size)]
-        s.run("CALL gds.graph.drop($g, false)", g=gname).consume()
+        try:
+            louvain = [r.data() for r in s.run(
+                "CALL gds.louvain.stream($g) YIELD nodeId, communityId "
+                "WITH gds.util.asNode(nodeId) AS x, communityId "
+                "WHERE x:Filer AND x.norm_key = $nk "
+                "WITH communityId AS c RETURN c", g=gname, nk=nk)]
+            if not louvain:
+                raise HTTPException(404, "filer has no co-filing community")
+            comm = louvain[0]["c"]
+            members = [r.data() for r in s.run(
+                "CALL gds.louvain.stream($g) YIELD nodeId, communityId "
+                "WITH gds.util.asNode(nodeId) AS fx, communityId WHERE communityId = $c "
+                "CALL { WITH fx OPTIONAL MATCH (fx)-[:FILED_BY]-(:Filing {kind:'standard'})"
+                "-[:FILED_IN]->(p:Proceeding) WITH fx, count(DISTINCT p) AS dockets "
+                "RETURN dockets } "
+                "RETURN fx.norm_key AS norm_key, fx.canonical_name AS name, dockets "
+                "ORDER BY dockets DESC LIMIT $sz", g=gname, c=comm, sz=community_size)]
+            pr = [r.data() for r in s.run(
+                "CALL gds.pageRank.stream($g) YIELD nodeId, score "
+                "WITH gds.util.asNode(nodeId) AS x, score WHERE x:Filer "
+                "RETURN x.norm_key AS norm_key, score ORDER BY score DESC LIMIT $sz",
+                g=gname, sz=community_size)]
+        finally:
+            try:
+                s.run("CALL gds.graph.drop($g, false) YIELD graphName", g=gname).consume()
+            except Exception:
+                pass
     shared_counsel = q(
-        "MATCH (a:Filer)<-[:REPRESENTED_BY]-(f1:Filing {kind:'standard'})-"
-        "[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'})-[:REPRESENTED_BY]-"
-        "(f2:Filing {kind:'standard'})-[:REPRESENTED_BY]->(b:Filer) "
-        "WHERE a.norm_key = $nk AND b.norm_key <> $nk "
+        "MATCH (a:Filer {norm_key:$nk})<-[:FILED_BY]-(:Filing {kind:'standard'})"
+        "-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'})"
+        "<-[:REPRESENTED_BY]-(:Filing {kind:'standard'})-[:FILED_BY]->(b:Filer) "
+        "WHERE b.norm_key <> $nk AND lf.norm_key <> '' "
         "RETURN b.norm_key AS norm_key, b.canonical_name AS name, "
         "collect(DISTINCT lf.canonical_name) AS law_firms "
         "LIMIT 20", nk=nk)

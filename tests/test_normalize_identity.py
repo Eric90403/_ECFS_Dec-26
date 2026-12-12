@@ -33,10 +33,16 @@ def test_tmobile_nine_spellings_collapse_to_one():
 
 
 def test_tmobile_is_a_regression_on_the_old_v3_norm():
-    """v3's norm() produced six identities for these nine strings."""
-    from lib.entity_registry import norm as v3norm
-    old = {v3norm(n) for n in TMOBILE}
-    assert len(old) == 6, f"v3 norm baseline changed: {sorted(old)}"
+    """Legacy v3 norm() (lowercase + strip punct, no suffix drop) produced six identities."""
+    import re
+
+    def legacy_v3_norm(value: str) -> str:
+        s = (value or "").lower().replace("&", " and ")
+        s = re.sub(r"[^a-z0-9]+", " ", s)
+        return re.sub(r"\s+", " ", s).strip()
+
+    old = {legacy_v3_norm(n) for n in TMOBILE}
+    assert len(old) == 6, f"legacy v3 norm baseline changed: {sorted(old)}"
     assert len({identity_key(n, "Organization") for n in TMOBILE}) == 1
 
 

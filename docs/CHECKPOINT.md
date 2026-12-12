@@ -9,9 +9,12 @@ This file is the "start here" handoff for a fresh session. It is overwritten at 
 
 ## 1. One-line state
 
-**Moves 1, 2, and 3 are done, verified, and committed.** The Neo4j graph is **clean and not
-duplicated** (verified directly: 0 duplicate keys, 0 parallel edges, 34 constraints intact).
-All code is resident in `/home/eric/_ECFS_`. Nothing is running in the background.
+**Branch `cleanup/foundation-v1-v2` (2026-12-12):** Production foundation consolidated around
+**v1 (metadata + truth spine + unified identity) + Qdrant + v2 (issue/position enrichment)**.
+Broken `REPRESENTED_BY` Cypher queries and GDS graph collision/leak fixed in `load/research_api.py`
+and `queries/10-shared-counsel.cypher`. v3 deep-graph pipeline, `load_doc_graph.py`, `sandbox/`,
+and `fcc_doc_graph_triage/` archived cleanly to `archive/v3/` (via `git mv`, zero data deleted)
+for future surgical revival. `master` remains untouched at `184f50f`.
 
 ## 2. What was completed (2026-12-10 → 2026-12-12)
 

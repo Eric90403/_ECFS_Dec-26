@@ -1,0 +1,132 @@
+"""Offline unit tests for load/research_api.py query patterns and GDS cleanup."""
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi import HTTPException
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+# Stub secrets + Neo4j driver so importing research_api never needs pass/Neo4j.
+with patch("lib.secrets.load", return_value=None), \
+     patch("neo4j.GraphDatabase.driver", return_value=MagicMock()):
+    from load import research_api
+
+
+def test_rulemaking_dossier_counsel_uses_filed_in_and_represented_by():
+    queries = []
+
+    def fake_q(cypher, **params):
+        queries.append(cypher)
+        if "Rulemaking {key:$k}) RETURN" in cypher:
+            return [{"key": "rin:3060-AK00", "rin": "3060-AK00", "name": "Test"}]
+        return []
+
+    with patch.object(research_api, "q", side_effect=fake_q):
+        research_api.rulemaking_dossier("3060-AK00")
+
+    counsel_q = [c for c in queries if "law_firm" in c][0]
+    assert "<-[:FILED_IN]-(:Filing {kind:'standard'})-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'})" in counsel_q
+    assert "<-[:REPRESENTED_BY]-(:Filing)<-[:REPRESENTED_BY]-" not in counsel_q
+
+
+def test_filer_profile_lawfirms_and_no_dead_placeholder():
+    queries = []
+
+    def fake_q(cypher, **params):
+        queries.append(cypher)
+        if "STARTS WITH $nk" in cypher:
+            return [{"norm_key": "ACME", "name": "Acme Corp", "kind": None}]
+        return []
+
+    with patch.object(research_api, "q", side_effect=fake_q):
+        research_api.filer_profile("Acme Corp")
+
+    assert all("RETURN 0 AS unused" not in c for c in queries)
+    lf_q = [c for c in queries if "kind:'law_firm'" in c][0]
+    assert "<-[:FILED_BY]-(f:Filing {kind:'standard'})-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'})" in lf_q
+    repr_q = [c for c in queries if "lf:Filer)<-[:REPRESENTED_BY]" in c][0]
+    assert "-[:FILED_IN]->(p:Proceeding)" in repr_q
+
+
+def test_coalition_unique_gds_name_drops_on_error_and_fixes_shared_counsel():
+    dropped = []
+    projected = []
+
+    class FakeSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def run(self, cypher, **params):
+            res = MagicMock()
+            if "gds.graph.project" in cypher:
+                projected.append(params["g"])
+            elif "gds.graph.drop" in cypher:
+                dropped.append(params["g"])
+            elif "gds.louvain.stream" in cypher:
+                raise RuntimeError("boom")
+            return res
+
+    fake_driver = MagicMock()
+    fake_driver.session.return_value = FakeSession()
+
+    with patch.object(research_api, "_d", fake_driver), \
+         patch.object(research_api, "q", return_value=[{"ok": 1}]):
+        with pytest.raises(RuntimeError, match="boom"):
+            research_api.coalition("Microsoft")
+        with pytest.raises(RuntimeError, match="boom"):
+            research_api.coalition("Microsoft")
+
+    assert len(projected) == 2
+    assert projected[0] != projected[1], "concurrent calls must not share a GDS graph name"
+    assert dropped == projected, "GDS projection must always be dropped in finally"
+
+
+def test_coalition_shared_counsel_uses_filed_by_for_clients():
+    queries = []
+
+    class FakeResult:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def __iter__(self):
+            for r in self._rows:
+                m = MagicMock()
+                m.data.return_value = r
+                yield m
+
+        def consume(self):
+            return None
+
+    class FakeSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def run(self, cypher, **params):
+            if "WITH communityId AS c RETURN c" in cypher:
+                return FakeResult([{"c": 7}])
+            return FakeResult([])
+
+    def fake_q(cypher, **params):
+        queries.append(cypher)
+        if "RETURN 1 AS ok" in cypher:
+            return [{"ok": 1}]
+        return []
+
+    fake_driver = MagicMock()
+    fake_driver.session.return_value = FakeSession()
+
+    with patch.object(research_api, "_d", fake_driver), \
+         patch.object(research_api, "q", side_effect=fake_q):
+        research_api.coalition("Microsoft")
+
+    sc_q = [c for c in queries if "law_firm" in c][0]
+    assert "<-[:FILED_BY]-(:Filing {kind:'standard'})-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'})<-[:REPRESENTED_BY]-(:Filing {kind:'standard'})-[:FILED_BY]->(b:Filer)" in sc_q
