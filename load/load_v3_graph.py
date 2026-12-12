@@ -159,6 +159,8 @@ def load_filing(b):
         "status": m.get("review_status", "unresolved"),
         "confidence": m.get("confidence"), "method": m.get("method"),
         "canonical_id": m.get("canonical_id"),
+        "filer_name_raw": d.get("filer"), "id_submission": sid,
+        "as_of": d.get("date"),
     } for m in mentions])
     bedge("HAS_MENTION", "FDG3Document", "doc_id", "FDG3Mention", "mention_id",
           [{"from_id": doc_id, "to_id": m["mention_id"]} for m in mentions])
