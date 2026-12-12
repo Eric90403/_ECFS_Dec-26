@@ -61,15 +61,56 @@ def is_junk(name: str) -> bool:
     n = (name or "").strip()
     return bool(JUNK.match(n) or FRAGMENT.match(n))
 
-# Sources that reliably carry a firm's canonical identity, in priority order.
-PRIORITY = (
-    ("en.wikipedia.org", 0),
-    (".gov", 3),
-    ("linkedin.com", 4),
-    ("bloomberg.com", 4),
-    ("chambers", 4),
-    ("law360", 4),
+# Identity evidence ranks in this order. Wikipedia carries the canonical name,
+# founding, headquarters AND the rename/merger history; the firm's own site is
+# next. Directories, social and aggregators are last — they are never the best
+# source for identity, and the first run picked Yelp and Facebook pages for
+# firms that had no Wikipedia entry.
+PROMOTE = (("en.wikipedia.org", 0), (".gov", 3))
+MID = ("chambers.com", "law360.com", "legal500.com")
+DEMOTE = (
+    "yelp.com", "facebook.com", "twitter.com", "x.com", "linkedin.com",
+    "instagram.com", "youtube.com", "martindale.com", "lawyers.com", "avvo.com",
+    "justia.com", "findlaw.com", "bcgsearch.com", "legistorm.com",
+    "lawcrossing.com", "usnews.com", "indeed.com", "glassdoor.com",
+    "bloomberg.com", "zoominfo.com", "dnb.com", "bizapedia.com",
+    "opencorporates.com", "pitchbook.com", "crunchbase.com", "wikipedia.org/wiki/List",
 )
+
+
+def _url_rank(u: str) -> int:
+    lu = (u or "").lower()
+    for pat, rank in PROMOTE:
+        if pat in lu:
+            return rank
+    for pat in DEMOTE:
+        if pat in lu:
+            return 8
+    for pat in MID:
+        if pat in lu:
+            return 4
+    return 2  # unknown domain — most likely the firm's own site
+
+
+def _page_slug(u: str) -> str:
+    """fc.py's filename slug for a URL."""
+    return u.split("//")[-1].replace("/", "_")[:80]
+
+
+def _index_disk(outdir: Path) -> dict:
+    """slug -> Path for every page on disk — the authoritative record.
+
+    fc.py names files '{i:03d}-{slug}.md' and the index restarts at 0 on every
+    batch run, so the numeric prefix is NOT stable across runs and must be
+    stripped before matching.
+    """
+    idx = {}
+    for p in outdir.glob("*.md"):
+        nm = p.name
+        cut = nm.find("-")
+        if cut != -1:
+            idx[nm[cut + 1:]] = p
+    return idx
 
 
 def _state(name: str, default):
@@ -84,13 +125,6 @@ def _save(name: str, obj):
     tmp = OUT / (name + ".tmp")
     tmp.write_text(json.dumps(obj, indent=1))
     tmp.replace(OUT / name)
-
-
-def _url_rank(u: str) -> int:
-    for pat, rank in PRIORITY:
-        if pat in u:
-            return rank
-    return 2  # unknown but non-priority: better than social, worse than wiki
 
 
 # ---------------------------------------------------------------- harvest
@@ -192,32 +226,29 @@ def cmd_search(args):
 # ---------------------------------------------------------------- scrape
 
 def cmd_scrape(args):
-    """Batch-scrape the top URLs per firm. Prefers wikipedia + official site."""
+    """Batch-scrape one high-priority URL per firm.
+
+    Disk is the source of truth: pages.json is rebuilt from what is actually on
+    disk every run, so a stale filename from an earlier batch can never be
+    reported as captured. Batched in chunks so each job finishes inside the
+    poll window — one 796-URL batch only returned 238 pages.
+    """
     search = _state("search.json", None)
     if not search:
         sys.exit("run `search` first")
-    pages = _state("pages.json", {})
     outdir = OUT / "pages"
     outdir.mkdir(parents=True, exist_ok=True)
 
-    def _fc_name(u):
-        """fc.py's filename for a URL: '{i:03d}-{slug}.md'."""
-        return "-" + u.split("//")[-1].replace("/", "_")[:80] + ".md"
-
-    # One URL per firm: the highest-priority result. If we already hold the page
-    # from an earlier run, record it and move on — never re-spend credits.
-    on_disk = {p.name: p for p in outdir.glob("*.md")}
-    want = {}
+    disk = _index_disk(outdir)
+    pages, want = {}, {}
     for name, rec in search.items():
-        if name in pages:
-            continue
         for r in rec["results"]:
             u = r["url"]
-            hit = next((p for fn, p in on_disk.items() if fn.endswith(_fc_name(u))), None)
+            hit = disk.get(_page_slug(u) + ".md")
             if hit:
                 pages[name] = {"url": u, "file": hit.name, "chars": hit.stat().st_size}
-                break
-            want[name] = u
+            else:
+                want[name] = u
             break
     _save("pages.json", pages)
 
@@ -228,27 +259,26 @@ def cmd_scrape(args):
         print(f"scrape: nothing to fetch ({len(pages)} firms already have a page)")
         return
 
-    urls = [u for _, u in todo]
-    cmd = [sys.executable, str(FC), "batch", *urls, "--formats", "markdown",
-           "--out-dir", str(outdir)]
-    print(f"scrape: batch of {len(urls)} URLs ...")
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
-    if p.returncode != 0:
-        sys.exit(f"batch scrape failed: {(p.stderr or p.stdout)[-400:]}")
+    chunk = getattr(args, "batch_size", 0) or 100
+    print(f"scrape: {len(todo)} firms to fetch, in batches of {chunk}")
+    for i in range(0, len(todo), chunk):
+        part = todo[i:i + chunk]
+        urls = [u for _, u in part]
+        cmd = [sys.executable, str(FC), "batch", *urls, "--formats", "markdown",
+               "--out-dir", str(outdir)]
+        print(f"  batch {i // chunk + 1}: {len(urls)} URLs ...")
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+        if p.returncode != 0:
+            print(f"    FAILED: {(p.stderr or p.stdout)[-200:]}")
+            continue
+        disk = _index_disk(outdir)
+        for name, u in part:
+            hit = disk.get(_page_slug(u) + ".md")
+            if hit:
+                pages[name] = {"url": u, "file": hit.name, "chars": hit.stat().st_size}
+        _save("pages.json", pages)
 
-    # fc.py writes "{i:03d}-{slug}.md" where slug = url.split("//")[-1].replace("/","_")[:80]
-    on_disk = {p.name: p for p in outdir.glob("*.md")}
-    got = 0
-    for name, u in todo:
-        target = "-" + u.split("//")[-1].replace("/", "_")[:80] + ".md"
-        hit = next((p for fn, p in on_disk.items() if fn.endswith(target)), None)
-        if hit:
-            pages[name] = {"url": u, "file": hit.name, "chars": hit.stat().st_size}
-            got += 1
-        else:
-            print(f"    no page returned for {name!r}")
-    _save("pages.json", pages)
-    print(f"scrape: {got}/{len(todo)} pages captured (~{len(urls)} credits)")
+    print(f"scrape: {len(pages)}/{len(search)} firms have a page")
     print(f"        -> {OUT / 'pages.json'}")
 
 
