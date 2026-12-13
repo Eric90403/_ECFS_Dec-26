@@ -246,17 +246,20 @@ def cmd_scrape(args):
     pages: dict[str, dict] = {}
     want_by_url: dict[str, list[str]] = {}
     for nk, rec in search.items():
-        if args.tier != "all" and rec.get("tier") != int(args.tier):
-            continue
+        in_tier = (args.tier == "all" or rec.get("tier") == int(args.tier))
         for r in rec.get("results") or []:
             u = r["url"]
             hit = disk.get(_page_slug(u) + ".md")
             if hit:
                 pages[nk] = {"url": u, "file": hit.name, "chars": hit.stat().st_size}
-            else:
+            elif in_tier:
                 want_by_url.setdefault(u, []).append(nk)
             break
     _save_json("pages.json", pages)
+
+    if getattr(args, "reindex_only", False):
+        print(f"reindex: {len(pages):,}/{len(search):,} searched filers matched on disk -> {OUT / 'pages.json'}")
+        return
 
     urls_todo = list(want_by_url.keys())
     if args.limit:
@@ -273,7 +276,11 @@ def cmd_scrape(args):
         print(f"  batch {i // chunk + 1}/{(len(urls_todo) + chunk - 1) // chunk}: {len(part)} URLs ...", flush=True)
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         if p.returncode != 0:
-            print(f"    FAILED: {(p.stderr or p.stdout)[-200:]}", flush=True)
+            err = (p.stderr or p.stdout)[-200:]
+            print(f"    FAILED: {err}", flush=True)
+            if "0 left" in err or "credits" in err.lower() or "402" in err:
+                print("    stopping: Firecrawl credits exhausted", flush=True)
+                break
             continue
         disk = _index_disk(outdir)
         for u in part:
@@ -314,6 +321,7 @@ def main() -> int:
         sp.add_argument("--limit", type=int, default=0)
         sp.add_argument("--workers", type=int, default=6)
         sp.add_argument("--batch-size", type=int, default=100)
+        sp.add_argument("--reindex-only", action="store_true")
         sp.set_defaults(fn=fn)
     a = ap.parse_args()
     a.fn(a)
