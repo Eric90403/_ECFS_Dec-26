@@ -55,12 +55,13 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
   (W12), dotted legal suffixes + `PLLC` folded, and 73 verified duplicate/M&A
   firms merged into modern successors (e.g. Dow Lohnes → Cooley LLP), with
   original raw ECFS strings preserved on `REPRESENTED_BY.filer_name_raw`.
-- **Standard-filer Firecrawl dedupe in progress (P1.3):** 32,430 standard
-  non-law-firm `:Filer` nodes are being verified via `tools/verify_filers.py`
-  (Tier 1 orgs + Tier 2 multi-filing active). Until synthesis merges land,
-  expect occasional spelling variants and prolific individual commenters (e.g.
-  RF-health filers) in raw top-filer counts — weight multi-docket organizations
-  and represented parties (`REPRESENTED_BY`) accordingly.
+- **Standard-filer identity cleaned (P1.3, Tier 1+2 complete):** 14,381 org
+  and multi-filing standard `:Filer` nodes verified via Firecrawl (9,280 pages
+  captured) and 112 verified duplicate/rebrand/truncation merges applied
+  (e.g. Clear Channel/iHeart, NCTA, News Media Alliance, Ion/Paxson, NPR,
+  SBC/AT&T, NTCA, Scripps, CTA/CEA). Prolific individual commenters (e.g.
+  RF-health filers) still appear in raw filing counts — weight multi-docket
+  organizations and represented parties (`REPRESENTED_BY`) accordingly.
 - **Heuristic rule-amendment join (W5):** `RuleSection-[:AMENDED_BY]->Document`
   joins on `(part, publication_date)`; 109 ambiguous cases were skipped rather
   than guessed.

@@ -20,17 +20,17 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
    - Built `tools/synthesize_lawfirms.py`, reviewed 797 Firecrawl pages, and
      applied 73 verified merges (1,127 edges moved; modern successors preserved
      e.g. Dow Lohnes → Cooley LLP).
-3. **P1.3 — Standard-filing `:Filer` deduplication: IN PROGRESS (`16e8746`)**
+3. **P1.3 — Standard-filing `:Filer` deduplication: TIER 1+2 DONE (`c241029`)**
    - Express filings purged end-to-end (D74/W13: 317,273 express Filings +
-     165,432 express-only Filers removed; 32,430 standard non-law-firm Filers
-     remain).
-   - `tools/verify_filers.py` running in background across Tier 1 (3,312
-     org-like, search 100% done, scraping in progress) → Tier 2 (11,069
-     multi-filing), with Tier 3 (18,049 single-filing) optional before the
-     **2026-12-20** Firecrawl credit reset.
-   - Next: synthesize captured `:Filer` evidence + deterministic v2/`identity_key`
-     clusters into `aliases.csv`, resolve `docs/DISPLAY_NAME_CANDIDATES.csv`,
-     and apply via `load/apply_aliases.py`.
+     165,432 express-only Filers removed).
+   - `tools/verify_filers.py` searched **100% of Tier 1 orgs (3,312) and
+     Tier 2 multi-filing filers (11,069)** and scraped **9,280** pages (416 MB)
+     before exhausting the monthly 100k Firecrawl quota.
+   - `tools/synthesize_filers.py` + `aliases.csv` + `load/apply_aliases.py`
+     applied **112** curated merges (403 edges moved; 0 orphans).
+   - Optional after **2026-12-20** credit reset: finish remaining ~5 Tier 2
+     scrape batches + Tier 3 single-filing filers (18,049) and resolve
+     `docs/DISPLAY_NAME_CANDIDATES.csv`.
 
 ## P2 — V2 Structured Policy Enrichment (`25-110` & Priority Dockets): PILOT DONE (`5f8081c`)
 
