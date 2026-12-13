@@ -1,0 +1,765 @@
+# Cross-Docket Spectrum Band Taxonomy (<=3 levels, anchored to 47 CFR § 2.106)
+# Level 1: Macro Spectrum Ranges (Sub-1 GHz, Lower Mid-Band, Upper Mid-Band, High Mid-Band, mmWave)
+# Level 2: Named Commercial, Broadcast & NTIA Federal-Review Bands (ZERO pairwise MHz overlap;
+#          paired/non-contiguous bands carry explicit `sub_ranges: [[lo, hi], ...]`)
+# Level 3: Exact 47 CFR § 2.106 US Allocation Table slices (auto-linked via lib.taxonomy.band_overlaps_slice
+#          from /mnt/data/_ECFS_/raw/allocations/parsed/us_allocations_2_106.jsonl)
+version: "1.0"
+facet: spectrum_bands
+certification_status: certified
+owner: Eric
+last_updated: "2026-12-13"
+
+terms:
+  # ============================================================================
+  # LEVEL 1 — MACRO SPECTRUM RANGES
+  # ============================================================================
+  - id: sub-1ghz
+    preferred_label: "Sub-1 GHz (Low-Band)"
+    parent: null
+    min_mhz: 0.0
+    max_mhz: 1000.0
+    synonyms:
+      - "Sub-1 GHz"
+      - "Low-Band"
+      - "Below 1 GHz"
+      - "VHF/UHF"
+    scope_note: "All radio spectrum below 1000 MHz, prized for wide-area propagation, building penetration, broadcast TV/AM/FM, public safety, and emerging D2D/NTN coverage."
+    does_not_include: "L-Band (1–2 GHz) or any spectrum at or above 1000 MHz."
+    status: certified
+    review_notes: "Primary North Star benchmark rollup (includes 470-608 MHz UHF TV, VHF TV, AM/FM, 600/700/800/900 MHz, Little LEO). Certified 2026-12-13."
+
+  - id: lower-mid-band
+    preferred_label: "Lower Mid-Band (1–3 GHz)"
+    parent: null
+    min_mhz: 1000.0
+    max_mhz: 3000.0
+    synonyms:
+      - "Lower Mid-Band"
+      - "1-3 GHz"
+      - "L/S Band"
+    scope_note: "Spectrum from 1000 MHz to 3000 MHz covering core cellular PCS/AWS/2.5 GHz bands, GPS/RNSS, MSS L-/S-band & Big LEO/2 GHz MSS satellite allocations, 1675–1695 MHz D2D, 2.4 GHz ISM, and OBBBA 2.7–2.9 GHz federal study spectrum."
+    does_not_include: "Sub-1 GHz bands (<1000 MHz) or Upper Mid-Band (>=3000 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: upper-mid-band
+    preferred_label: "Upper Mid-Band (3–7.125 GHz)"
+    parent: null
+    min_mhz: 3000.0
+    max_mhz: 7125.0
+    synonyms:
+      - "Upper Mid-Band"
+      - "3-7 GHz"
+      - "Mid-Band 5G"
+    scope_note: "Prime high-capacity 5G, shared-spectrum (CBRS/3.45 GHz), Lower & Upper C-Band, 4.4–4.94 GHz federal study band, 4.9 GHz Public Safety, 5.9 GHz ITS, unlicensed 5/6 GHz Wi-Fi, and Lower 3 GHz DoD radar spectrum."
+    does_not_include: "Lower Mid-Band (<3000 MHz) or 7.125 GHz+ High Mid-Band (>=7125 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: high-mid-band
+    preferred_label: "High Mid-Band / Centimeter Wave (7.125–24 GHz)"
+    parent: null
+    min_mhz: 7125.0
+    max_mhz: 24000.0
+    synonyms:
+      - "7-24 GHz"
+      - "FR3"
+      - "Centimeter Wave"
+      - "Upper Mid-Band 6G"
+    scope_note: "Spectrum from 7.125 GHz to 24 GHz spanning OBBBA NTIA study band (7.125–7.4 GHz), OBBBA auction-excluded federal 7.4–8.4 GHz, 12 GHz Ku-band, 12.7 GHz 6G/mobile, and 17–24 GHz satellite bands."
+    does_not_include: "Bands below 7.125 GHz or mmWave bands at or above 24 GHz."
+    status: certified
+    review_notes: "Reflects P.L. 119-21 (OBBBA) split at 7.4 GHz. Certified 2026-12-13."
+
+  - id: mmwave
+    preferred_label: "Millimeter Wave / mmWave (>24 GHz)"
+    parent: null
+    min_mhz: 24000.0
+    max_mhz: null
+    synonyms:
+      - "mmWave"
+      - "Millimeter Wave"
+      - "Upper Microwave"
+      - "Spectrum Frontiers"
+      - "FR2"
+    scope_note: "Very high-frequency spectrum at and above 24 GHz used for Part 30 UMFUS 5G, Lower 37 GHz co-primary Federal/Non-Federal sharing, 42 GHz shared/satellite, Ka/V-band satellite links, and backhaul."
+    does_not_include: "Centimeter-wave / FR3 bands below 24 GHz."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  # ============================================================================
+  # LEVEL 2 — SUB-1 GHz BANDS (PRIMARY FOCUS: 470-608 MHz UHF TV)
+  # ============================================================================
+  - id: am-broadcast
+    preferred_label: "AM Radio Broadcast Band (535–1705 kHz)"
+    parent: sub-1ghz
+    min_mhz: 0.535
+    max_mhz: 1.705
+    cfr_parts: ["73"]
+    synonyms:
+      - "AM Radio"
+      - "AM Broadcast"
+      - "Medium Wave"
+      - "535-1705 kHz"
+    scope_note: "Non-Federal Primary AM audio broadcasting band (535–1705 kHz) governed by Part 73."
+    does_not_include: "FM Radio (88–108 MHz) or VHF/UHF Television."
+    status: certified
+    review_notes: "Added for Part 73 audio broadcast coverage (4,132 FR docs / 153 ECFS proceedings cover AM/FM). Certified 2026-12-13."
+
+  - id: vhf-tv-broadcast
+    preferred_label: "VHF Television Band (Ch. 2–13: 54–72, 76–88, 174–216 MHz)"
+    parent: sub-1ghz
+    min_mhz: 54.0
+    max_mhz: 216.0
+    sub_ranges:
+      - [54.0, 72.0]
+      - [76.0, 88.0]
+      - [174.0, 216.0]
+    cfr_parts: ["73", "74"]
+    synonyms:
+      - "VHF TV"
+      - "Low-VHF"
+      - "High-VHF"
+      - "TV Channels 2-6"
+      - "TV Channels 7-13"
+    scope_note: "Low-VHF (54–72, 76–88 MHz) and High-VHF (174–216 MHz) television broadcast channels governed by Parts 73 and 74."
+    does_not_include: "FM Radio (88–108 MHz), UHF Television (470–608 MHz), or Sub-1 GHz Little LEO MSS (137–150.05 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: fm-broadcast
+    preferred_label: "FM Radio Broadcast Band (88–108 MHz)"
+    parent: sub-1ghz
+    min_mhz: 88.0
+    max_mhz: 108.0
+    cfr_parts: ["73", "74"]
+    synonyms:
+      - "FM Radio"
+      - "FM Broadcast"
+      - "88-108 MHz"
+    scope_note: "Non-Federal Primary FM audio broadcasting band (88–108 MHz) under Part 73/74, adjacent to Low-VHF TV Channel 6 (82–88 MHz)."
+    does_not_include: "VHF Television (54–72, 76–88, 174–216 MHz) or AM Broadcast (535–1705 kHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-sub1ghz-mss-little-leo
+    preferred_label: "Sub-1 GHz MSS / Little LEO (137–138, 148–150.05, 400.15–401 MHz)"
+    parent: sub-1ghz
+    min_mhz: 137.0
+    max_mhz: 401.0
+    sub_ranges:
+      - [137.0, 138.0]
+      - [148.0, 150.05]
+      - [400.15, 401.0]
+    cfr_parts: ["25"]
+    synonyms:
+      - "Little LEO"
+      - "VHF/UHF MSS"
+      - "137-138 MHz"
+      - "148-150.05 MHz"
+      - "400.15-401 MHz"
+    scope_note: "Sub-1 GHz Non-Geostationary Mobile-Satellite Service (Little LEO) allocations for narrowband IoT, telemetry, and messaging under Part 25."
+    does_not_include: "Big LEO / L-Band / S-Band / 2 GHz MSS (>=1525 MHz) or Secondary SCS overlays in 600/700/800 MHz."
+    status: certified
+    review_notes: "Anchors the decade-long sub-1 GHz LEO/MSS/NTN trajectory. Certified 2026-12-13."
+
+  - id: uhf-tv-470-608
+    preferred_label: "UHF Television Band (470–608 MHz)"
+    parent: sub-1ghz
+    priority: primary_focus
+    min_mhz: 470.0
+    max_mhz: 608.0
+    cfr_parts: ["22", "73", "74", "90"]
+    allocations_2_106_slices:
+      - "470-512 MHz"
+      - "512-608 MHz"
+    synonyms:
+      - "470-608 MHz"
+      - "UHF TV"
+      - "UHF Television"
+      - "TV Channels 14-36"
+      - "Post-Repack UHF Broadcast Band"
+      - "Core TV Band"
+    scope_note: "Core U.S. UHF television broadcast band (TV Channels 14–36) governed by Parts 73/74, comprising 470–512 MHz (shared with Part 22/90 T-Band Land Mobile per NG66/NG149) and 512–608 MHz (Primary Non-Federal BROADCASTING per NG5/NG14/NG115/NG149)."
+    does_not_include: "VHF TV (Ch. 2–13), Channel 37 (608–614 MHz Radio Astronomy/WMTS), or the cleared 600 MHz wireless band (614–698 MHz)."
+    status: certified
+    review_notes: "Owner's current #1 focus band. § 2.106 splits at 512 MHz (470-512 T-Band sharing vs. 512-608 broadcast-only primary). Certified 2026-12-13."
+
+  - id: ch37-608-614
+    preferred_label: "TV Channel 37 / WMTS & Radio Astronomy (608–614 MHz)"
+    parent: sub-1ghz
+    min_mhz: 608.0
+    max_mhz: 614.0
+    cfr_parts: ["95"]
+    allocations_2_106_slices:
+      - "608-614 MHz"
+    synonyms:
+      - "608-614 MHz"
+      - "Channel 37"
+      - "WMTS"
+    scope_note: "Shared Federal/Non-Federal Primary Radio Astronomy and Land Mobile (Wireless Medical Telemetry Service) guard band immediately above 470–608 MHz UHF TV (US74, US246)."
+    does_not_include: "UHF TV broadcast channels 14–36 (470–608 MHz) or 600 MHz wireless (614–698 MHz)."
+    status: certified
+    review_notes: "Adjacent to 470-608 MHz; key interference-protection boundary. Certified 2026-12-13."
+
+  - id: band-600mhz
+    preferred_label: "600 MHz Band (614–698 MHz)"
+    parent: sub-1ghz
+    min_mhz: 614.0
+    max_mhz: 698.0
+    cfr_parts: ["15", "25", "27", "74"]
+    allocations_2_106_slices:
+      - "614-698 MHz"
+    synonyms:
+      - "600 MHz"
+      - "614-698 MHz"
+      - "Broadcast Incentive Auction Band"
+      - "3GPP Band 71"
+    scope_note: "Former UHF TV channels 38–51 reallocated via the Broadcast Incentive Auction (Docket 12-268) to Primary Fixed/Mobile (Part 27), unlicensed Part 15/wireless mics, and Secondary Mobile-Satellite (SCS/D2D under Part 25, NG33A)."
+    does_not_include: "Retained UHF TV band (470–608 MHz) or 700 MHz band (698–806 MHz)."
+    status: certified
+    review_notes: "Prime North Star benchmark band: Broadcast -> Exclusive Mobile -> Secondary MSS/SCS (NTN). Certified 2026-12-13."
+
+  - id: band-700mhz
+    preferred_label: "700 MHz Band (698–806 MHz)"
+    parent: sub-1ghz
+    min_mhz: 698.0
+    max_mhz: 806.0
+    cfr_parts: ["25", "27", "90"]
+    synonyms:
+      - "700 MHz"
+      - "698-806 MHz"
+      - "DTV Transition Band"
+      - "FirstNet Band 14"
+    scope_note: "Commercial wireless (Part 27), public safety broadband (FirstNet / Part 90), and Secondary SCS Mobile-Satellite spectrum cleared during the DTV transition."
+    does_not_include: "600 MHz (614–698 MHz) or 800 MHz Cellular/SMR (806–894 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-800-850mhz
+    preferred_label: "800/850 MHz Cellular & SMR Band (806–894 MHz)"
+    parent: sub-1ghz
+    min_mhz: 806.0
+    max_mhz: 894.0
+    cfr_parts: ["22", "25", "90"]
+    synonyms:
+      - "800 MHz"
+      - "850 MHz"
+      - "Cellular Band"
+      - "SMR"
+      - "806-894 MHz"
+    scope_note: "Legacy Part 22 Cellular Radiotelephone (824–849 / 869–894 MHz, incl. 2026 drone-use reform), Part 90 Public Safety/SMR (806–824 / 851–869 MHz), and Secondary SCS Mobile-Satellite allocations."
+    does_not_include: "700 MHz (698–806 MHz) or 900 MHz band (894–960 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-900mhz
+    preferred_label: "900 MHz Band (894–960 MHz, incl. 902–928 MHz)"
+    parent: sub-1ghz
+    min_mhz: 894.0
+    max_mhz: 960.0
+    cfr_parts: ["15", "22", "24", "90", "97"]
+    synonyms:
+      - "900 MHz"
+      - "902-928 MHz"
+      - "896-901/935-940 MHz"
+      - "900 MHz ISM / LMS"
+    scope_note: "Includes 896–901/935–940 MHz broadband/narrowband Part 90 enterprise LTE and 902–928 MHz Federal Radiolocation / Part 15 ISM / Part 90 LMS (central to WT Docket 25-110 PNT)."
+    does_not_include: "800/850 MHz Cellular/SMR (<894 MHz) or L-Band (>=1000 MHz)."
+    status: certified
+    review_notes: "Directly anchors WT Docket 25-110 (NextNav / 902-928 MHz PNT) and 2026 896-901/935-940 MHz allocation history. Certified 2026-12-13."
+
+  # ============================================================================
+  # LEVEL 2 — LOWER MID-BAND (1–3 GHz) — NON-OVERLAPPING SUB-RANGES
+  # ============================================================================
+  - id: band-1300mhz-ntia
+    preferred_label: "1.3 GHz Federal Radar Band (1300–1350 MHz)"
+    parent: lower-mid-band
+    ntia_review: true
+    min_mhz: 1300.0
+    max_mhz: 1350.0
+    cfr_parts: ["87"]
+    synonyms:
+      - "1.3 GHz"
+      - "1300-1350 MHz"
+      - "L-Band Radar"
+    scope_note: "Federal Primary Aeronautical Radionavigation / Radiolocation band within the 1.3–10.5 GHz OBBBA study envelope evaluated by NTIA/DoD for potential sharing or relocation."
+    does_not_include: "Commercial L-Band MSS (1525–1559 / 1626.5–1675 MHz) or AWS-1/3 (1695–1780 MHz)."
+    status: certified
+    review_notes: "NTIA federal-review candidate band. Certified 2026-12-13."
+
+  - id: band-lband-mss
+    preferred_label: "L-Band MSS / Ligado (1525–1559, 1626.5–1675 MHz)"
+    parent: lower-mid-band
+    min_mhz: 1525.0
+    max_mhz: 1675.0
+    sub_ranges:
+      - [1525.0, 1559.0]
+      - [1626.5, 1675.0]
+    cfr_parts: ["25", "27"]
+    synonyms:
+      - "L-Band"
+      - "L-Band MSS"
+      - "1525-1559 MHz"
+      - "1626.5-1660.5 MHz"
+      - "Ligado L-Band"
+    scope_note: "Paired Mobile-Satellite Service (MSS) and Ancillary Terrestrial Component (ATC) spectrum flanking GPS/RNSS."
+    does_not_include: "GPS/RNSS (1559–1610 MHz), Big LEO MSS (1610–1626.5 MHz), 1675–1695 MHz Federal/D2D band, or AWS bands (>=1695 MHz)."
+    status: certified
+    review_notes: "Uses sub_ranges so GPS (1559-1610) and Big LEO (1610-1626.5) are cleanly excluded. Certified 2026-12-13."
+
+  - id: band-gps-rnss
+    preferred_label: "GPS / RNSS Core Navigation Band (1559–1610 MHz)"
+    parent: lower-mid-band
+    min_mhz: 1559.0
+    max_mhz: 1610.0
+    cfr_parts: ["25", "87"]
+    synonyms:
+      - "GPS L1"
+      - "1559-1610 MHz"
+      - "RNSS"
+      - "GNSS L1"
+    scope_note: "Primary Aeronautical Radionavigation and Radionavigation-Satellite Service (GPS L1 / GNSS) band central to PNT resilience and adjacent-band interference disputes."
+    does_not_include: "Adjacent L-Band MSS (1525–1559 / 1626.5–1675 MHz) or Big LEO MSS (1610–1626.5 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-big-leo-sband-mss
+    preferred_label: "Big LEO & S-Band MSS (1610–1626.5, 2483.5–2500 MHz)"
+    parent: lower-mid-band
+    min_mhz: 1610.0
+    max_mhz: 2500.0
+    sub_ranges:
+      - [1610.0, 1626.5]
+      - [2483.5, 2500.0]
+    cfr_parts: ["25"]
+    synonyms:
+      - "Big LEO"
+      - "1610-1626.5 MHz"
+      - "2483.5-2500 MHz"
+      - "Globalstar / Iridium MSS"
+    scope_note: "Dedicated Part 25 Big LEO Mobile-Satellite Service allocations (Iridium / Globalstar L- and S-band uplink/downlink)."
+    does_not_include: "GPS/RNSS (1559–1610 MHz), Ligado L-Band MSS, 2 GHz MSS/AWS-4, 2.4 GHz ISM (2400–2483.5 MHz), or 2.5 GHz EBS/BRS."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-1675-1695-d2d
+    preferred_label: "1675–1695 MHz & 2020–2025 MHz Federal / D2D Auction Bands"
+    parent: lower-mid-band
+    ntia_review: true
+    min_mhz: 1675.0
+    max_mhz: 2025.0
+    sub_ranges:
+      - [1675.0, 1695.0]
+      - [2020.0, 2025.0]
+    cfr_parts: ["25", "27"]
+    synonyms:
+      - "1675-1680 MHz"
+      - "1675-1695 MHz"
+      - "2020-2025 MHz"
+      - "WT 26-284"
+      - "GN 26-281"
+      - "NOAA GOES Downlink Band"
+    scope_note: "25 MHz of prime lower mid-band spectrum (Federal meteorological/NOAA 1675–1695 MHz plus 2020–2025 MHz) identified by NTIA in Feb 2026 under OBBBA and proposed by FCC 26-70 FNPRM (Oct 2026, WT Docket 26-284 / GN 26-281) for auction for terrestrial, Direct-to-Device (D2D), or hybrid commercial service."
+    does_not_include: "L-Band MSS (<1675 MHz), AWS-1/3 (1695–1780 MHz), or 2 GHz MSS/AWS-4 (2000–2020 / 2180–2200 MHz)."
+    status: certified
+    review_notes: "Added from primary Oct 2026 FCC 26-70 FNPRM & Feb 2026 NTIA OBBBA notification. Certified 2026-12-13."
+
+  - id: band-aws
+    preferred_label: "AWS-1 & AWS-3 Commercial Wireless Bands (1695–1780, 2110–2180 MHz)"
+    parent: lower-mid-band
+    min_mhz: 1695.0
+    max_mhz: 2180.0
+    sub_ranges:
+      - [1695.0, 1780.0]
+      - [2110.0, 2180.0]
+    cfr_parts: ["27"]
+    synonyms:
+      - "AWS"
+      - "AWS-1"
+      - "AWS-3"
+      - "1695-1780 MHz"
+      - "2110-2180 MHz"
+    scope_note: "Part 27 Advanced Wireless Services terrestrial mobile bands (AWS-1 and AWS-3, including federal relocation/sharing transitions in 1695–1780 MHz and the June 2026 NDAA AWS-3 re-auction)."
+    does_not_include: "1675–1695 MHz, Federal 1780–1850 MHz, PCS/H-Block (1850–2000 MHz), or 2 GHz MSS / AWS-4 (2000–2020 / 2180–2200 MHz, use band-2ghz-mss-aws4)."
+    status: certified
+    review_notes: "Split cleanly from 2 GHz MSS / AWS-4 following SpaceX-EchoStar (DA 26-471) and June 2026 AWS-3 re-auction. Certified 2026-12-13."
+
+  - id: band-pcs
+    preferred_label: "PCS / H-Block Band (1850–2000 MHz)"
+    parent: lower-mid-band
+    min_mhz: 1850.0
+    max_mhz: 2000.0
+    cfr_parts: ["24", "25", "27"]
+    synonyms:
+      - "PCS"
+      - "1.9 GHz"
+      - "1850-1995 MHz"
+      - "1995-2000 MHz"
+      - "H-Block"
+    scope_note: "Broadband Personal Communications Service (Part 24), H-Block (1915–1920 / 1995–2000 MHz, Part 27, incl. SpaceX-EchoStar assignment), and Secondary SCS Mobile-Satellite (Part 25) allocations."
+    does_not_include: "AWS-1/3 bands, 2 GHz MSS/AWS-4 (2000–2020 MHz), or 2.4 GHz ISM."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-2ghz-mss-aws4
+    preferred_label: "2 GHz MSS / AWS-4 Band (2000–2020, 2180–2200 MHz)"
+    parent: lower-mid-band
+    min_mhz: 2000.0
+    max_mhz: 2200.0
+    sub_ranges:
+      - [2000.0, 2020.0]
+      - [2180.0, 2200.0]
+    cfr_parts: ["25", "27"]
+    synonyms:
+      - "2 GHz MSS"
+      - "AWS-4"
+      - "2000-2020 MHz"
+      - "2180-2200 MHz"
+      - "S-Band 2 GHz MSS"
+    scope_note: "Co-allocated Part 25 2 GHz Mobile-Satellite Service and Part 27 AWS-4 terrestrial band (EchoStar -> SpaceX assignment approved May 2026 in DA 26-471; SpaceX 15,000-satellite owned-spectrum D2D approval Oct 2026 in DA 26-1078)."
+    does_not_include: "AWS-1/AWS-3 (1695–1780 / 2110–2180 MHz), PCS/H-Block (1850–2000 MHz), or 2020–2025 MHz."
+    status: certified
+    review_notes: "Split out from AWS-1/3 because 2 GHz MSS / AWS-4 is the centerpiece of owned-spectrum NTN/D2D licensing. Certified 2026-12-13."
+
+  - id: band-2400mhz-ism
+    preferred_label: "2.4 GHz Unlicensed ISM Band (2400–2483.5 MHz)"
+    parent: lower-mid-band
+    min_mhz: 2400.0
+    max_mhz: 2483.5
+    cfr_parts: ["15", "18", "97"]
+    synonyms:
+      - "2.4 GHz"
+      - "2.4 GHz ISM"
+      - "2.4 GHz Wi-Fi"
+      - "2400-2483.5 MHz"
+    scope_note: "Core Part 15/18 unlicensed ISM band for Wi-Fi, Bluetooth, and low-power IoT devices."
+    does_not_include: "S-Band Big LEO MSS (2483.5–2500 MHz) or 2.5 GHz EBS/BRS (2500–2690 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-2500mhz
+    preferred_label: "2.5 GHz EBS / BRS Band (2500–2690 MHz)"
+    parent: lower-mid-band
+    min_mhz: 2500.0
+    max_mhz: 2690.0
+    cfr_parts: ["27"]
+    synonyms:
+      - "2.5 GHz"
+      - "EBS"
+      - "BRS"
+      - "2496-2690 MHz"
+      - "2500-2690 MHz"
+    scope_note: "Educational Broadband Service and Broadband Radio Service mid-band 5G spectrum governed under Part 27 (note 2496–2500 MHz guard/overlap with S-Band MSS)."
+    does_not_include: "2.4 GHz unlicensed ISM (2400–2483.5 MHz), Big LEO S-Band MSS (2483.5–2500 MHz), or Federal 2.7–2.9 GHz."
+    status: certified
+    review_notes: "Anchored at 2500 MHz to match § 2.106 boundary and avoid overlap with 2483.5-2500 MHz Big LEO. Certified 2026-12-13."
+
+  - id: band-2700-2900-ntia
+    preferred_label: "2.7–2.9 GHz Federal Radar & Weather Band (2700–2900 MHz)"
+    parent: lower-mid-band
+    ntia_review: true
+    min_mhz: 2700.0
+    max_mhz: 2900.0
+    cfr_parts: []
+    synonyms:
+      - "2.7-2.9 GHz"
+      - "2700-2900 MHz"
+      - "NEXRAD / FAA Radar Band"
+    scope_note: "Federal Primary Aeronautical Radionavigation, Meteorological Aids (NEXRAD weather radar), and Radiolocation band explicitly funded ($50M) by Congress in OBBBA (P.L. 119-21 § 40002) for NTIA spectrum analysis toward potential reallocation/sharing."
+    does_not_include: "2.5 GHz EBS/BRS (2500–2690 MHz) or Lower 3 GHz (3100–3450 MHz)."
+    status: certified
+    review_notes: "One of the three statutorily named OBBBA $50M NTIA study bands (CRS R48861/R48862). Certified 2026-12-13."
+
+  # ============================================================================
+  # LEVEL 2 — UPPER MID-BAND (3–7.125 GHz)
+  # ============================================================================
+  - id: band-lower-3ghz-ntia
+    preferred_label: "Lower 3 GHz Federal Radar Band (3100–3450 MHz)"
+    parent: upper-mid-band
+    ntia_review: true
+    min_mhz: 3100.0
+    max_mhz: 3450.0
+    cfr_parts: ["15", "90", "97"]
+    synonyms:
+      - "Lower 3 GHz"
+      - "3.1-3.45 GHz"
+      - "3100-3450 MHz"
+    scope_note: "Primary Federal Radiolocation (DoD radar) band studied under the 2023 National Spectrum Strategy, but explicitly EXCLUDED from FCC auction authority through 2034 under OBBBA (P.L. 119-21 § 40002)."
+    does_not_include: "Already-auctioned 3.45 GHz commercial band (3450–3550 MHz) or CBRS (3550–3700 MHz)."
+    status: certified
+    review_notes: "Scope note corrected per P.L. 119-21 (OBBBA) statutory auction exclusion. Certified 2026-12-13."
+
+  - id: band-3450mhz
+    preferred_label: "3.45 GHz Band (3450–3550 MHz)"
+    parent: upper-mid-band
+    min_mhz: 3450.0
+    max_mhz: 3550.0
+    cfr_parts: ["27"]
+    synonyms:
+      - "3.45 GHz"
+      - "3450-3550 MHz"
+      - "Auction 110"
+    scope_note: "Commercial exclusive-use 5G band (Part 27) sharing with Federal radar via Cooperative Planning Areas (CPAs) and Periodic Use Areas (PUAs)."
+    does_not_include: "Lower 3 GHz (3100–3450 MHz) or CBRS (3550–3700 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-cbrs-3500mhz
+    preferred_label: "CBRS / 3.5 GHz Band (3550–3700 MHz)"
+    parent: upper-mid-band
+    min_mhz: 3550.0
+    max_mhz: 3700.0
+    cfr_parts: ["96"]
+    synonyms:
+      - "CBRS"
+      - "3.5 GHz"
+      - "3550-3700 MHz"
+      - "Citizens Broadband Radio Service"
+    scope_note: "Three-tier dynamically shared Federal/Non-Federal band (Incumbent, PAL, GAA) managed by Spectrum Access Systems (SAS) under Part 96."
+    does_not_include: "3.45 GHz (3450–3550 MHz) or Lower C-Band (3700–3980 MHz)."
+    status: certified
+    review_notes: "Benchmark band for Dynamic Spectrum Sharing / Shared Use philosophy. Certified 2026-12-13."
+
+  - id: band-lower-cband
+    preferred_label: "Lower C-Band Cleared 5G (3700–3980 MHz)"
+    parent: upper-mid-band
+    min_mhz: 3700.0
+    max_mhz: 3980.0
+    cfr_parts: ["27"]
+    synonyms:
+      - "Lower C-Band"
+      - "C-Band 3.7 GHz"
+      - "3.7-3.98 GHz"
+      - "3700-3980 MHz"
+      - "Auction 107"
+    scope_note: "280 MHz of exclusive-use Part 27 5G spectrum cleared from FSS incumbents via accelerated relocation payments in GN Docket 18-122 (Auction 107)."
+    does_not_include: "CBRS (3550–3700 MHz) or Upper C-Band (3980–4200 MHz, use band-upper-cband)."
+    status: certified
+    review_notes: "Split from Upper C-Band to separate completed Auction 107 clearing from the 2025-2027 OBBBA statutory auction. Certified 2026-12-13."
+
+  - id: band-upper-cband
+    preferred_label: "Upper C-Band (3980–4200 MHz)"
+    parent: upper-mid-band
+    min_mhz: 3980.0
+    max_mhz: 4200.0
+    cfr_parts: ["25", "27"]
+    synonyms:
+      - "Upper C-Band"
+      - "3.98-4.2 GHz"
+      - "3.98-4.14 GHz"
+      - "GN 25-59"
+      - "FCC 26-46"
+    scope_note: "Active FSS-to-flexible-use reallocation band explicitly mandated for auction by July 4, 2027 under OBBBA (P.L. 119-21 § 40002); FCC 26-46 (Oct 2026, GN Docket 25-59) cleared 160 MHz (3.98–4.14 GHz) for terrestrial auction adjacent to 4.2–4.4 GHz aviation radar altimeters."
+    does_not_include: "Already-cleared Lower C-Band (3700–3980 MHz) or 4.4–4.94 GHz Federal band."
+    status: certified
+    review_notes: "Split out as the sole commercial band named by statute in OBBBA (P.L. 119-21). Certified 2026-12-13."
+
+  - id: band-4400-4940-ntia
+    preferred_label: "4.4–4.94 GHz Federal Band"
+    parent: upper-mid-band
+    ntia_review: true
+    min_mhz: 4400.0
+    max_mhz: 4940.0
+    cfr_parts: []
+    synonyms:
+      - "4.4-4.94 GHz"
+      - "4.4-4.9 GHz"
+      - "4.4 GHz Federal"
+    scope_note: "Federal Primary Fixed and Mobile spectrum (4400–4940 MHz); 4.4–4.9 GHz is one of the three bands explicitly funded ($50M) by Congress under OBBBA (P.L. 119-21) for NTIA reallocation/sharing analysis."
+    does_not_include: "Upper C-Band (<4200 MHz), 4.9 GHz Public Safety (4940–4990 MHz), or 5 GHz UNII (>=5150 MHz)."
+    status: certified
+    review_notes: "One of the three statutorily funded OBBBA NTIA study bands. Certified 2026-12-13."
+
+  - id: band-49ghz-public-safety
+    preferred_label: "4.9 GHz Public Safety Band (4940–4990 MHz)"
+    parent: upper-mid-band
+    min_mhz: 4940.0
+    max_mhz: 4990.0
+    cfr_parts: ["90"]
+    synonyms:
+      - "4.9 GHz"
+      - "4940-4990 MHz"
+      - "4.9 GHz Public Safety"
+    scope_note: "Part 90 public safety broadband band (4940–4990 MHz), subject of ongoing FCC band-manager and FirstNet sharing proceedings (WP Docket 07-100)."
+    does_not_include: "4.4–4.94 GHz Federal band or 5 GHz UNII (>=5150 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-5-6ghz-unlicensed
+    preferred_label: "5 GHz & 6 GHz Unlicensed / Wi-Fi Bands (5150–5850, 5925–7125 MHz)"
+    parent: upper-mid-band
+    min_mhz: 5150.0
+    max_mhz: 7125.0
+    sub_ranges:
+      - [5150.0, 5850.0]
+      - [5925.0, 7125.0]
+    cfr_parts: ["15", "25", "101"]
+    synonyms:
+      - "5 GHz"
+      - "6 GHz"
+      - "UNII"
+      - "Wi-Fi 6E / Wi-Fi 7"
+      - "5925-7125 MHz"
+    scope_note: "Unlicensed Part 15 UNII spectrum (5150–5850 MHz and 5925–7125 MHz, including 6 GHz AFC-coordinated sharing with Part 101 Fixed Microwave and FSS incumbents)."
+    does_not_include: "5.9 GHz C-V2X / ITS (5850–5925 MHz) or 7.125–7.4 GHz Federal study band (>=7125 MHz)."
+    status: certified
+    review_notes: "Uses sub_ranges so 5.9 GHz ITS (5850-5925 MHz) is cleanly excluded. Certified 2026-12-13."
+
+  - id: band-59ghz-its
+    preferred_label: "5.9 GHz Intelligent Transportation / C-V2X Band (5850–5925 MHz)"
+    parent: upper-mid-band
+    min_mhz: 5850.0
+    max_mhz: 5925.0
+    cfr_parts: ["15", "90", "95"]
+    synonyms:
+      - "5.9 GHz"
+      - "5850-5925 MHz"
+      - "C-V2X"
+      - "DSRC"
+      - "ITS Band"
+    scope_note: "Split band transitioning from DSRC to Part 15 unlicensed (5850–5895 MHz) and C-V2X automotive safety (5895–5925 MHz) under ET Docket 19-138."
+    does_not_include: "5 GHz UNII (<5850 MHz) or 6 GHz UNII (>=5925 MHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  # ============================================================================
+  # LEVEL 2 — HIGH MID-BAND (7.125–24 GHz) & mmWAVE (>24 GHz)
+  # ============================================================================
+  - id: band-7125-7400-ntia
+    preferred_label: "7.125–7.4 GHz Federal Study / Upper 6G Band (7125–7400 MHz)"
+    parent: high-mid-band
+    ntia_review: true
+    min_mhz: 7125.0
+    max_mhz: 7400.0
+    cfr_parts: ["25", "74", "101"]
+    synonyms:
+      - "7.125-7.4 GHz"
+      - "7.25-7.4 GHz"
+      - "7125-7400 MHz"
+      - "Lower 7 GHz"
+    scope_note: "Active Federal Fixed/FSS/Space band under FY2026 NTIA technical assessment for commercial/shared 6G use; 7.25–7.4 GHz is one of the three bands explicitly funded ($50M) by Congress in OBBBA (P.L. 119-21)."
+    does_not_include: "6 GHz Unlicensed (<7125 MHz) or OBBBA auction-excluded 7.4–8.4 GHz (>=7400 MHz)."
+    status: certified
+    review_notes: "Split cleanly at 7400 MHz per P.L. 119-21 (OBBBA) statutory line. Certified 2026-12-13."
+
+  - id: band-7400-8400-federal
+    preferred_label: "7.4–8.4 GHz Protected Federal Band (7400–8400 MHz)"
+    parent: high-mid-band
+    ntia_review: true
+    min_mhz: 7400.0
+    max_mhz: 8400.0
+    cfr_parts: ["25", "74", "101"]
+    synonyms:
+      - "7.4-8.4 GHz"
+      - "7400-8400 MHz"
+      - "7/8 GHz Federal"
+      - "Upper 7/8 GHz"
+    scope_note: "Core Federal Fixed, Fixed-Satellite, Space Research, and Earth Exploration-Satellite band studied under the 2023 National Spectrum Strategy, but explicitly EXCLUDED from FCC auction authority through 2034 under OBBBA (P.L. 119-21 § 40002)."
+    does_not_include: "7.125–7.4 GHz OBBBA study band (<7400 MHz) or 12 GHz Ku-Band (>=10700 MHz)."
+    status: certified
+    review_notes: "Split at 7400 MHz to reflect P.L. 119-21 statutory auction exclusion. Certified 2026-12-13."
+
+  - id: band-12ghz-ku-sat
+    preferred_label: "12 GHz / Ku-Band Satellite & MVDDS (10.7–12.7 GHz)"
+    parent: high-mid-band
+    min_mhz: 10700.0
+    max_mhz: 12700.0
+    cfr_parts: ["25", "101"]
+    synonyms:
+      - "12 GHz"
+      - "12.2-12.7 GHz"
+      - "Ku-Band"
+      - "MVDDS"
+      - "NGSO Ku-Band"
+    scope_note: "NGSO/GSO Fixed-Satellite Service (Starlink/OneWeb/DBS) and Part 101 MVDDS spectrum (10.7–12.7 GHz, WT Docket 20-443)."
+    does_not_include: "12.7–13.25 GHz mobile/6G proceeding or 17–24 GHz satellite bands."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-127ghz-6g
+    preferred_label: "12.7 GHz Mobile / Satellite / 6G Band (12.7–13.25 GHz)"
+    parent: high-mid-band
+    min_mhz: 12700.0
+    max_mhz: 13250.0
+    cfr_parts: ["25", "74", "78", "101"]
+    synonyms:
+      - "12.7 GHz"
+      - "12.7-13.25 GHz"
+      - "GN 22-352"
+    scope_note: "550 MHz of upper mid-band / FR3 spectrum under active FCC rulemaking (GN Docket 22-352, incl. May 2025 FNPRM evaluating expanded satellite alongside terrestrial flexible use)."
+    does_not_include: "12.2–12.7 GHz Ku-Band FSS/MVDDS or Federal 14.5–15.35 GHz."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-17-24ghz-sat
+    preferred_label: "17–24 GHz Satellite & NTIA 18.1–18.6 GHz Bands (17.3–24 GHz)"
+    parent: high-mid-band
+    ntia_review: true
+    min_mhz: 17300.0
+    max_mhz: 24000.0
+    cfr_parts: ["25", "101"]
+    synonyms:
+      - "17.3-17.8 GHz"
+      - "18.1-18.6 GHz"
+      - "Ka-Band Downlink"
+    scope_note: "NGSO/GSO Fixed-Satellite Service (Part 25) and Fixed Microwave (Part 101) bands from 17.3–24 GHz, including 17.3–17.8 GHz (FCC 24-97) and NTIA-studied 18.1–18.6 GHz."
+    does_not_include: "12.7–13.25 GHz, Federal 14.5–15.35 GHz, or mmWave (>=24 GHz)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: band-mmwave-umfus
+    preferred_label: "mmWave Commercial UMFUS & Satellite (24–37, 37.6–42, 42.5–48.2 GHz)"
+    parent: mmwave
+    min_mhz: 24000.0
+    max_mhz: 48200.0
+    sub_ranges:
+      - [24000.0, 37000.0]
+      - [37600.0, 42000.0]
+      - [42500.0, 48200.0]
+    cfr_parts: ["25", "30", "101"]
+    synonyms:
+      - "24 GHz"
+      - "28 GHz"
+      - "Upper 37 GHz"
+      - "39 GHz"
+      - "47 GHz"
+      - "UMFUS"
+      - "Ka-Band"
+    scope_note: "Part 30 exclusive geographic-area Upper Microwave Flexible Use Service (Auctions 101/102/103: 24, 28, Upper 37, 39, 47 GHz) and Ka/V-band NGSO/GSO satellite allocations."
+    does_not_include: "Lower 37 GHz shared band (37–37.6 GHz, use band-lower-37ghz), 42 GHz shared/satellite band (42–42.5 GHz, use band-42ghz), or >50 GHz E/W-band."
+    status: certified
+    review_notes: "Uses sub_ranges so Lower 37 GHz and 42 GHz shared-access bands are cleanly separated. Certified 2026-12-13."
+
+  - id: band-lower-37ghz
+    preferred_label: "Lower 37 GHz Co-Primary Shared Band (37.0–37.6 GHz)"
+    parent: mmwave
+    ntia_review: true
+    min_mhz: 37000.0
+    max_mhz: 37600.0
+    cfr_parts: ["30"]
+    synonyms:
+      - "Lower 37 GHz"
+      - "37-37.6 GHz"
+      - "WT 24-243"
+      - "FCC 25-24"
+    scope_note: "600 MHz Federal/Non-Federal co-primary shared mmWave band governed by FCC 25-24 (Apr 2025, WT Docket 24-243), adopting non-exclusive site-based licensing and coordination with an FNPRM on dynamic spectrum management."
+    does_not_include: "Exclusive-use Upper 37 GHz / 39 GHz UMFUS bands (37.6–40 GHz)."
+    status: certified
+    review_notes: "Split out as a flagship Federal/Non-Federal non-exclusive sharing benchmark (973 live filings in Neo4j). Certified 2026-12-13."
+
+  - id: band-42ghz
+    preferred_label: "42 GHz Shared Use & Satellite Band (42.0–42.5 GHz)"
+    parent: mmwave
+    min_mhz: 42000.0
+    max_mhz: 42500.0
+    cfr_parts: ["25", "30"]
+    synonyms:
+      - "42 GHz"
+      - "42-42.5 GHz"
+      - "WT 23-158"
+    scope_note: "500 MHz mmWave band under FCC review (WT Docket 23-158, incl. May 2025 FNPRM) exploring non-exclusive shared-use licensing models and expanded satellite communications."
+    does_not_include: "Adjacent UMFUS bands (<42 GHz or >=42.5 GHz)."
+    status: certified
+    review_notes: "Added cleanly via sub_ranges to pair with 12.7 GHz and Lower 37 GHz in tracking non-exclusive & satellite licensing shifts. Certified 2026-12-13."

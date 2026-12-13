@@ -1,0 +1,315 @@
+# W6 Crosswalk: Federal Register doc_type/action/title -> FCC Document Vocabulary
+# Raw Document.doc_type from Federal Register is NEVER overwritten; this mapping
+# populates dual properties (fcc_doc_type, fcc_doc_type_synonyms, crosswalk_method).
+version: "1.0"
+facet: fr_doc_types
+certification_status: certified
+owner: Eric
+last_updated: "2026-12-13"
+
+# Controlled FCC document types (preferred terms + synonym rings)
+terms:
+  - id: fcc-ro
+    preferred_label: "Report and Order (R&O)"
+    fcc_code: "R&O"
+    parent: null
+    synonyms:
+      - "Report and Order"
+      - "R&O"
+      - "Final Rule"
+      - "First Report and Order"
+      - "Second Report and Order"
+      - "Order"
+    scope_note: "Binding FCC rulemaking action adopting, amending, or repealing 47 CFR rules, published in the Federal Register as a Final Rule."
+    does_not_include: "Effective-date/compliance-date announcements, non-substantive technical corrections, or reconsideration orders (use dedicated codes)."
+    status: certified
+    review_notes: "Certified 2026-12-13 after live verification on 21,101 FR Document nodes."
+
+  - id: fcc-nprm
+    preferred_label: "Notice of Proposed Rulemaking (NPRM)"
+    fcc_code: "NPRM"
+    parent: null
+    synonyms:
+      - "Notice of Proposed Rulemaking"
+      - "NPRM"
+      - "Proposed Rule"
+    scope_note: "Substantive FCC rulemaking proposal seeking public comment on specific proposed 47 CFR rule changes."
+    does_not_include: "Further NPRMs (use FNPRM), early-stage Notices of Inquiry without proposed rules (use NOI), or procedural comment-period extensions/dismissals (use Procedural Notice)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: fcc-fnprm
+    preferred_label: "Further Notice of Proposed Rulemaking (FNPRM)"
+    fcc_code: "FNPRM"
+    parent: fcc-nprm
+    synonyms:
+      - "Further Notice of Proposed Rulemaking"
+      - "FNPRM"
+      - "Second FNPRM"
+      - "Third FNPRM"
+    scope_note: "Follow-on FCC rulemaking proposal in an existing docket refining or expanding proposed rules after an earlier NPRM or R&O."
+    does_not_include: "Initial NPRMs, standalone Notices of Inquiry, or procedural comment-period extensions."
+    status: certified
+    review_notes: "Key stage for detecting Filer stance shifts between NPRM and FNPRM. Certified 2026-12-13."
+
+  - id: fcc-procedural-notice
+    preferred_label: "Procedural Rulemaking Notice (Extension / Dismissal / Denial)"
+    fcc_code: "Procedural"
+    parent: fcc-nprm
+    synonyms:
+      - "Extension of Comment Period"
+      - "Reopening of Comment Period"
+      - "Dismissal"
+      - "Denial"
+      - "Withdrawal"
+      - "Termination of Proceeding"
+    scope_note: "Procedural rulemaking notice extending/reopening comment deadlines, dismissing or denying petitions, or terminating/withdrawing a proposed rule."
+    does_not_include: "Substantive NPRMs/FNPRMs proposing new rule text or binding Reports and Orders."
+    status: certified
+    review_notes: "Verified 100% pure on live FR corpus; keeps fcc-nprm strictly substantive. Certified 2026-12-13."
+
+  - id: fcc-noi
+    preferred_label: "Notice of Inquiry (NOI)"
+    fcc_code: "NOI"
+    parent: null
+    synonyms:
+      - "Notice of Inquiry"
+      - "NOI"
+      - "Inquiry"
+    scope_note: "Early-stage FCC fact-finding proceeding gathering record evidence and policy options before proposing formal rule text."
+    does_not_include: "NPRMs proposing specific 47 CFR text or routine Public Notices."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: fcc-moo-recon
+    preferred_label: "Reconsideration / MO&O"
+    fcc_code: "MO&O / Recon"
+    parent: null
+    synonyms:
+      - "Memorandum Opinion and Order"
+      - "MO&O"
+      - "Petition for Reconsideration"
+      - "Order on Reconsideration"
+      - "Recon"
+    scope_note: "FCC action or notice addressing petitions for reconsideration, review, or clarification of an earlier Commission order."
+    does_not_include: "Initial Reports and Orders adopting rules for the first time."
+    status: certified
+    review_notes: "Includes title fallback for older Uncategorized Document recon notices. Certified 2026-12-13."
+
+  - id: fcc-pn
+    preferred_label: "Public Notice (PN)"
+    fcc_code: "PN"
+    parent: null
+    synonyms:
+      - "Public Notice"
+      - "PN"
+      - "Request for Comments"
+      - "Comment Public Notice"
+      - "Solicitation of Comments"
+    scope_note: "Substantive Bureau- or Commission-level Federal Register notice soliciting comment, announcing auction/filing procedures, or refreshing a policy record."
+    does_not_include: "Final Rules (R&O), Proposed Rules (NPRM/FNPRM), Sunshine/Advisory meeting notices, or routine PRA/Information Collection/SORN administrative notices."
+    status: certified
+    review_notes: "Cleaned of PRA/SORN/Sunshine noise via title rules. Certified 2026-12-13."
+
+  - id: fcc-effective-date
+    preferred_label: "Effective / Compliance Date Announcement"
+    fcc_code: "Effective Date"
+    parent: fcc-ro
+    synonyms:
+      - "Announcement of Effective Date"
+      - "Announcement of Compliance Date"
+      - "Delay of Effective Date"
+      - "OMB Approval"
+      - "Effective Date"
+    scope_note: "Federal Register final-rule notice announcing, delaying, or confirming the effective or compliance date (often following OMB Paperwork Reduction Act approval) of a previously adopted R&O."
+    does_not_include: "Substantive rule adoption or amendment orders."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: fcc-correction
+    preferred_label: "Correction / Erratum"
+    fcc_code: "Correction"
+    parent: null
+    synonyms:
+      - "Correction"
+      - "Correcting Amendment"
+      - "Erratum"
+    scope_note: "Non-substantive technical or typographical correction to a previously published Federal Register rule, proposed rule, or notice."
+    does_not_include: "Substantive rule modifications or reconsiderations."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: fcc-sunshine
+    preferred_label: "Sunshine Act / Advisory & Meeting Notice"
+    fcc_code: "Sunshine"
+    parent: null
+    synonyms:
+      - "Sunshine Act"
+      - "Open Meeting"
+      - "Public Meeting"
+      - "Advisory Committee"
+      - "Working Group"
+    scope_note: "Administrative notice of an FCC open Commission meeting, advisory committee or working group meeting, or Sunshine Act agenda."
+    does_not_include: "Substantive rulemaking notices or policy comment solicitations."
+    status: certified
+    review_notes: "Matches Open Meeting item deletions as well as Sunshine/Advisory notices. Certified 2026-12-13."
+
+  - id: fcc-admin-notice
+    preferred_label: "Administrative / PRA / SORN Notice"
+    fcc_code: "Admin Notice"
+    parent: null
+    synonyms:
+      - "Information Collection"
+      - "Paperwork Reduction Act"
+      - "System of Records"
+      - "Privacy Act"
+      - "Matching Program"
+    scope_note: "Routine Federal Register administrative notice (OMB/PRA information collection, Privacy Act SORN, computer matching) without spectrum policy content."
+    does_not_include: "Substantive spectrum policy Public Notices or rulemaking actions."
+    status: certified
+    review_notes: "Primary noise filter for daily regulatory-radar digests. Certified 2026-12-13."
+
+# Deterministic evaluation order: first matching rule wins.
+# Fields checked: doc_type (exact), action_regex (case-insensitive), title_regex (case-insensitive).
+crosswalk_rules:
+  # 1. Sunshine / Advisory Committee / Public Meetings
+  - rule_id: w6-01-sunshine-doctype
+    target: fcc-sunshine
+    doc_type: ["Sunshine Act Document"]
+    action_regex: null
+    title_regex: null
+
+  - rule_id: w6-02-sunshine-action
+    target: fcc-sunshine
+    doc_type: ["Notice", "Uncategorized Document"]
+    action_regex: "public meeting|sunshine|open meeting|advisory committee"
+    title_regex: null
+
+  - rule_id: w6-03-sunshine-title
+    target: fcc-sunshine
+    doc_type: ["Notice", "Uncategorized Document"]
+    action_regex: null
+    title_regex: "sunshine act|advisory committee|working group|technological advisory council|open commission meeting|open meeting|meeting of the"
+
+  # 2. Administrative / PRA / SORN (check BOTH action and title before substantive PN)
+  - rule_id: w6-04-admin-action
+    target: fcc-admin-notice
+    doc_type: ["Notice", "Uncategorized Document"]
+    action_regex: "matching program|system of records|information collection|privacy act"
+    title_regex: null
+
+  - rule_id: w6-05-admin-title
+    target: fcc-admin-notice
+    doc_type: ["Notice", "Uncategorized Document"]
+    action_regex: null
+    title_regex: "information collection|paperwork reduction|system of records|privacy act|computer matching|matching program"
+
+  # 3. Corrections / Errata
+  - rule_id: w6-06-correction-doctype
+    target: fcc-correction
+    doc_type: ["Correction"]
+    action_regex: null
+    title_regex: null
+
+  - rule_id: w6-07-correction-action
+    target: fcc-correction
+    doc_type: ["Rule", "Proposed Rule", "Notice", "Uncategorized Document"]
+    action_regex: "correction|correcting amendment|erratum"
+    title_regex: null
+
+  # 4. Effective / Compliance Date Announcements
+  - rule_id: w6-08-effective-date
+    target: fcc-effective-date
+    doc_type: ["Rule", "Uncategorized Document"]
+    action_regex: "effective date|compliance date|delay of effective|announcement of effective"
+    title_regex: null
+
+  # 5. Reconsideration / MO&O
+  - rule_id: w6-09-recon
+    target: fcc-moo-recon
+    doc_type: ["Rule", "Proposed Rule", "Notice", "Uncategorized Document"]
+    action_regex: "reconsideration|memorandum opinion"
+    title_regex: null
+
+  - rule_id: w6-09b-recon-uncat-title
+    target: fcc-moo-recon
+    doc_type: ["Uncategorized Document"]
+    action_regex: null
+    title_regex: "petitions? for reconsideration|order on reconsideration"
+
+  # 6. Procedural Proposed Rule Notices (extensions, reopenings, dismissals, denials, withdrawals)
+  - rule_id: w6-10-procedural-proposed
+    target: fcc-procedural-notice
+    doc_type: ["Proposed Rule", "Uncategorized Document"]
+    action_regex: "extension of comment|reopening of comment|comment period|dismissal|denial|withdrawal|termination"
+    title_regex: null
+
+  # 7. FNPRM
+  - rule_id: w6-11-fnprm-action
+    target: fcc-fnprm
+    doc_type: ["Proposed Rule", "Uncategorized Document"]
+    action_regex: "further notice"
+    title_regex: null
+
+  - rule_id: w6-12-fnprm-title
+    target: fcc-fnprm
+    doc_type: ["Proposed Rule", "Uncategorized Document"]
+    action_regex: null
+    title_regex: "further notice of proposed rulemaking|fnprm"
+
+  # 8. NOI
+  - rule_id: w6-13-noi-action
+    target: fcc-noi
+    doc_type: ["Proposed Rule", "Notice", "Uncategorized Document"]
+    action_regex: "notice of inquiry"
+    title_regex: null
+
+  - rule_id: w6-14-noi-title
+    target: fcc-noi
+    doc_type: ["Proposed Rule", "Notice", "Uncategorized Document"]
+    action_regex: null
+    title_regex: "notice of inquiry"
+
+  # 9. Uncategorized Document recovery via action (older FR records)
+  - rule_id: w6-15-uncat-final-rule
+    target: fcc-ro
+    doc_type: ["Uncategorized Document"]
+    action_regex: "^final rule|\\bfinal rule\\b"
+    title_regex: null
+
+  - rule_id: w6-16-uncat-proposed-rule
+    target: fcc-nprm
+    doc_type: ["Uncategorized Document"]
+    action_regex: "^proposed rule|\\bproposed rule\\b|notice of proposed rulemaking"
+    title_regex: null
+
+  - rule_id: w6-17-uncat-notice
+    target: fcc-pn
+    doc_type: ["Uncategorized Document"]
+    action_regex: "^notice\\b|request for comments|solicitation of comments"
+    title_regex: null
+
+  # 10. Clean defaults
+  - rule_id: w6-18-nprm-default
+    target: fcc-nprm
+    doc_type: ["Proposed Rule"]
+    action_regex: null
+    title_regex: null
+
+  - rule_id: w6-19-ro-default
+    target: fcc-ro
+    doc_type: ["Rule"]
+    action_regex: null
+    title_regex: null
+
+  - rule_id: w6-20-pn-default
+    target: fcc-pn
+    doc_type: ["Notice"]
+    action_regex: null
+    title_regex: null
+
+  - rule_id: w6-21-uncategorized-fallback
+    target: fcc-admin-notice
+    doc_type: ["Uncategorized Document"]
+    action_regex: null
+    title_regex: null

@@ -1475,6 +1475,28 @@ rewritten (`tools/chunk_filing_texts.py`):
   nodes from Neo4j.
 - **Hermes contract active:** refactored `docs/HERMES_AGENT_CONTRACT.md` to v1.0.
 
+### D75 (2026-12-13) — North Star Active Regulatory Radar & 47 CFR § 2.106 Allocation Table Anchor
+- **North Star codified (`docs/NORTH_STAR.md`, `docs/ROADMAP.md`):** pivot graph
+  priorities toward an active regulatory radar tracking (1) longitudinal FCC
+  licensing-philosophy shifts (exclusive vs. shared, Primary vs. Secondary,
+  federal-to-commercial migration, LEO/MSS/NTN evolution) and (2) strategic
+  Filer stance flips and coalition realignments, with Filers and FCC Actions
+  as primary hubs (`REPRESENTED_BY` kept as supporting counsel context).
+- **U.S. Table of Frequency Allocations (`47 CFR § 2.106`) as ground truth:**
+  eCFR XML carries all 1,478 structured footnote paragraphs (`5.###`/`US###`/
+  `NG###`/`G###`) and 25 sub-tables, while the allocation grid itself is GIF
+  images in eCFR. Paired automated eCFR Title 47 structure JSON + § 2.106 XML
+  footnotes (`fetch/fetch_ecfr_allocations.py`) with deterministic `.docx`
+  parsers (`tools/parse_allocation_docs.py`) for FCC OET's `fcctable.docx`
+  (band-by-band Federal/Non-Federal PRIMARY/Secondary grid + FCC Rule Parts)
+  and `fahf.docx` (FCC Allocation History File, joining directly to Neo4j
+  `fr:<document_number>`).
+- **Hermes-collaborative taxonomy governance (`taxonomy/`):** drafted versioned
+  YAML vocabularies (`W6` FR↔FCC crosswalk, ≤3-level `SpectrumBand` with
+  `470–608 MHz` UHF TV priority + all commercial & NTIA federal-review bands,
+  `Services/Technologies`, `LicensingPhilosophy`) + `taxonomy/REVIEW_PROTOCOL.md`
+  so owner + Hermes can review, revise, and certify before Neo4j load.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

@@ -19,13 +19,16 @@ BEGIN = "<!--BEGIN:COUNTS-->"
 END = "<!--END:COUNTS-->"
 
 LABELS = ["Proceeding", "Filing", "Filer", "Document", "Rulemaking",
-          "RuleSection", "Statute", "Campaign", "Bureau", "Issue", "Position",
-          "Recommendation", "Argument", "Technology", "SpectrumBand",
-          "Experiment"]
+          "RuleSection", "RulePart", "Statute", "Campaign", "Bureau", "Issue",
+          "Position", "Recommendation", "Argument", "SpectrumBand",
+          "AllocationSlice", "RadioService", "AllocationFootnote",
+          "Technology", "LicensingPhilosophy", "Experiment"]
 EDGES = ["FILED_IN", "FILED_BY", "REPRESENTED_BY", "SUBMITTED_IN",
          "COMPRISES", "IN_PROCEEDING", "CITES", "AMENDED_BY", "REVIEW_PAIR",
          "ESTABLISHED_BY", "HAS_POSITION", "TAKES_POSITION", "ON_ISSUE",
-         "HAS_ARGUMENT", "PROPOSES", "DISCUSSES", "DUPLICATE_OF"]
+         "HAS_ARGUMENT", "PROPOSES", "DISCUSSES", "DUPLICATE_OF",
+         "BROADER_THAN", "HAS_SLICE", "ALLOCATED_TO", "HAS_FOOTNOTE",
+         "GOVERNED_BY_PART", "MAPS_TO_SERVICE", "IN_PART"]
 
 def main() -> int:
     now = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M %Z")

@@ -1,0 +1,284 @@
+# Cross-Docket Services & Technologies Taxonomy (<=3 levels, anchored to 47 CFR § 2.106)
+# Connects modern industry/policy concepts (NTN, LEO, SCS/D2D, ATSC 3.0, PNT) to
+# official ITU/FCC § 2.106 Allocation Table service names.
+version: "1.0"
+facet: services_technologies
+certification_status: certified
+owner: Eric
+last_updated: "2026-12-13"
+
+terms:
+  # ============================================================================
+  # BROADCAST, TELEVISION, RADIO & AUXILIARY (PRIMARY FOCUS: 470-608 MHz)
+  # ============================================================================
+  - id: broadcast-tv
+    preferred_label: "Broadcast Television"
+    parent: null
+    cfr_2_106_services: ["BROADCASTING"]
+    cfr_parts: ["73", "74"]
+    synonyms:
+      - "Broadcasting"
+      - "Over-the-Air TV"
+      - "OTA Television"
+      - "Full-Power TV"
+      - "Class A TV"
+      - "LPTV"
+      - "TV Translator"
+    scope_note: "Terrestrial over-the-air television broadcasting services under Parts 73 and 74, including full-power, Class A, LPTV, and TV translators."
+    does_not_include: "AM/FM audio radio broadcasting (use broadcast-radio), Cable TV (MVPD), DBS/satellite TV (Part 25), wireless broadband mobile services in cleared former-TV bands, or Part 74H wireless microphones (use broadcast-auxiliary-wireless-mics)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: atsc3-nextgen-tv
+    preferred_label: "ATSC 3.0 / NextGen TV"
+    parent: broadcast-tv
+    cfr_2_106_services: ["BROADCASTING"]
+    cfr_parts: ["73", "74"]
+    synonyms:
+      - "ATSC 3.0"
+      - "NextGen TV"
+      - "Next Generation Broadcast Television"
+      - "Broadcast Internet"
+      - "Broadcast Positioning System"
+      - "BPS"
+    scope_note: "IP-based Next Generation broadcast television standard (ATSC 3.0) supporting UHD video, datacasting, and Broadcast Positioning System (BPS) PNT (faceted tagging note: BPS filings should carry both atsc3-nextgen-tv and pnt-navigation)."
+    does_not_include: "Legacy ATSC 1.0-only broadcasting or 3GPP terrestrial mobile 5G Broadcast."
+    status: certified
+    review_notes: "Central to 470-608 MHz modernization and Docket 16-142 / 25-110. Certified 2026-12-13."
+
+  - id: broadcast-auxiliary-wireless-mics
+    preferred_label: "Broadcast Auxiliary & Licensed Wireless Microphones (Part 74)"
+    parent: broadcast-tv
+    cfr_2_106_services: ["BROADCASTING", "LAND MOBILE", "FIXED"]
+    cfr_parts: ["74"]
+    synonyms:
+      - "BAS"
+      - "Broadcast Auxiliary Service"
+      - "Low Power Auxiliary"
+      - "Part 74H"
+      - "Licensed Wireless Microphones"
+      - "ENG"
+    scope_note: "Licensed Part 74 Broadcast Auxiliary Service (BAS) and Part 74H Low Power Auxiliary / wireless microphone operations sharing UHF TV (470–608 MHz) and microwave bands."
+    does_not_include: "Unlicensed Part 15 wireless microphones, Wi-Fi, or TV White Spaces devices (use unlicensed-devices)."
+    status: certified
+    review_notes: "Split out from unlicensed-devices because Part 74H mics are licensed operations in 470-608 MHz. Certified 2026-12-13."
+
+  - id: broadcast-radio
+    preferred_label: "Broadcast Radio (AM / FM Audio)"
+    parent: null
+    cfr_2_106_services: ["BROADCASTING"]
+    cfr_parts: ["73", "74"]
+    synonyms:
+      - "AM Radio"
+      - "FM Radio"
+      - "Audio Broadcasting"
+      - "Radio Broadcasting"
+      - "LPFM"
+      - "FM Translator"
+      - "HD Radio"
+      - "IBOC"
+    scope_note: "Terrestrial over-the-air AM and FM audio broadcasting services under Parts 73 and 74, including commercial/noncommercial AM/FM, LPFM, FM translators/boosters, and HD Radio (IBOC)."
+    does_not_include: "Broadcast Television (use broadcast-tv), satellite digital audio radio (SDARS / SiriusXM), or internet streaming."
+    status: certified
+    review_notes: "Added to cover 4,132 FR documents and 153 ECFS proceedings on AM/FM radio. Certified 2026-12-13."
+
+  # ============================================================================
+  # NON-TERRESTRIAL NETWORKS (NTN) & SATELLITE (NORTH STAR BENCHMARK)
+  # ============================================================================
+  - id: ntn-satellite
+    preferred_label: "Non-Terrestrial Networks (NTN) & Satellite"
+    parent: null
+    cfr_2_106_services: ["MOBILE-SATELLITE", "FIXED-SATELLITE", "BROADCASTING-SATELLITE"]
+    cfr_parts: ["25"]
+    synonyms:
+      - "NTN"
+      - "Non-Terrestrial Networks"
+      - "Satellite Communications"
+      - "Space-Based Networks"
+    scope_note: "Space-based and airborne wireless network architectures (GSO, MEO, LEO, HAPS) governed primarily under Part 25."
+    does_not_include: "Purely terrestrial cellular/mobile networks without a space segment."
+    status: certified
+    review_notes: "Top-level rollup for the North Star benchmark query on LEO/MSS/NTN evolution. Certified 2026-12-13."
+
+  - id: leo-constellations
+    preferred_label: "LEO / NGSO Constellations"
+    parent: ntn-satellite
+    cfr_2_106_services: ["MOBILE-SATELLITE", "FIXED-SATELLITE"]
+    cfr_parts: ["25"]
+    synonyms:
+      - "LEO"
+      - "Low Earth Orbit"
+      - "NGSO"
+      - "Non-Geostationary Satellite Orbit"
+    scope_note: "Low-Earth-orbit and non-geostationary satellite constellations providing broadband, IoT, or direct-to-device connectivity."
+    does_not_include: "Geostationary (GSO) satellite systems."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: mss-mobile-satellite
+    preferred_label: "Mobile-Satellite Service (MSS)"
+    parent: ntn-satellite
+    cfr_2_106_services: ["MOBILE-SATELLITE"]
+    cfr_parts: ["25"]
+    synonyms:
+      - "MSS"
+      - "Mobile-Satellite Service"
+      - "Big LEO"
+      - "Little LEO"
+      - "L-Band MSS"
+      - "S-Band MSS"
+      - "2 GHz MSS"
+    scope_note: "Dedicated ITU/FCC Mobile-Satellite Service allocations (47 CFR § 2.106 MOBILE-SATELLITE) for mobile earth stations communicating with space stations, including owned-spectrum D2D over 2 GHz MSS / AWS-4."
+    does_not_include: "Fixed-Satellite Service (FSS), terrestrial-only CMRS, or Secondary SCS overlays leased on terrestrial bands (use scs-d2d)."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: scs-d2d
+    preferred_label: "Supplemental Coverage from Space (SCS / D2D)"
+    parent: ntn-satellite
+    cfr_2_106_services: ["MOBILE-SATELLITE"]
+    cfr_parts: ["25", "27", "22", "24"]
+    synonyms:
+      - "SCS"
+      - "Supplemental Coverage from Space"
+      - "D2D"
+      - "Direct-to-Device"
+      - "Direct-to-Cell"
+      - "Single Network Future"
+    scope_note: "Satellite-to-unmodified-terrestrial-handset connectivity operating on leased terrestrial flexible-use bands via Secondary MSS allocation (Dockets 23-65 / 22-271 / 26-281, e.g., NG33A in 614–698 MHz)."
+    does_not_include: "Dedicated MSS bands (L-Band / S-Band / Big LEO / Little LEO) not piggybacking on terrestrial wireless licenses."
+    status: certified
+    review_notes: "Key inflection point in sub-1 GHz licensing philosophy. Certified 2026-12-13."
+
+  - id: fss-satellite
+    preferred_label: "Fixed-Satellite Service (FSS)"
+    parent: ntn-satellite
+    cfr_2_106_services: ["FIXED-SATELLITE"]
+    cfr_parts: ["25"]
+    synonyms:
+      - "FSS"
+      - "Fixed-Satellite Service"
+      - "C-Band Satellite"
+      - "Ku-Band FSS"
+      - "Ka-Band FSS"
+    scope_note: "Fixed-Satellite Service earth-to-space and space-to-earth links between fixed earth stations and space stations (e.g., C-Band, Ku/Ka-band)."
+    does_not_include: "Mobile-Satellite Service (MSS) or SCS direct-to-handset."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  # ============================================================================
+  # TERRESTRIAL MOBILE, FIXED MICROWAVE & LAND MOBILE
+  # ============================================================================
+  - id: terrestrial-mobile
+    preferred_label: "Terrestrial Commercial Mobile (4G/5G/6G)"
+    parent: null
+    cfr_2_106_services: ["MOBILE", "FIXED"]
+    cfr_parts: ["20", "22", "24", "27", "30", "96"]
+    synonyms:
+      - "CMRS"
+      - "Cellular"
+      - "5G"
+      - "6G"
+      - "IMT"
+      - "Flexible Use Wireless"
+      - "Mobile Broadband"
+    scope_note: "Commercial terrestrial mobile and fixed-wireless broadband networks licensed for flexible use under Parts 22, 24, 27, 30, and 96."
+    does_not_include: "Point-to-point Part 101 Fixed Microwave backhaul (use fixed-microwave-backhaul), Private Land Mobile Radio (Part 90), Broadcast TV/Radio, or satellite-only links."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: fixed-microwave-backhaul
+    preferred_label: "Fixed Microwave & Point-to-Point Backhaul (Part 101)"
+    parent: null
+    cfr_2_106_services: ["FIXED"]
+    cfr_parts: ["101"]
+    synonyms:
+      - "Fixed Microwave"
+      - "Part 101"
+      - "Point-to-Point Microwave"
+      - "Wireless Backhaul"
+      - "MVDDS"
+      - "FS"
+    scope_note: "Licensed Part 101 point-to-point and point-to-multipoint fixed microwave links (key incumbents in 6 GHz AFC, 7/8 GHz, 12 GHz, and mmWave)."
+    does_not_include: "Commercial cellular mobile networks (Parts 22/24/27) or Fixed-Satellite Service (Part 25)."
+    status: certified
+    review_notes: "FIXED is the #1 service in § 2.106 (144/418 slices). Certified 2026-12-13."
+
+  - id: land-mobile-public-safety
+    preferred_label: "Land Mobile & Public Safety (PLMR / T-Band)"
+    parent: null
+    cfr_2_106_services: ["LAND MOBILE", "MOBILE"]
+    cfr_parts: ["90"]
+    synonyms:
+      - "PLMR"
+      - "LMR"
+      - "Public Safety"
+      - "T-Band"
+      - "FirstNet"
+      - "Private Land Mobile"
+    scope_note: "Public safety, critical infrastructure, and enterprise Private Land Mobile Radio services under Part 90, including 470–512 MHz T-Band sharing and 4.9 GHz."
+    does_not_include: "Commercial consumer CMRS cellular networks (Parts 22/24/27)."
+    status: certified
+    review_notes: "Directly intersects 470-512 MHz UHF TV band via NG66. Certified 2026-12-13."
+
+  # ============================================================================
+  # UNLICENSED DEVICES (PART 15 ONLY)
+  # ============================================================================
+  - id: unlicensed-devices
+    preferred_label: "Unlicensed RF Devices (Part 15 / Wi-Fi / TVWS / UWB)"
+    parent: null
+    cfr_2_106_services: []
+    cfr_parts: ["15"]
+    synonyms:
+      - "Unlicensed"
+      - "Part 15"
+      - "Wi-Fi"
+      - "RLAN"
+      - "TVWS"
+      - "TV White Spaces"
+      - "White Space Devices"
+      - "UWB"
+      - "Unlicensed Wireless Microphones"
+    scope_note: "Unlicensed Part 15 RF devices (Wi-Fi, TV White Spaces, UWB, unlicensed microphones) operating strictly on a non-interference, no-protection basis."
+    does_not_include: "Licensed Primary/Secondary allocations or licensed Part 74H wireless microphones (use broadcast-auxiliary-wireless-mics)."
+    status: certified
+    review_notes: "Pure Part 15 unlicensed after splitting out licensed Part 74H. Certified 2026-12-13."
+
+  # ============================================================================
+  # PNT & FEDERAL / DEFENSE SERVICES
+  # ============================================================================
+  - id: pnt-navigation
+    preferred_label: "Positioning, Navigation, and Timing (PNT / RNSS)"
+    parent: null
+    cfr_2_106_services: ["RADIONAVIGATION-SATELLITE", "RADIONAVIGATION", "RADIOLOCATION"]
+    cfr_parts: ["25", "73", "87", "90"]
+    synonyms:
+      - "PNT"
+      - "Complementary PNT"
+      - "GPS"
+      - "GNSS"
+      - "RNSS"
+      - "Location and Monitoring Service"
+      - "LMS"
+      - "BPS"
+    scope_note: "Satellite (GPS/GNSS) and terrestrial complementary Positioning, Navigation, and Timing systems, including 902–928 MHz LMS, LEO PNT, and ATSC 3.0 BPS (faceted tagging note: BPS filings should carry both pnt-navigation and atsc3-nextgen-tv)."
+    does_not_include: "General communications networks without a positioning/timing mission."
+    status: certified
+    review_notes: "Anchors WT Docket 25-110. Certified 2026-12-13."
+
+  - id: federal-defense-science
+    preferred_label: "Federal Radar, Defense & Earth/Space Science"
+    parent: null
+    cfr_2_106_services: ["RADIOLOCATION", "EARTH EXPLORATION-SATELLITE", "SPACE RESEARCH", "RADIO ASTRONOMY", "METEOROLOGICAL-SATELLITE"]
+    cfr_parts: []
+    synonyms:
+      - "Federal Use"
+      - "DoD Radar"
+      - "NTIA Federal Spectrum"
+      - "Radiolocation"
+      - "EESS"
+      - "Radio Astronomy"
+    scope_note: "Federal Government allocations managed by NTIA (DoD radar/radiolocation, NOAA weather/EESS, NASA space research, NSF radio astronomy)."
+    does_not_include: "Commercial Non-Federal FCC-licensed services."
+    status: certified
+    review_notes: "Essential for tracking NTIA Federal-to-commercial migration under OBBBA. Certified 2026-12-13."

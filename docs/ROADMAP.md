@@ -2,6 +2,11 @@
 
 **Target consumer:** Purpose-built **Hermes research agent** + **automated daily
 cron policy reports** for the owner.
+**North Star (D75, `docs/NORTH_STAR.md`):** Build an **active regulatory radar**
+detecting longitudinal FCC licensing-philosophy shifts (exclusive vs. shared,
+Primary vs. Secondary, federal-to-commercial migration, LEO/MSS/NTN evolution)
+and strategic Filer stance flips / coalition realignments—anchored in primary
+sources including the U.S. Table of Frequency Allocations (`47 CFR § 2.106`).
 **Architectural direction (D73/D74):** Three-tier standard-only warehouse —
 **v1 Neo4j metadata + Qdrant semantic retrieval + v2 structured policy
 enrichment** — with Express mass comments excluded end-to-end and v3 deep
@@ -42,15 +47,38 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
 - Future: expand full 272-filing `25-110` extraction or add next priority
   docket (e.g. `22-459` QRR) using the same pipeline.
 
-## P3 — Hermes Research Agent Contract & Automated Daily Reports
+## P3 — North Star Active Regulatory Radar (Axes 1–3) & Daily Reports
+
+See `docs/NORTH_STAR.md` for full rationale and competency questions.
 
 1. **P3.1 — Read-only consumption contract: DONE (`5f8081c`)**
    - Active contract at `docs/HERMES_AGENT_CONTRACT.md` covering `:8005`
      Research API routing, Qdrant `*_trx`, read-only Cypher, guardrails, and
      citation rules.
-2. **P3.2 — Automated daily cron report generator: NEXT**
-   - Build daily policy digest on top of Tier 1 v1 deltas (new standard filings
-     in priority dockets, notable filers/counsel, FR/eCFR rule changes) +
+2. **P3.A — Axis 1: Cross-Docket Taxonomy & U.S. Table of Frequency Allocations (`47 CFR § 2.106`): DONE (D75)**
+   - Fetched/parsed eCFR Title 47 structure JSON (`77` parts) + § 2.106 XML
+     footnotes (`946`: `5.###`, `US###`, `NG###`, `G###`) via
+     `fetch/fetch_ecfr_allocations.py`.
+   - Parsed FCC OET `fcctable.docx` (`1,039` US Federal/Non-Federal band slices,
+     `29` canonical § 2.106 services) and `fahf.docx` (`214` longitudinal
+     Allocation History File amendments) via `tools/parse_allocation_docs.py`.
+   - Owner + Hermes certified all four `taxonomy/*.yaml` v1.0 facets (`80`
+     terms, `0` Level-2 MHz overlaps, `W6` FR crosswalk `0` unmapped across
+     `21,101` FR docs), loaded into Neo4j via `load/load_taxonomy.py`, and
+     pinned with `tools/validate_graph.py` W14–W16 (`17/17` invariants green).
+3. **P3.B — Axis 2: Temporal & Trust-Aware Ontology: NEXT**
+   - Close `W5` (`AMENDED_BY` confidence/method/review_status + loud ambiguous
+     skips) and apply explicit certification metadata across derived edges.
+   - Add dated corporate lineage (`FORMERLY_KNOWN_AS`, `SUCCEEDED_BY` per
+     `docs/IDENTITY_EVIDENCE_MODEL.md` §5.4).
+   - Model date-anchored Filer stance trajectories and provenance-backed FCC
+     Agency Policy / Allocation Signals (`Document -> SpectrumBand / Service /
+     LicensingPhilosophy`).
+4. **P3.C / P3.2 — Axis 3: GraphRAG Endpoint, OBQC Cypher Validator & Automated Radar Digests: NEXT**
+   - Add ontology-checked Cypher pre-validator (OBQC) and one-step Qdrant +
+     Neo4j GraphRAG endpoint on `:8005`.
+   - Build daily/periodic regulatory-radar digests surfacing Filer stance flips,
+     coalition realignments, and band-level FCC licensing-philosophy drift +
      `:8005` health / `validate_graph.py` status.
 
 ## P4 — Surgical Revival of v3 Deep Document Graph (Later)

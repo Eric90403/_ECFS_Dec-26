@@ -158,6 +158,45 @@ def main() -> int:
     exp_n = run("MATCH (f:Filing {kind:'express'}) RETURN count(f) AS c")[0]["c"]
     check("W13 no-express-filings", exp_n == 0, f"{exp_n} express Filings remain")
 
+    # W14: certified taxonomy terms carry scope_note + does_not_include and depth <= 3 (D75)
+    tax_bad = run(
+        "MATCH (n) WHERE (n:SpectrumBand OR n:Technology OR n:LicensingPhilosophy) "
+        "AND (n.scope_note IS NULL OR trim(n.scope_note) = '' "
+        "OR n.does_not_include IS NULL OR trim(n.does_not_include) = '' "
+        "OR n.status <> 'certified') "
+        "RETURN count(n) AS c"
+    )[0]["c"]
+    deep_tax = run(
+        "MATCH ()-[:BROADER_THAN*3..]->() RETURN count(*) AS c"
+    )[0]["c"]
+    check("W14 taxonomy-certified-and-shallow",
+          tax_bad == 0 and deep_tax == 0,
+          f"{tax_bad} uncertified/incomplete taxonomy nodes, {deep_tax} chains >3 levels")
+
+    # W15: every Level-2 SpectrumBand has valid MHz bounds and >=1 AllocationSlice (D75)
+    sb_bad = run(
+        "MATCH (b:SpectrumBand {level: 2}) "
+        "OPTIONAL MATCH (b)-[:HAS_SLICE]->(s:AllocationSlice) "
+        "WITH b, count(s) AS slices "
+        "WHERE b.min_mhz IS NULL OR (b.max_mhz IS NOT NULL AND b.max_mhz <= b.min_mhz) "
+        "OR slices = 0 "
+        "RETURN count(b) AS c"
+    )[0]["c"]
+    check("W15 spectrum-band-slice-coverage",
+          sb_bad == 0,
+          f"{sb_bad} Level-2 SpectrumBands lack valid MHz bounds or AllocationSlices")
+
+    # W16: W6 FR doc_type crosswalk populated on every FR Document without blanking raw doc_type
+    w6_bad = run(
+        "MATCH (d:Document {doc_source:'fr'}) "
+        "WHERE d.fcc_doc_type IS NULL OR trim(d.fcc_doc_type) = '' "
+        "OR d.doc_type IS NULL "
+        "RETURN count(d) AS c"
+    )[0]["c"]
+    check("W16 w6-fr-doc-type-crosswalk",
+          w6_bad == 0,
+          f"{w6_bad} FR Documents missing fcc_doc_type or raw doc_type")
+
     print()
     if FAILURES:
         print(f"VALIDATION FAILED: {', '.join(FAILURES)}")

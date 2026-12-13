@@ -1,0 +1,166 @@
+# Cross-Docket Licensing & Allocation Philosophy Taxonomy (<=2 levels)
+# Captures strategic FCC & NTIA policy shifts over time (North Star Axis 1).
+version: "1.0"
+facet: licensing_philosophy
+certification_status: certified
+owner: Eric
+last_updated: "2026-12-13"
+
+terms:
+  - id: exclusive-private-license
+    preferred_label: "Exclusive / Private Licensing"
+    parent: null
+    synonyms:
+      - "Exclusive Use"
+      - "Exclusive Geographic-Area License"
+      - "Full-Power Exclusive License"
+      - "Flexible-Use Auction"
+      - "Cleared Commercial Spectrum"
+    scope_note: "FCC licensing model granting a single licensee exclusive geographic-area rights (typically via competitive bidding / auction under Parts 24, 27, or 30)."
+    does_not_include: "Shared/coordinated frameworks, secondary satellite overlays/leasing (use secondary-overlay-leasing), or unlicensed Part 15 commons."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: flexible-use-reallocation
+    preferred_label: "Flexible-Use Reallocation & Market Clearing"
+    parent: exclusive-private-license
+    synonyms:
+      - "Flexible-Use Reallocation"
+      - "Market Clearing"
+      - "Incentive Auction Clearing"
+      - "Accelerated Relocation"
+      - "Single-Purpose to Flexible-Use Conversion"
+    scope_note: "Policy shift converting legacy single-purpose bands (Broadcast TV, FSS, LMS) into Part 27 flexible-use commercial licenses via incentive auctions, accelerated relocation payments, or band clearing (e.g., 600 MHz, Lower/Upper C-Band, NextNav 900 MHz proposal)."
+    does_not_include: "Federal-to-commercial NTIA reallocations (use federal-to-commercial-migration) or static sharing without band conversion."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: secondary-overlay-leasing
+    preferred_label: "Hybrid / Secondary Overlay & Spectrum Leasing (SCS / ATC)"
+    parent: null
+    synonyms:
+      - "Secondary Overlay"
+      - "Spectrum Leasing"
+      - "SCS Lease Arrangement"
+      - "Hybrid Terrestrial-Satellite Licensing"
+      - "Ancillary Terrestrial Component"
+      - "ATC"
+    scope_note: "Hybrid licensing model in which a Secondary satellite (or terrestrial ATC) allocation operates via commercial lease or agreement over an incumbent exclusive-use licensee's spectrum (e.g., SCS/D2D in 600/700/800 MHz/PCS)."
+    does_not_include: "Standalone dedicated MSS allocations, unleased exclusive terrestrial licenses, or open Part 15 unlicensed commons."
+    status: certified
+    review_notes: "Core licensing-philosophy inflection point for the North Star sub-1 GHz / NTN query. Certified 2026-12-13."
+
+  - id: shared-use-coordinated
+    preferred_label: "Shared Use / Static & Geographic Coordination"
+    parent: null
+    synonyms:
+      - "Shared Spectrum"
+      - "Co-Primary Sharing"
+      - "Coordinated Sharing"
+      - "Geographic Coordination"
+      - "Site-Based Coordination"
+      - "CPA / PUA"
+      - "Manual Frequency Coordination"
+    scope_note: "Regulatory model permitting multiple services or federal/non-federal users to coexist via static geographic zones, site-based registration, manual frequency coordination, or tiered priority (e.g., 3.45 GHz CPA/PUA, Lower 37 GHz site-based sharing, 470–512 MHz T-Band, Part 101 coordination)."
+    does_not_include: "Fully cleared exclusive-use bands, purely uncoordinated Part 15 unlicensed operation, or automated real-time database/sensing sharing (use dynamic-spectrum-sharing)."
+    status: certified
+    review_notes: "Sharpened to distinguish static/geographic/site-based coordination from automated DSS. Certified 2026-12-13."
+
+  - id: dynamic-spectrum-sharing
+    preferred_label: "Dynamic Spectrum Sharing (Automated SAS / AFC / Database)"
+    parent: shared-use-coordinated
+    synonyms:
+      - "DSS"
+      - "SAS"
+      - "Spectrum Access System"
+      - "AFC"
+      - "Automated Frequency Coordination"
+      - "Database-Driven Sharing"
+      - "Environmental Sensing Capability"
+    scope_note: "Automated, real-time database- or sensing-managed spectrum sharing (e.g., CBRS Part 96 SAS/ESC, 6 GHz AFC, TVWS databases, or dynamic DoD/commercial sharing)."
+    does_not_include: "Static manual/geographic coordination without an automated database or sensing controller, or exclusive cleared licenses."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: unlicensed-part15
+    preferred_label: "Unlicensed / Commons Access (Part 15)"
+    parent: null
+    synonyms:
+      - "Unlicensed"
+      - "License-by-Rule"
+      - "Part 15 Commons"
+      - "Non-Interference Unlicensed"
+    scope_note: "Open access without individual spectrum licenses (typically Part 15) on a strict non-interference, no-protection basis."
+    does_not_include: "Licensed Primary/Secondary allocations, licensed Part 74H auxiliary operations, or GAA-licensed Part 96 CBRS."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: primary-allocation
+    preferred_label: "Primary Allocation (47 CFR § 2.105)"
+    parent: null
+    synonyms:
+      - "Primary Status"
+      - "Co-Primary Allocation"
+      - "Upgrade to Primary"
+      - "PRIMARY"
+    scope_note: "Highest allocation tier in the U.S. Table of Frequency Allocations (ALL CAPS in § 2.106), conferring protection from harmful interference by secondary services."
+    does_not_include: "Secondary allocations or unlicensed Part 15 operations."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: secondary-allocation
+    preferred_label: "Secondary Allocation (47 CFR § 2.105)"
+    parent: null
+    synonyms:
+      - "Secondary Status"
+      - "Secondary Basis"
+      - "Downgrade to Secondary"
+    scope_note: "Subordinate allocation tier in § 2.106 (Title/lowercase) that may not cause harmful interference to, and may not claim protection from, Primary services (e.g., SCS MSS in 614–698 MHz)."
+    does_not_include: "Primary/co-primary allocations or unallocated Part 15 unlicensed devices."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: federal-to-commercial-migration
+    preferred_label: "Federal-to-Commercial Migration & Reallocation"
+    parent: null
+    synonyms:
+      - "Federal Relocation"
+      - "Federal Clearing"
+      - "Federal Compression"
+      - "NTIA Pipeline"
+      - "OBBBA Spectrum Mandate"
+      - "Spectrum Relocation Fund"
+    scope_note: "Statutory or NTIA/FCC process to clear, relocate, compress, or open Federal Government spectrum bands for commercial wireless use (e.g., P.L. 119-21 OBBBA 500 MHz pipeline in 1.3–10.5 GHz)."
+    does_not_include: "Purely Non-Federal reallocations between commercial/broadcast incumbents (use flexible-use-reallocation)."
+    status: certified
+    review_notes: "Directly tracks NTIA federal-use migration proceedings. Certified 2026-12-13."
+
+  - id: interference-protection-standard
+    preferred_label: "Interference Protection & Coexistence Standards"
+    parent: null
+    synonyms:
+      - "Harmful Interference"
+      - "OOBE Limits"
+      - "PFD Limits"
+      - "Receiver Performance Standards"
+      - "Adjacent-Band Protection"
+      - "Contour Protection"
+    scope_note: "Policy changes modifying technical interference-protection assumptions, out-of-band emissions, aggregate PFD limits, or receiver-resilience expectations."
+    does_not_include: "Purely economic auction design or licensing-eligibility rules."
+    status: certified
+    review_notes: "Certified 2026-12-13."
+
+  - id: broadcast-incumbent-transition
+    preferred_label: "Broadcast Incumbent Protection & Transition"
+    parent: null
+    synonyms:
+      - "TV Repacking"
+      - "Incentive Auction"
+      - "Channel Sharing"
+      - "ATSC 3.0 Transition"
+      - "Simulcast Requirement"
+      - "Broadcast Modernization"
+    scope_note: "Regulatory mechanisms balancing incumbent TV broadcaster rights, repacking/relocation, channel sharing, and ATSC 3.0 transition obligations in UHF/VHF TV bands."
+    does_not_include: "Non-broadcast mobile carrier licensing rules."
+    status: certified
+    review_notes: "Core policy lens for 470-608 MHz UHF TV. Certified 2026-12-13."
