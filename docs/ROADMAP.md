@@ -82,12 +82,18 @@ See `docs/NORTH_STAR.md` for full rationale and competency questions.
      `SIGNALS_PHILOSOPHY` edges across all `11/11` pillars), added longitudinal
      Cypher templates (`queries/12-*.cypher`, `queries/13-*.cypher`), and
      pinned **W17–W19** (`20/20` invariants green).
-4. **P3.C / P3.2 — Axis 3: GraphRAG Endpoint, OBQC Cypher Validator & Automated Radar Digests: NEXT**
-   - Add ontology-checked Cypher pre-validator (OBQC) and one-step Qdrant +
-     Neo4j GraphRAG endpoint on `:8005`.
-   - Build daily/periodic regulatory-radar digests surfacing Filer stance flips,
-     coalition realignments, and band-level FCC licensing-philosophy drift +
-     `:8005` health / `validate_graph.py` status.
+4. **P3.C / P3.2 — Axis 3: GraphRAG Endpoint, OBQC Cypher Validator & Automated Radar Digests: DONE (D77)**
+   - Built `lib/obqc.py` + `POST /cypher/validate` on `:8005` validating
+     read-only Cypher labels, relationship types/directions, archived
+     namespaces, and property names with concrete repair hints.
+   - Added `GET /band/{band_id}/trajectory`, `GET /filer/{name}/trajectory`
+     (lineage + coalition + multi-filing stance-shift detection), and
+     `POST /search/graphrag` (one-step Qdrant semantic search + BGE rerank +
+     Neo4j canonical Filer/Proceeding/Band/Position hydration) to `:8005`.
+   - Built `tools/radar_digest.py` (`P3.2`) generating deterministic Markdown
+     and JSON regulatory-radar digests (focus/NTIA band policy drift, new
+     standard filings, multi-filing stance shifts, coalition activity, `:8005`
+     health, and `validate_graph.py` status).
 
 ## P4 — Surgical Revival of v3 Deep Document Graph (Later)
 

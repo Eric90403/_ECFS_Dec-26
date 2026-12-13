@@ -19,8 +19,13 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | 47 CFR rule amendment chain + current text | Research API (`:8005`) | `GET /rule/{section}/history` (e.g. `73.3572`) |
 | Co-filing communities + shared counsel | Research API (`:8005`) | `GET /coalition/{seed}?community_size=40` |
 | Extracted stances, recommendations, quotes *(v2)* | Research API (`:8005`) | `GET /docket/{id}/positions`, `/filer/{name}/positions`, `/issue/{id}/landscape` |
-| Full-text / technical concept search | Qdrant (`:6333`) | `*_trx` collections (e.g. `fcc_25_110_trx`, `fcc_docs_trx`) + TRX50 reranker (`:8004`) |
-| Custom relational questions | Neo4j (`bolt://127.0.0.1:7687`) | Read-only sessions; start from `queries/*.cypher` |
+| Longitudinal FCC band trajectory & § 2.106 allocations | Research API (`:8005`) | `GET /band/{band_id}/trajectory?since=2016-01-01` (e.g. `sub-1ghz`, `uhf-tv-470-608`) |
+| Longitudinal Filer stance & M&A lineage trajectory | Research API (`:8005`) | `GET /filer/{name}/trajectory` (follows `SUCCEEDED_BY` + `JOINT_MEMBER` + stance shifts) |
+| One-step Graph-Enhanced Vector Search (Qdrant ↔ Neo4j) | Research API (`:8005`) | `POST /search/graphrag` (`{query, collection, top_k, rerank}`) |
+| Ontology pre-check for ad-hoc read-only Cypher (OBQC) | Research API (`:8005`) | `POST /cypher/validate` (`{cypher}`) — always run before custom Cypher |
+| Active Regulatory-Radar daily/periodic digest | CLI (`P3.2`) | `venv/bin/python tools/radar_digest.py --days 7` |
+| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (e.g. `fcc_25_110_trx`, `fcc_docs_trx`) + TRX50 reranker (`:8004`) |
+| Custom relational questions | Neo4j (`bolt://127.0.0.1:7687`) | Read-only sessions; validate via `/cypher/validate` first; start from `queries/*.cypher` |
 
 Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 

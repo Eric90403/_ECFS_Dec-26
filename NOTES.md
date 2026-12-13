@@ -1524,6 +1524,23 @@ rewritten (`tools/chunk_filing_texts.py`):
   `queries/13-fcc-band-trajectory.cypher`) and pinned **W17–W19** in
   `tools/validate_graph.py` (`20/20` invariants green).
 
+### D77 (2026-12-13) — Phase C (`P3.C / P3.2`): OBQC Cypher Validator, GraphRAG Endpoint & Active Regulatory-Radar Digest
+- **OBQC Cypher pre-validator (`lib/obqc.py`, `POST /cypher/validate`):**
+  enforces read-only contract, blocks archived `:FCCDocGraphV3` labels, and
+  validates production node labels, relationship types, edge directions, and
+  bound node property names with closest-match repair hints.
+- **Research API (`:8005`, `load/research_api.py`):** added
+  `GET /band/{band_id}/trajectory`, `GET /filer/{name}/trajectory` (requiring
+  `>=2` distinct filings to flag a longitudinal stance shift), and
+  `POST /search/graphrag` (one-step Qdrant `*_trx` dense search + optional BGE
+  rerank + Neo4j hydration of canonical `Filer`, `Proceeding`, `Rulemaking`,
+  `SpectrumBand`, `LicensingPhilosophy`, and `Position`).
+- **Active Regulatory-Radar Digest (`tools/radar_digest.py`, `P3.2`):**
+  deterministic Markdown/JSON digest combining `:8005` health, `validate_graph.py`
+  status, substantive FCC band/philosophy drift (excluding W6 PRA/Sunshine
+  noise), new standard filings, multi-filing Filer stance shifts, and coalition
+  activity. Updated `docs/HERMES_AGENT_CONTRACT.md` & `docs/ROADMAP.md`.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

@@ -9,23 +9,33 @@ Endpoints:
   GET /docket/{bureau_id}/positions issue/stance inventory for a docket
   GET /filer/{name}/positions       extracted positions for a filer
   GET /issue/{issue_id}/landscape   issue -> positions/recs/arguments
+  GET /band/{band_id}/trajectory    longitudinal FCC band policy & § 2.106 allocations
+  GET /filer/{name}/trajectory      longitudinal Filer stance & M&A lineage trajectory
+  POST /cypher/validate             OBQC ontology pre-validator for read-only Cypher
+  POST /search/graphrag             one-step Qdrant semantic search + Neo4j hydration
 All queries are read-only (open a default READ session; no writes are
 executed by this service). GDS projections are created with
 gds.graph.project and dropped after use (in-memory only).
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
+import urllib.request
 import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from neo4j import GraphDatabase
+from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from lib import config
+from lib.llm import embed as embed_texts
 from lib.normalize import normalize_name
+from lib.obqc import validate_cypher
 from lib.secrets import load as load_secrets
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -292,6 +302,330 @@ def coalition(seed: str, community_size: int = 40):
     return {"seed": nk, "community": members, "pagerank": pr,
             "shared_counsel": shared_counsel,
             "note": "v1 structural only — funding/beard attribution is v2 (not derivable from FCC sources)"}
+
+
+# ==============================================================================
+# Phase C (D77): OBQC Cypher Validator, Longitudinal Trajectories & GraphRAG
+# ==============================================================================
+
+S2P_PREFIX = (
+    "Instruct: Given a web search query, retrieve relevant passages that "
+    "answer the query.\nQuery: "
+)
+
+
+class CypherValidateRequest(BaseModel):
+    cypher: str = Field(..., description="Read-only Cypher query to validate against ECFS ontology")
+
+
+class GraphRAGRequest(BaseModel):
+    query: str = Field(..., min_length=2, description="Natural-language regulatory search query")
+    collection: str = Field(default="fcc_25_110_trx", description="Qdrant collection (e.g. fcc_25_110_trx, fcc_docs_trx)")
+    top_k: int = Field(default=8, ge=1, le=25)
+    rerank: bool = Field(default=True, description="Apply BGE reranker if available")
+
+
+@app.post("/cypher/validate")
+def cypher_validate(req: CypherValidateRequest):
+    """Ontology-Based Query Checker (OBQC): pre-validate read-only Cypher before execution."""
+    return validate_cypher(req.cypher)
+
+
+@app.get("/band/{band_id}/trajectory")
+def band_trajectory(band_id: str, since: str = "2016-01-01"):
+    """Longitudinal FCC policy trajectory + 47 CFR § 2.106 allocations for a SpectrumBand (macro or Level-2)."""
+    band = q(
+        "MATCH (b:SpectrumBand {band_id:$id}) "
+        "RETURN b.band_id AS band_id, b.preferred_label AS preferred_label, b.level AS level, "
+        "b.min_mhz AS min_mhz, b.max_mhz AS max_mhz, b.scope_note AS scope_note, "
+        "b.does_not_include AS does_not_include, b.priority AS priority, "
+        "b.ntia_review AS ntia_review, b.cfr_parts AS cfr_parts",
+        id=band_id,
+    )
+    if not band:
+        raise HTTPException(404, f"SpectrumBand '{band_id}' not found")
+
+    allocations = q(
+        "MATCH (root:SpectrumBand {band_id:$id}) "
+        "OPTIONAL MATCH (root)-[:BROADER_THAN]->(child:SpectrumBand) "
+        "WITH root, collect(DISTINCT child) AS children "
+        "WITH children + [root] AS bands "
+        "UNWIND bands AS b "
+        "MATCH (b)-[:HAS_SLICE]->(s:AllocationSlice) "
+        "OPTIONAL MATCH (s)-[a:ALLOCATED_TO]->(svc:RadioService) "
+        "OPTIONAL MATCH (s)-[:HAS_FOOTNOTE]->(fn:AllocationFootnote) "
+        "OPTIONAL MATCH (s)-[:GOVERNED_BY_PART]->(rp:RulePart) "
+        "RETURN b.band_id AS band_id, s.table AS table, s.band_label AS band_label, "
+        "s.min_mhz AS min_mhz, s.max_mhz AS max_mhz, "
+        "collect(DISTINCT {service: svc.service_name, status: a.status}) AS services, "
+        "collect(DISTINCT fn.code) AS footnotes, "
+        "collect(DISTINCT rp.part) AS rule_parts "
+        "ORDER BY s.min_mhz ASC, s.table ASC LIMIT 120",
+        id=band_id,
+    )
+
+    actions = q(
+        "MATCH (root:SpectrumBand {band_id:$id}) "
+        "OPTIONAL MATCH (root)-[:BROADER_THAN]->(child:SpectrumBand) "
+        "WITH root, collect(DISTINCT child) AS children "
+        "WITH children + [root] AS bands "
+        "UNWIND bands AS b "
+        "MATCH (d:Document)-[tb:TOUCHES_BAND]->(b) "
+        "WHERE d.date >= $since "
+        "AND d.fcc_doc_type IN ['R&O', 'NPRM', 'FNPRM', 'NOI', 'MO&O / Recon'] "
+        "OPTIONAL MATCH (d)-[:SIGNALS_PHILOSOPHY]->(lp:LicensingPhilosophy) "
+        "OPTIONAL MATCH (d)-[:IN_PROCEEDING]->(pr:Proceeding) "
+        "RETURN d.document_key AS document_key, d.date AS date, "
+        "d.fcc_doc_type AS fcc_doc_type, d.doc_type AS raw_doc_type, "
+        "d.citation AS citation, d.fr_document_number AS fr_document_number, d.title AS title, "
+        "collect(DISTINCT b.band_id) AS bands, "
+        "collect(DISTINCT tb.evidence_span) AS band_evidence, "
+        "collect(DISTINCT tb.method) AS band_methods, "
+        "d.amends_allocation_table AS amends_2_106, "
+        "collect(DISTINCT lp.philosophy_id) AS philosophy_ids, "
+        "collect(DISTINCT lp.preferred_label) AS philosophy_signals, "
+        "collect(DISTINCT pr.bureau_id) AS dockets "
+        "ORDER BY d.date ASC, d.document_key ASC",
+        id=band_id,
+        since=since,
+    )
+    return {
+        "band": band[0],
+        "since": since,
+        "allocation_slices": allocations,
+        "agency_actions": actions,
+        "provenance": "§ 2.106 slices from fcctable.docx + eCFR XML; agency signals carry verbatim evidence_span & review_status",
+    }
+
+
+@app.get("/filer/{name}/trajectory")
+def filer_trajectory(name: str):
+    """Longitudinal Filer stance trajectory across corporate predecessors (SUCCEEDED_BY) & coalitions (JOINT_MEMBER)."""
+    nk = normalize_name(name)
+    exists = q(
+        "MATCH (f:Filer {norm_key:$nk}) "
+        "RETURN f.norm_key AS norm_key, f.canonical_name AS canonical_name, f.modern_name AS modern_name",
+        nk=nk,
+    )
+    if not exists:
+        raise HTTPException(404, f"filer {name} (norm {nk}) not found")
+
+    lineage = q(
+        "MATCH (target:Filer {norm_key:$nk}) "
+        "OPTIONAL MATCH (pred:Filer)-[r:SUCCEEDED_BY*1..3]->(target) "
+        "RETURN [p IN collect(DISTINCT pred) | {norm_key: p.norm_key, name: p.canonical_name}] AS predecessors",
+        nk=nk,
+    )[0]["predecessors"]
+
+    positions = q(
+        "MATCH (target:Filer {norm_key:$nk}) "
+        "OPTIONAL MATCH (pred:Filer)-[:SUCCEEDED_BY*1..3]->(target) "
+        "WITH target, collect(DISTINCT pred) AS preds "
+        "WITH preds + [target] AS lineage "
+        "UNWIND lineage AS party "
+        "OPTIONAL MATCH (coal:Filer)-[:JOINT_MEMBER]->(party) "
+        "WITH collect(DISTINCT party) AS parties, collect(DISTINCT coal) AS coals "
+        "WITH parties + coals AS all_entities "
+        "UNWIND all_entities AS entity "
+        "MATCH (entity)-[:TAKES_POSITION]->(pos:Position)-[:ON_ISSUE]->(iss:Issue) "
+        "MATCH (fl:Filing)-[:HAS_POSITION]->(pos) "
+        "OPTIONAL MATCH (fl)-[:FILED_IN]->(pr:Proceeding) "
+        "RETURN entity.canonical_name AS filer, entity.norm_key AS filer_norm_key, "
+        "fl.date_submission AS date_submission, fl.type AS filing_stage, "
+        "fl.submission_id AS submission_id, collect(DISTINCT pr.bureau_id) AS dockets, "
+        "iss.issue_id AS issue_id, iss.name AS issue_name, "
+        "pos.stance AS stance, pos.recommendation_text AS recommendation "
+        "ORDER BY fl.date_submission ASC, iss.issue_id ASC",
+        nk=nk,
+    )
+
+    # Detect genuine longitudinal stance shifts: group stances per submission_id first,
+    # and flag only when the per-filing stance set actually changes across filings.
+    by_issue: dict[str, list[dict]] = {}
+    for p in positions:
+        by_issue.setdefault(p["issue_id"], []).append(p)
+    stance_shifts = []
+    for iid, items in by_issue.items():
+        per_filing: dict[str, set[str]] = {}
+        for it in items:
+            sid = it.get("submission_id")
+            st = it.get("stance")
+            if sid and st:
+                per_filing.setdefault(sid, set()).add(st)
+        distinct_filing_sets = {frozenset(s) for s in per_filing.values()}
+        if len(per_filing) > 1 and len(distinct_filing_sets) > 1:
+            stance_shifts.append({
+                "issue_id": iid,
+                "issue_name": items[0]["issue_name"],
+                "sequence": [
+                    {"date": it["date_submission"], "stage": it["filing_stage"],
+                     "stance": it["stance"], "submission_id": it["submission_id"]}
+                    for it in items
+                ],
+            })
+
+    return {
+        "filer": exists[0],
+        "predecessors": lineage,
+        "positions": positions,
+        "stance_shifts": stance_shifts,
+    }
+
+
+def _qdrant_search(collection: str, vector: list[float], limit: int) -> list[dict]:
+    req = urllib.request.Request(
+        f"{config.QDRANT_URL}/collections/{collection}/points/search",
+        data=json.dumps({"vector": vector, "limit": limit, "with_payload": True}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read()).get("result") or []
+
+
+def _rerank_docs(query: str, documents: list[str], top_n: int) -> list[dict] | None:
+    try:
+        req = urllib.request.Request(
+            config.RERANK_URL,
+            data=json.dumps({
+                "model": config.RERANK_MODEL,
+                "query": query,
+                "documents": documents,
+                "top_n": top_n,
+            }).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read()).get("results") or []
+    except Exception:
+        return None
+
+
+def _hydrate_graph_context(doc_ids: list[str]) -> dict[str, dict]:
+    """Hydrate Qdrant doc_ids (Filing submission_ids or FCC Document keys) from Neo4j."""
+    if not doc_ids:
+        return {}
+    ctx: dict[str, dict] = {}
+
+    # 1. Filing hydration (submission_id)
+    f_rows = q(
+        "UNWIND $ids AS sid "
+        "MATCH (f:Filing {submission_id: sid}) "
+        "OPTIONAL MATCH (f)-[:FILED_BY]->(x:Filer) "
+        "OPTIONAL MATCH (x)-[:SUCCEEDED_BY]->(succ:Filer) "
+        "OPTIONAL MATCH (f)-[:FILED_IN]->(p:Proceeding) "
+        "OPTIONAL MATCH (rm:Rulemaking)-[:COMPRISES]->(p) "
+        "OPTIONAL MATCH (f)-[:HAS_POSITION]->(pos:Position)-[:ON_ISSUE]->(iss:Issue) "
+        "RETURN f.submission_id AS doc_id, f.date_submission AS date_submission, "
+        "f.type AS filing_type, "
+        "collect(DISTINCT {norm_key: x.norm_key, name: x.canonical_name, successor: succ.canonical_name}) AS filers, "
+        "collect(DISTINCT p.bureau_id) AS dockets, "
+        "collect(DISTINCT rm.key)[..5] AS rulemakings, "
+        "collect(DISTINCT {issue_id: iss.issue_id, stance: pos.stance})[..8] AS positions",
+        ids=doc_ids,
+    )
+    for r in f_rows:
+        ctx[r["doc_id"]] = {
+            "kind": "filing",
+            "date_submission": r["date_submission"],
+            "filing_type": r["filing_type"],
+            "filers": [f for f in r["filers"] if f.get("norm_key")],
+            "dockets": r["dockets"],
+            "rulemakings": r["rulemakings"],
+            "positions": [p for p in r["positions"] if p.get("issue_id")],
+        }
+
+    # 2. FCC Document hydration (fcc:<doc_id>)
+    missing = [d for d in doc_ids if d not in ctx]
+    if missing:
+        fcc_keys = [f"fcc:{d}" for d in missing]
+        d_rows = q(
+            "UNWIND $keys AS dk "
+            "MATCH (d:Document {document_key: dk}) "
+            "OPTIONAL MATCH (d)-[:IN_PROCEEDING]->(p:Proceeding) "
+            "OPTIONAL MATCH (d)-[:TOUCHES_BAND]->(b:SpectrumBand) "
+            "OPTIONAL MATCH (d)-[:SIGNALS_PHILOSOPHY]->(lp:LicensingPhilosophy) "
+            "RETURN d.document_key AS dk, d.title AS title, d.date AS date, "
+            "d.fcc_doc_type AS fcc_doc_type, d.citation AS citation, "
+            "collect(DISTINCT p.bureau_id) AS dockets, "
+            "collect(DISTINCT b.band_id) AS spectrum_bands, "
+            "collect(DISTINCT lp.philosophy_id) AS philosophy_signals",
+            keys=fcc_keys,
+        )
+        for r in d_rows:
+            raw_id = r["dk"].removeprefix("fcc:")
+            ctx[raw_id] = {
+                "kind": "document",
+                "document_key": r["dk"],
+                "title": r["title"],
+                "date": r["date"],
+                "fcc_doc_type": r["fcc_doc_type"],
+                "citation": r["citation"],
+                "dockets": r["dockets"],
+                "spectrum_bands": r["spectrum_bands"],
+                "philosophy_signals": r["philosophy_signals"],
+            }
+    return ctx
+
+
+@app.post("/search/graphrag")
+def search_graphrag(req: GraphRAGRequest):
+    """One-step Graph-Enhanced Vector Search: Qdrant semantic search + optional rerank + Neo4j hydration."""
+    try:
+        vec = embed_texts([S2P_PREFIX + req.query])[0]
+    except Exception as exc:
+        raise HTTPException(503, f"Embedding service unavailable: {exc}")
+
+    try:
+        candidates = _qdrant_search(req.collection, vec, limit=max(req.top_k * 3, 20))
+    except Exception as exc:
+        raise HTTPException(502, f"Qdrant search failed on '{req.collection}': {exc}")
+
+    if not candidates:
+        return {"query": req.query, "collection": req.collection, "reranked": False, "results": []}
+
+    reranked_flag = False
+    ordered: list[tuple[dict, float | None]] = []
+    if req.rerank:
+        docs_text = [(c.get("payload") or {}).get("text", "") for c in candidates]
+        rr = _rerank_docs(req.query, docs_text, top_n=req.top_k)
+        if rr:
+            reranked_flag = True
+            for item in rr:
+                c = candidates[item["index"]]
+                ordered.append((c, item.get("relevance_score", item.get("score"))))
+    if not ordered:
+        ordered = [(c, None) for c in candidates[: req.top_k]]
+
+    doc_ids = sorted({
+        str((c.get("payload") or {}).get("doc_id"))
+        for c, _ in ordered
+        if (c.get("payload") or {}).get("doc_id") is not None
+    })
+    graph_ctx = _hydrate_graph_context(doc_ids)
+
+    results = []
+    for rank, (hit, rr_score) in enumerate(ordered, 1):
+        p = hit.get("payload") or {}
+        did = str(p.get("doc_id")) if p.get("doc_id") is not None else None
+        results.append({
+            "rank": rank,
+            "dense_score": hit.get("score"),
+            "rerank_score": rr_score,
+            "chunk_id": hit.get("id"),
+            "doc_id": did,
+            "page": p.get("page"),
+            "docket": p.get("docket"),
+            "snippet": " ".join((p.get("text") or "").split())[:450],
+            "graph_context": graph_ctx.get(did) if did else None,
+        })
+
+    return {
+        "query": req.query,
+        "collection": req.collection,
+        "reranked": reranked_flag,
+        "results": results,
+        "provenance": "Lexical chunks from Qdrant; canonical Filer/Proceeding/Band/Position hydrated from Neo4j",
+    }
 
 if __name__ == "__main__":
     import uvicorn
