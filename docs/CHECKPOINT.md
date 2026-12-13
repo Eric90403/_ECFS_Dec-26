@@ -41,11 +41,11 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 
 1. **Wire daily cron for `tools/radar_digest.py`:** schedule `venv/bin/python tools/radar_digest.py --days 1 --out /mnt/data/_ECFS_/reports/radar-$(date -u +%F).md` (or weekly `--days 7`).
 2. **Expand v2 structured policy enrichment (`P2`):** run `extract-v4` on the next priority docket (e.g., `16-142` ATSC 3.0 / `22-459` QRR / `23-65` SCS) so `stance_shifts` & `/filer/{name}/trajectory` span multiple dockets.
-3. **P1.3 optional top-off (after 2026-12-20 Firecrawl reset):** remaining ~5 Tier 2 scrape batches + optional Tier 3 single-filing filers.
+3. **P1.3 rescoped (D78):** bulk Tier 2 scrapes and Tier 3 single-filing individuals cancelled; any future org-only identity top-off uses Brave Search (`--provider brave`) scoped to represented/org filers + `docs/DISPLAY_NAME_CANDIDATES.csv`, preserving the Dec 20 Firecrawl quota for Hermes research.
 4. **P4 — Surgical v3 revival (later):** selectively revive `archive/v3/` resolving directly into v1 `:Filer`.
 
 ## 5. Working rules & gotchas
 
 - **Pre-commit hook:** any commit touching code (`lib|fetch|load|tools|queries`) must also update `docs/`, `NOTES.md`, or `README.md` in the same commit.
-- **Secrets:** live in `pass` (`ecfs/neo4j_password`, `ecfs/api_key`, `aws/bedrock_inference_key`), never in `.env`.
+- **Secrets:** live in `pass` (`ecfs/neo4j_password`, `ecfs/api_key`, `aws/bedrock_inference_key`, `brave_api`, `firecrawl`), never in `.env`.
 - **Research API service:** user systemd unit `systemctl --user restart ecfs-research.service`.

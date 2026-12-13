@@ -33,9 +33,14 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
      before exhausting the monthly 100k Firecrawl quota.
    - `tools/synthesize_filers.py` + `aliases.csv` + `load/apply_aliases.py`
      applied **112** curated merges (403 edges moved; 0 orphans).
-   - Optional after **2026-12-20** credit reset: finish remaining ~5 Tier 2
-     scrape batches + Tier 3 single-filing filers (18,049) and resolve
-     `docs/DISPLAY_NAME_CANDIDATES.csv`.
+   - **Rescoped (D78):** Tier 2 bulk scraping and Tier 3 single-filing
+     individual filers (18,049) are **cancelled** — the Dec 12 audit found
+     94.9% of Tier 2 were private citizens and `synthesize_filers.py` uses
+     search URLs only (0 scraped pages consumed). Any future identity top-off
+     uses **Brave Search (`pass brave_api`)** scoped strictly to represented
+     or org-like filers (`REPRESENTED_BY` / `ORG_RE` / high-filing non-person
+     entities) plus resolving `docs/DISPLAY_NAME_CANDIDATES.csv`; Firecrawl
+     is reserved for interactive Hermes research and guarded on-demand scrapes.
 
 ## P2 — V2 Structured Policy Enrichment (`25-110` & Priority Dockets): PILOT DONE (`5f8081c`)
 

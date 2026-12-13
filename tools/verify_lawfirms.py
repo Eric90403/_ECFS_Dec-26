@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify law-firm identities against the web (Firecrawl), read-only over the graph.
+"""Verify law-firm identities against the web (Brave Search + Wikipedia / Firecrawl), read-only.
 
 WHY: ECFS stores law-firm names as free text typed by humans. Across the pulled
 dockets there are ~955 real law-firm strings for what is a much smaller number of
@@ -11,14 +11,14 @@ last two need external knowledge; this tool gathers that evidence.
 Three phases, each resumable (state files under OUT):
 
   harvest   extract the law-firm strings from the raw ECFS pulls (no network)
-  search    Firecrawl /search per firm -> candidate URLs (2 credits per firm)
-  scrape    Firecrawl /batch/scrape the collected URLs (1 credit per page)
+  search    Brave Search (default, `pass show brave_api`) or Firecrawl /search -> candidate URLs
+  scrape    0-credit Wikipedia MediaWiki API + guarded Firecrawl /batch/scrape (--proxy basic, no PDFs/DEMOTE)
 
 Run `report` afterwards to summarise. Nothing here writes to Neo4j.
 
 Usage:
   venv/bin/python tools/verify_lawfirms.py harvest
-  venv/bin/python tools/verify_lawfirms.py search --limit 20
+  venv/bin/python tools/verify_lawfirms.py search --provider brave --limit 20
   venv/bin/python tools/verify_lawfirms.py scrape --limit 60
   venv/bin/python tools/verify_lawfirms.py report
 """
@@ -29,14 +29,15 @@ import collections
 import glob
 import json
 import os
-import re
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from lib import brave_search  # noqa: E402
 from lib.normalize import is_junk_lawfirm as is_junk  # noqa: E402
 
 RAW = Path("/mnt/data/_ECFS_/raw/ecfs-filings")
@@ -56,22 +57,56 @@ DEMOTE = (
     "justia.com", "findlaw.com", "bcgsearch.com", "legistorm.com",
     "lawcrossing.com", "usnews.com", "indeed.com", "glassdoor.com",
     "bloomberg.com", "zoominfo.com", "dnb.com", "bizapedia.com",
-    "opencorporates.com", "pitchbook.com", "crunchbase.com", "wikipedia.org/wiki/List",
+    "opencorporates.com", "pitchbook.com", "crunchbase.com", "wikipedia.org/wiki/list",
 )
+GENERIC_SKIP = (
+    "wikipedia.org/wiki/list_",
+    "fcc.gov/ecfs", "fcc.gov/edocs", "apps.fcc.gov", "docs.fcc.gov",
+    "federalregister.gov", "ecfr.gov", "govinfo.gov",
+)
+
+
+def _is_pdf_url(u: str) -> bool:
+    path = urllib.parse.urlparse((u or "").strip()).path.lower()
+    return path.endswith(".pdf") or ".pdf/" in path
 
 
 def _url_rank(u: str) -> int:
     lu = (u or "").lower()
-    for pat, rank in PROMOTE:
-        if pat in lu:
-            return rank
+    if _is_pdf_url(lu):
+        return 9
     for pat in DEMOTE:
         if pat in lu:
             return 8
+    for pat, rank in PROMOTE:
+        if pat in lu:
+            return rank
     for pat in MID:
         if pat in lu:
             return 4
     return 2  # unknown domain — most likely the firm's own site
+
+
+def is_scrapeable_url(u: str) -> bool:
+    """Block PDFs, demoted social/directory domains, and generic hubs before scraping (D78)."""
+    lu = (u or "").strip().lower()
+    if not lu or not (lu.startswith("http://") or lu.startswith("https://")):
+        return False
+    if _is_pdf_url(lu):
+        return False
+    if any(pat in lu for pat in DEMOTE):
+        return False
+    if any(pat in lu for pat in GENERIC_SKIP):
+        return False
+    return True
+
+
+def pick_scrape_url(results: list[dict]) -> str | None:
+    for r in results or []:
+        u = r.get("url") or ""
+        if is_scrapeable_url(u):
+            return u
+    return None
 
 
 def _page_slug(u: str) -> str:
@@ -82,9 +117,8 @@ def _page_slug(u: str) -> str:
 def _index_disk(outdir: Path) -> dict:
     """slug -> Path for every page on disk — the authoritative record.
 
-    fc.py names files '{i:03d}-{slug}.md' and the index restarts at 0 on every
-    batch run, so the numeric prefix is NOT stable across runs and must be
-    stripped before matching.
+    fc.py names files '{i:03d}-{slug}.md' (and wiki direct fetch names files
+    'wiki-{slug}.md'); strip the prefix before the first '-' when matching.
     """
     idx = {}
     for p in outdir.glob("*.md"):
@@ -168,39 +202,55 @@ def cmd_search(args):
     if args.limit:
         todo = todo[:args.limit]
 
+    provider = getattr(args, "provider", "brave")
+    if provider == "brave" and todo:
+        brave_search.get_api_key()
+
     credits = 0
     for i, f in enumerate(todo, 1):
         name = f["name"]
-        tmp = OUT / "_one.json"
         q = f'"{name}" law firm'
-        cmd = [sys.executable, str(FC), "search", q, "--limit", "5", "--json-out", str(tmp)]
-        for attempt in range(3):
-            p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-            if p.returncode == 0 and tmp.exists():
-                break
-            if "429" in (p.stdout + p.stderr) or "rate" in (p.stdout + p.stderr).lower():
-                time.sleep(5 * (attempt + 1))
+        if provider == "brave":
+            try:
+                urls = brave_search.web_search(q, count=5)
+            except Exception as exc:
+                print(f"  [{i}/{len(todo)}] FAILED {name!r}: {exc}")
                 continue
-            break
-        if not (p.returncode == 0 and tmp.exists()):
-            print(f"  [{i}/{len(todo)}] FAILED {name!r}: {(p.stderr or p.stdout)[-160:]}")
-            continue
-        d = json.loads(tmp.read_text())
-        tmp.unlink(missing_ok=True)
-        web = (d.get("data") or {}).get("web") or []
-        credits += d.get("creditsUsed") or 2
-        urls = []
-        for r in web:
-            u = r.get("url")
-            if u:
-                urls.append({"url": u, "title": r.get("title", ""),
-                             "description": r.get("description", "")})
-        urls.sort(key=lambda x: _url_rank(x["url"]))
-        results[name] = {"filings": f["filings"], "query": q, "results": urls}
-        _save("search.json", results)
-        print(f"  [{i}/{len(todo)}] {name!r} -> {len(urls)} results")
+        else:
+            tmp = OUT / "_one.json"
+            cmd = [sys.executable, str(FC), "search", q, "--limit", "5", "--json-out", str(tmp)]
+            p = None
+            for attempt in range(3):
+                p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+                if p.returncode == 0 and tmp.exists():
+                    break
+                if "429" in (p.stdout + p.stderr) or "rate" in (p.stdout + p.stderr).lower():
+                    time.sleep(5 * (attempt + 1))
+                    continue
+                break
+            if not (p and p.returncode == 0 and tmp.exists()):
+                print(f"  [{i}/{len(todo)}] FAILED {name!r}: {((p.stderr or p.stdout) if p else '')[-160:]}")
+                continue
+            d = json.loads(tmp.read_text())
+            tmp.unlink(missing_ok=True)
+            web = (d.get("data") or {}).get("web") or []
+            credits += d.get("creditsUsed") or 2
+            urls = [
+                {"url": r["url"], "title": r.get("title", ""), "description": r.get("description", "")}
+                for r in web if r.get("url")
+            ]
 
-    print(f"\nsearch: {len(todo)} firms queried, ~{credits} credits")
+        urls.sort(key=lambda x: _url_rank(x["url"]))
+        results[name] = {
+            "filings": f["filings"],
+            "query": q,
+            "provider": provider,
+            "results": urls,
+        }
+        _save("search.json", results)
+        print(f"  [{i}/{len(todo)}] {name!r} -> {len(urls)} results ({provider})")
+
+    print(f"\nsearch ({provider}): {len(todo)} firms queried, fc_credits={credits}")
     print(f"        {len(results)}/{len(firms)} firms have search evidence")
     print(f"        -> {OUT / 'search.json'}")
 
@@ -208,12 +258,11 @@ def cmd_search(args):
 # ---------------------------------------------------------------- scrape
 
 def cmd_scrape(args):
-    """Batch-scrape one high-priority URL per firm.
+    """Fetch one high-priority scrapeable URL per firm.
 
-    Disk is the source of truth: pages.json is rebuilt from what is actually on
-    disk every run, so a stale filename from an earlier batch can never be
-    reported as captured. Batched in chunks so each job finishes inside the
-    poll window — one 796-URL batch only returned 238 pages.
+    Wikipedia URLs are fetched via the zero-credit MediaWiki API; non-Wikipedia
+    firm sites are batch-scraped via Firecrawl with `--proxy basic` (skipping
+    PDFs, demoted directories, and generic hubs).
     """
     search = _state("search.json", None)
     if not search:
@@ -222,42 +271,86 @@ def cmd_scrape(args):
     outdir.mkdir(parents=True, exist_ok=True)
 
     disk = _index_disk(outdir)
-    pages, want = {}, {}
+    pages: dict[str, dict] = {}
+    want_wiki: dict[str, list[str]] = {}
+    want_fc: dict[str, list[str]] = {}
+    skipped = 0
+
     for name, rec in search.items():
-        for r in rec["results"]:
-            u = r["url"]
-            hit = disk.get(_page_slug(u) + ".md")
-            if hit:
-                pages[name] = {"url": u, "file": hit.name, "chars": hit.stat().st_size}
+        u = pick_scrape_url(rec.get("results") or [])
+        if not u:
+            for r in rec.get("results") or []:
+                hit = disk.get(_page_slug(r.get("url", "")) + ".md")
+                if hit:
+                    pages[name] = {"url": r["url"], "file": hit.name, "chars": hit.stat().st_size}
+                    break
             else:
-                want[name] = u
-            break
+                if rec.get("results"):
+                    skipped += 1
+            continue
+        hit = disk.get(_page_slug(u) + ".md")
+        if hit:
+            pages[name] = {"url": u, "file": hit.name, "chars": hit.stat().st_size}
+        elif brave_search.wikipedia_title_from_url(u):
+            want_wiki.setdefault(u, []).append(name)
+        else:
+            want_fc.setdefault(u, []).append(name)
     _save("pages.json", pages)
 
-    todo = list(want.items())
+    wiki_urls = list(want_wiki.keys())
     if args.limit:
-        todo = todo[:args.limit]
-    if not todo:
-        print(f"scrape: nothing to fetch ({len(pages)} firms already have a page)")
+        wiki_urls = wiki_urls[:args.limit]
+    if wiki_urls:
+        print(f"scrape(wiki-direct, 0 credits): {len(wiki_urls)} Wikipedia articles ...")
+        fetched = 0
+        for u in wiki_urls:
+            txt = brave_search.fetch_wikipedia_text(u)
+            if txt:
+                fname = f"wiki-{_page_slug(u)}.md"
+                fpath = outdir / fname
+                fpath.write_text(txt)
+                sz = fpath.stat().st_size
+                for nm in want_wiki[u]:
+                    pages[nm] = {"url": u, "file": fname, "chars": sz}
+                fetched += 1
+        _save("pages.json", pages)
+        print(f"  wiki-direct: {fetched}/{len(wiki_urls)} saved (0 Firecrawl credits)")
+
+    fc_urls = list(want_fc.keys())
+    if args.limit:
+        fc_urls = fc_urls[:max(0, args.limit - len(wiki_urls))]
+
+    if not fc_urls:
+        print(f"scrape: {len(pages)}/{len(search)} firms have a page (skipped {skipped} PDF/demoted/generic)")
+        return
+
+    if getattr(args, "wiki_only", False):
+        print(f"scrape: {len(fc_urls)} non-Wikipedia firm URLs skipped (--wiki-only)")
         return
 
     chunk = getattr(args, "batch_size", 0) or 100
-    print(f"scrape: {len(todo)} firms to fetch, in batches of {chunk}")
-    for i in range(0, len(todo), chunk):
-        part = todo[i:i + chunk]
-        urls = [u for _, u in part]
-        cmd = [sys.executable, str(FC), "batch", *urls, "--formats", "markdown",
-               "--out-dir", str(outdir)]
-        print(f"  batch {i // chunk + 1}: {len(urls)} URLs ...")
+    print(f"scrape(firecrawl, proxy=basic): {len(fc_urls)} unique URLs in batches of {chunk} (skipped {skipped} PDF/demoted)")
+    for i in range(0, len(fc_urls), chunk):
+        part = fc_urls[i:i + chunk]
+        cmd = [
+            sys.executable, str(FC), "batch", *part,
+            "--formats", "markdown", "--proxy", "basic", "--out-dir", str(outdir),
+        ]
+        print(f"  batch {i // chunk + 1}: {len(part)} URLs ...")
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         if p.returncode != 0:
-            print(f"    FAILED: {(p.stderr or p.stdout)[-200:]}")
+            err = (p.stderr or p.stdout)[-200:]
+            print(f"    FAILED: {err}")
+            if "0 left" in err or "credits" in err.lower() or "402" in err:
+                print("    stopping: Firecrawl credits exhausted")
+                break
             continue
         disk = _index_disk(outdir)
-        for name, u in part:
+        for u in part:
             hit = disk.get(_page_slug(u) + ".md")
             if hit:
-                pages[name] = {"url": u, "file": hit.name, "chars": hit.stat().st_size}
+                for nm in want_fc[u]:
+                    pages[nm] = {"url": u, "file": hit.name, "chars": hit.stat().st_size}
         _save("pages.json", pages)
 
     print(f"scrape: {len(pages)}/{len(search)} firms have a page")
@@ -303,6 +396,10 @@ def main():
                      ("scrape", cmd_scrape), ("report", cmd_report),
                      ("all", cmd_all)):
         sp = sub.add_parser(name)
+        sp.add_argument("--provider", default="brave", choices=("brave", "firecrawl"))
+        sp.add_argument("--wiki-only", action="store_true",
+                        help="Fetch Wikipedia pages via MediaWiki API only (0 Firecrawl credits)")
+        sp.add_argument("--batch-size", type=int, default=100)
         sp.add_argument("--limit", type=int, default=0)
         sp.set_defaults(fn=fn)
     a = ap.parse_args()

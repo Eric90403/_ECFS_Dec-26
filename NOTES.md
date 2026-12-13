@@ -1541,6 +1541,39 @@ rewritten (`tools/chunk_filing_texts.py`):
   noise), new standard filings, multi-filing Filer stance shifts, and coalition
   activity. Updated `docs/HERMES_AGENT_CONTRACT.md` & `docs/ROADMAP.md`.
 
+### D78 (2026-12-13) — Firecrawl credit audit, Brave Search adoption, and scrape guardrails
+- **Root-cause audit of 100k Firecrawl exhaustion (period ending `2026-12-20`):**
+  normal monthly Hermes spend was `2.4k–4.8k` credits; December hit `100,381`
+  almost entirely from P1.3 (`tools/verify_filers.py`: `14,381` searches =
+  `28,762` cr + `9,505` scraped pages = `~65k+` cr). Three compounding leaks:
+  (1) `tools/synthesize_filers.py` only reads `search.jsonl` URLs and **never
+  consumes `pages/*.md`** (`0` of `112` P1.3 merges used scraped text; `77/94`
+  web merges matched Wikipedia URLs); (2) `pages.json` contained `367` unique
+  `.pdf` URLs (`98.5 MB`), billed at `+1 cr/PDF page`, plus `815` demoted
+  social/people-search URLs (`656` LinkedIn, etc.) escalating under default
+  `proxy="auto"` (`+4 cr/page` stealth); (3) `94.9%` (`10,500/11,069`) of Tier
+  2 filers were private citizens yielding only `7` merges (5 of which were orgs
+  missed by `ORG_RE`).
+- **P1.3 rescoped:** cancelled remaining Tier 2 bulk scrapes and Tier 3
+  single-filing individual searches (`18,049`). Future identity verification
+  scopes strictly to organizations (`ORG_RE` OR `REPRESENTED_BY` counsel OR
+  high-filing non-person filers) and skips junk/person-name patterns by default.
+- **Layered web-information stack:**
+  1. **Zero-cost primary APIs:** deterministic `identity_key()`, Wikipedia
+     MediaWiki API (`en.wikipedia.org/w/api.php` for `0`-credit page/lineage
+     text), SEC EDGAR, and direct FCC/FR/eCFR fetches.
+  2. **Brave Search API (`lib/brave_search.py`, `pass brave_api`):** live at
+     `20 req/s` on `/web/search` and `/news/search`; now the default search
+     provider (`--provider brave`) in `tools/verify_filers.py` and
+     `tools/verify_lawfirms.py`, plus a Hermes `brave-search` skill so
+     interactive research is unblocked immediately.
+  3. **Guarded Firecrawl (`fc.py` + harnesses):** `fc.py batch` now defaults to
+     `--proxy basic` (no silent 5× stealth escalation) and blocks `.pdf` URLs
+     unless `--allow-pdfs` is passed; `verify_filers.py` and
+     `verify_lawfirms.py` skip `.pdf`, `DEMOTE`, and generic URLs before
+     scraping, fetch Wikipedia directly at `0` credits, and gate Firecrawl
+     scraping in `verify_filers.py` behind `--confirm-firecrawl`.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
