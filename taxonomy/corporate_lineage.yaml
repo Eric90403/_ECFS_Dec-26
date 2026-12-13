@@ -1,0 +1,159 @@
+# Temporal Corporate Lineage (docs/IDENTITY_EVIDENCE_MODEL.md §5.4, D76)
+# Models dated M&A (SUCCEEDED_BY) and rebrands (FORMERLY_KNOWN_AS) between live
+# :Filer nodes without overwriting historical filing attribution or creating W2
+# orphan nodes. Extensible by owner + Hermes.
+version: "1.0"
+facet: corporate_lineage
+certification_status: certified
+owner: Eric
+last_updated: "2026-12-13"
+
+edges:
+  # ============================================================================
+  # WIRELESS & TELECOM M&A
+  # ============================================================================
+  - from_norm_key: "CLEARWIRE"
+    to_norm_key: "SPRINT"
+    relation: "SUCCEEDED_BY"
+    event_type: "acquisition"
+    effective_date: "2013-07-09"
+    evidence_url: "https://www.fcc.gov/document/sprint-softbank-clearwire-order"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "Sprint completed acquisition of Clearwire (2.5 GHz EBS/BRS spectrum)."
+
+  - from_norm_key: "SPRINT"
+    to_norm_key: "T MOBILE"
+    relation: "SUCCEEDED_BY"
+    event_type: "merger"
+    effective_date: "2020-04-01"
+    evidence_url: "https://www.fcc.gov/document/fcc-approves-t-mobile-sprint-transaction"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "T-Mobile US completed merger with Sprint Corporation (WT Docket 18-197)."
+
+  - from_norm_key: "BELLSOUTH"
+    to_norm_key: "AT AND T"
+    relation: "SUCCEEDED_BY"
+    event_type: "merger"
+    effective_date: "2006-12-29"
+    evidence_url: "https://www.fcc.gov/document/att-bellsouth-order"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "AT&T Inc. completed merger with BellSouth Corporation."
+
+  - from_norm_key: "BRIGHT HOUSE NETWORKS"
+    to_norm_key: "CHARTER COMMUNICATIONS"
+    relation: "SUCCEEDED_BY"
+    event_type: "acquisition"
+    effective_date: "2016-05-18"
+    evidence_url: "https://www.fcc.gov/document/charter-twc-bhn-order"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "Charter Communications completed acquisition of Bright House Networks (MB Docket 15-149)."
+
+  - from_norm_key: "DISH NETWORK"
+    to_norm_key: "ECHOSTAR"
+    relation: "SUCCEEDED_BY"
+    event_type: "merger"
+    effective_date: "2023-12-31"
+    evidence_url: "https://www.sec.gov/edgar/browse/?CIK=0001415404"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "DISH Network Corporation merged into EchoStar Corporation (600 MHz, AWS-4, 2 GHz MSS)."
+
+  # ============================================================================
+  # BROADCAST TELEVISION & MEDIA M&A (470-608 MHz UHF TV INCUMBENTS)
+  # ============================================================================
+  - from_norm_key: "TRIBUNE"
+    to_norm_key: "NEXSTAR BROADCASTING"
+    relation: "SUCCEEDED_BY"
+    event_type: "acquisition"
+    effective_date: "2019-09-19"
+    evidence_url: "https://www.fcc.gov/document/fcc-approves-nexstar-tribune-merger"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "Nexstar Media Group completed acquisition of Tribune Media (MB Docket 19-30)."
+
+  - from_norm_key: "BELO"
+    to_norm_key: "GANNETT"
+    relation: "SUCCEEDED_BY"
+    event_type: "acquisition"
+    effective_date: "2013-12-23"
+    evidence_url: "https://www.fcc.gov/document/gannett-belo-order"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "Gannett Co. acquired Belo Corp.'s television broadcast stations."
+
+  - from_norm_key: "GANNETT"
+    to_norm_key: "TEGNA"
+    relation: "SUCCEEDED_BY"
+    event_type: "spinoff_rebrand"
+    effective_date: "2015-06-29"
+    evidence_url: "https://www.sec.gov/edgar/browse/?CIK=0000039899"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "Gannett's broadcast and digital arm renamed TEGNA Inc. following publishing spin-off."
+
+  - from_norm_key: "MEREDITH"
+    to_norm_key: "GRAY TELEVISION"
+    relation: "SUCCEEDED_BY"
+    event_type: "acquisition"
+    effective_date: "2021-12-01"
+    evidence_url: "https://www.fcc.gov/document/gray-meredith-order"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "Gray Television completed acquisition of Meredith Local Media Group TV stations."
+
+  - from_norm_key: "CBS"
+    to_norm_key: "VIACOMCBS"
+    relation: "SUCCEEDED_BY"
+    event_type: "merger"
+    effective_date: "2019-12-04"
+    evidence_url: "https://www.sec.gov/edgar/browse/?CIK=0000813828"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "CBS Corporation re-merged with Viacom to form ViacomCBS (later Paramount Global)."
+
+  - from_norm_key: "VIACOM"
+    to_norm_key: "VIACOMCBS"
+    relation: "SUCCEEDED_BY"
+    event_type: "merger"
+    effective_date: "2019-12-04"
+    evidence_url: "https://www.sec.gov/edgar/browse/?CIK=0000813828"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "Viacom Inc. re-merged with CBS Corporation to form ViacomCBS (later Paramount Global)."
+
+  # ============================================================================
+  # REBRANDS ALREADY MERGED INTO SINGLE NODE (stored as lineage_notes_json)
+  # ============================================================================
+rebrand_notes:
+  - norm_key: "CLEAR CHANNEL COMMUNICATIONS"
+    modern_name: "iHeartMedia, Inc."
+    effective_date: "2014-09-16"
+    evidence_url: "https://www.sec.gov/edgar/browse/?CIK=0001400891"
+    notes: "Clear Channel Communications rebranded to iHeartMedia, Inc. (merged in P1.3)."
+
+  - norm_key: "CONSUMER ELECTRONICS ASSOCIATION"
+    modern_name: "Consumer Technology Association (CTA)"
+    effective_date: "2015-11-12"
+    evidence_url: "https://www.cta.tech/"
+    notes: "Consumer Electronics Association (CEA) rebranded to Consumer Technology Association (CTA) (merged in P1.3)."
+
+  - norm_key: "AMERICAN CABLE ASSOCIATION"
+    modern_name: "ACA Connects"
+    effective_date: "2019-03-19"
+    evidence_url: "https://acaconnects.org/"
+    notes: "American Cable Association rebranded to ACA Connects — America's Communications Association."

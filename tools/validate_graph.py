@@ -197,6 +197,38 @@ def main() -> int:
           w6_bad == 0,
           f"{w6_bad} FR Documents missing fcc_doc_type or raw doc_type")
 
+    # W17: W5 AMENDED_BY edges carry explicit trust metadata (D76)
+    w5_bad = run(
+        "MATCH ()-[r:AMENDED_BY]->() "
+        "WHERE r.confidence IS NULL OR r.method IS NULL OR r.review_status IS NULL "
+        "RETURN count(r) AS c"
+    )[0]["c"]
+    check("W17 w5-amended-by-trust-metadata",
+          w5_bad == 0,
+          f"{w5_bad} AMENDED_BY edges missing confidence/method/review_status")
+
+    # W18: temporal corporate lineage edges carry effective_date + evidence + trust metadata (D76)
+    lin_bad = run(
+        "MATCH ()-[r:SUCCEEDED_BY|FORMERLY_KNOWN_AS]->() "
+        "WHERE r.effective_date IS NULL OR r.evidence_url IS NULL "
+        "OR r.method IS NULL OR r.confidence IS NULL OR r.review_status IS NULL "
+        "RETURN count(r) AS c"
+    )[0]["c"]
+    check("W18 temporal-lineage-provenance",
+          lin_bad == 0,
+          f"{lin_bad} lineage edges missing effective_date/evidence_url/trust metadata")
+
+    # W19: agency policy & band signals carry verbatim evidence_span + trust metadata (D76)
+    sig_bad = run(
+        "MATCH ()-[r:TOUCHES_BAND|SIGNALS_PHILOSOPHY]->() "
+        "WHERE r.evidence_span IS NULL OR trim(r.evidence_span) = '' "
+        "OR r.method IS NULL OR r.confidence IS NULL OR r.review_status IS NULL "
+        "RETURN count(r) AS c"
+    )[0]["c"]
+    check("W19 agency-signal-provenance",
+          sig_bad == 0,
+          f"{sig_bad} TOUCHES_BAND/SIGNALS_PHILOSOPHY edges missing evidence_span or trust metadata")
+
     print()
     if FAILURES:
         print(f"VALIDATION FAILED: {', '.join(FAILURES)}")

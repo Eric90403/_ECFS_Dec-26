@@ -1497,6 +1497,33 @@ rewritten (`tools/chunk_filing_texts.py`):
   `Services/Technologies`, `LicensingPhilosophy`) + `taxonomy/REVIEW_PROTOCOL.md`
   so owner + Hermes can review, revise, and certify before Neo4j load.
 
+### D76 (2026-12-13) — Phase B (`P3.B`): W5 Trust Metadata, Temporal Corporate Lineage (§5.4), and FCC Agency Policy Signals
+- **W5 closed (`load/load_truth_spine.py`):** stamped `confidence=0.9`,
+  `method='ecfr_part_date_exact'`, and `review_status='heuristic'` on all `438`
+  `AMENDED_BY` edges; recorded all `109` ambiguous `(part, publication_date)`
+  joins explicitly on `RuleSection.ambiguous_amendments_json` +
+  `ambiguous_amendment_count` so agents can report ambiguity honestly.
+- **Temporal corporate lineage (`taxonomy/corporate_lineage.yaml`, `load/load_lineage.py`):**
+  loaded `11` certified `SUCCEEDED_BY` edges (Sprint→T-Mobile, Clearwire→Sprint,
+  BellSouth→AT&T, Bright House→Charter, DISH→EchoStar, Tribune→Nexstar,
+  Belo→Gannett→TEGNA, Meredith→Gray, CBS/Viacom→ViacomCBS) with
+  `effective_date`, `evidence_url`, and trust metadata, plus `3` rebrand
+  annotations and trust-metadata backfill on `40` `JOINT_MEMBER` edges (zero W2
+  orphan Filers).
+- **FCC Agency Policy & Allocation Signals (`load/load_agency_signals.py`):**
+  joined `125` `fahf.docx` Allocation History File orders to live FR `Document`
+  nodes (`446` `AMENDS_ALLOCATION_FOOTNOTE` edges), bridged footnote amendments
+  through `AllocationSlice` to `SpectrumBand` (surfacing the `2024-04-30`
+  SCS/D2D R&O via `NG33A` on `band-600mhz`/`band-700mhz`/`band-800-850mhz`/
+  `band-pcs`), and scanned substantive FR titles + `19,860` cached FR abstracts
+  to create `1,318` `TOUCHES_BAND` and `733` `SIGNALS_PHILOSOPHY` edges (all
+  `11/11` philosophy pillars populated; zero Upper C-Band false double-tags;
+  guarded D2D against unlicensed Part 15 titles) with mandatory verbatim
+  `evidence_span` + trust metadata. Added longitudinal Cypher templates
+  (`queries/12-filer-stance-trajectory.cypher`,
+  `queries/13-fcc-band-trajectory.cypher`) and pinned **W17–W19** in
+  `tools/validate_graph.py` (`20/20` invariants green).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

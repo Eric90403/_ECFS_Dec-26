@@ -122,7 +122,13 @@ def load_chunks_cites() -> None:
                 print(f"{ws_dir}: IN_PROCEEDING -> {dockets}")
 
 def load_amended_by() -> int:
-    """Join section amendment dates to FR docs: exact (part, publication_date)."""
+    """Join section amendment dates to FR docs: exact (part, publication_date).
+
+    W5 resolution (D76): every AMENDED_BY edge carries explicit trust metadata
+    (confidence, method, review_status), and ambiguous multi-doc date+part joins
+    are recorded explicitly on RuleSection.ambiguous_amendments_json rather than
+    dropped silently.
+    """
     root = config.RAW_ROOT / "ecfr"
     runs = sorted(d for d in root.iterdir() if (d / "COMPLETE").exists())
     src = runs[-1] / "sections.jsonl"
@@ -135,24 +141,47 @@ def load_amended_by() -> int:
                 continue
             part = hist[-1].get("part")
             dates = sorted({h["amendment_date"] for h in hist})
+            sec_ambiguous: list[dict] = []
             for date in dates:
                 if date == "2016-12-15":  # eCFR baseline retro-date, not an FR event
                     continue
                 rows = run(
                     "MATCH (d:Document {doc_source:'fr'}) WHERE d.date = $date "
                     "AND toString($part) IN [x IN d.cfr_parts | toString(x)] "
-                    "RETURN d.document_key AS k",
+                    "RETURN d.document_key AS k ORDER BY k",
                     date=date, part=part)
                 if len(rows) == 1:
-                    s.execute_write(lambda tx: tx.run(
+                    s.execute_write(lambda tx, sec=r["ecfr_id"], k=rows[0]["k"], dt=date: tx.run(
                         "MATCH (rs:RuleSection {section:$sec}), (d:Document {document_key:$k}) "
                         "MERGE (rs)-[e:AMENDED_BY]->(d) "
-                        "ON CREATE SET e.amendment_date = $date, e.source = 'ecfr'",
-                        sec=r["ecfr_id"], k=rows[0]["k"], date=date))
+                        "SET e.amendment_date = $date, "
+                        "    e.source = 'ecfr', "
+                        "    e.confidence = 0.9, "
+                        "    e.method = 'ecfr_part_date_exact', "
+                        "    e.review_status = coalesce(e.review_status, 'heuristic')",
+                        sec=sec, k=k, date=dt))
                     created += 1
                 elif len(rows) > 1:
                     ambiguous += 1
-    print(f"AMENDED_BY edges: {created} ({ambiguous} ambiguous date+part joins skipped)")
+                    sec_ambiguous.append({
+                        "amendment_date": date,
+                        "part": str(part),
+                        "candidate_doc_keys": [row["k"] for row in rows],
+                    })
+            s.execute_write(
+                lambda tx, sec=r["ecfr_id"], amb=sec_ambiguous: tx.run(
+                    "MATCH (rs:RuleSection {section:$sec}) "
+                    "SET rs.ambiguous_amendment_count = $cnt, "
+                    "    rs.ambiguous_amendments_json = $amb_json",
+                    sec=sec,
+                    cnt=len(amb),
+                    amb_json=json.dumps(amb) if amb else None,
+                )
+            )
+    print(
+        f"AMENDED_BY edges: {created} (tagged confidence=0.9, method='ecfr_part_date_exact', "
+        f"review_status='heuristic'); {ambiguous} ambiguous date+part joins recorded on RuleSection"
+    )
     return created
 
 def load_staff_docs() -> int:

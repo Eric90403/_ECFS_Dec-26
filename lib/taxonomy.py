@@ -44,9 +44,12 @@ def load_yaml_file(path: Path) -> dict[str, Any]:
 
 
 def load_all_facets(taxonomy_dir: Path = TAXONOMY_DIR) -> dict[str, dict[str, Any]]:
+    """Load all term-based taxonomy facets (`*.yaml` containing a `terms` list)."""
     facets: dict[str, dict[str, Any]] = {}
     for path in sorted(taxonomy_dir.glob("*.yaml")):
         data = load_yaml_file(path)
+        if "edges" in data and "terms" not in data:
+            continue  # corporate_lineage.yaml is validated separately
         facet = data.get("facet") or path.stem
         facets[facet] = data
     return facets

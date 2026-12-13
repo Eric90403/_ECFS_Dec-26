@@ -66,14 +66,22 @@ See `docs/NORTH_STAR.md` for full rationale and competency questions.
      terms, `0` Level-2 MHz overlaps, `W6` FR crosswalk `0` unmapped across
      `21,101` FR docs), loaded into Neo4j via `load/load_taxonomy.py`, and
      pinned with `tools/validate_graph.py` W14–W16 (`17/17` invariants green).
-3. **P3.B — Axis 2: Temporal & Trust-Aware Ontology: NEXT**
-   - Close `W5` (`AMENDED_BY` confidence/method/review_status + loud ambiguous
-     skips) and apply explicit certification metadata across derived edges.
-   - Add dated corporate lineage (`FORMERLY_KNOWN_AS`, `SUCCEEDED_BY` per
-     `docs/IDENTITY_EVIDENCE_MODEL.md` §5.4).
-   - Model date-anchored Filer stance trajectories and provenance-backed FCC
-     Agency Policy / Allocation Signals (`Document -> SpectrumBand / Service /
-     LicensingPhilosophy`).
+3. **P3.B — Axis 2: Temporal & Trust-Aware Ontology: DONE (D76)**
+   - Closed `W5`: tagged all `438` `AMENDED_BY` edges with `confidence`,
+     `method`, and `review_status` in `load/load_truth_spine.py` and recorded
+     all `109` ambiguous date+part joins explicitly on
+     `RuleSection.ambiguous_amendments_json`.
+   - Loaded dated corporate lineage (`taxonomy/corporate_lineage.yaml` →
+     `load/load_lineage.py`: `11` certified `SUCCEEDED_BY` M&A/spin-off edges,
+     `3` rebrand annotations, `40` `JOINT_MEMBER` edges stamped with trust
+     metadata; zero W2 orphan Filers).
+   - Loaded provenance-backed FCC Agency Policy & Allocation Signals
+     (`load/load_agency_signals.py`: `125` `fahf.docx` FR matches, `446`
+     `AMENDS_ALLOCATION_FOOTNOTE`, `1,318` `TOUCHES_BAND` [incl. footnote→slice
+     bridge surfacing 2024 SCS/D2D R&O on `sub-1ghz`], and `733`
+     `SIGNALS_PHILOSOPHY` edges across all `11/11` pillars), added longitudinal
+     Cypher templates (`queries/12-*.cypher`, `queries/13-*.cypher`), and
+     pinned **W17–W19** (`20/20` invariants green).
 4. **P3.C / P3.2 — Axis 3: GraphRAG Endpoint, OBQC Cypher Validator & Automated Radar Digests: NEXT**
    - Add ontology-checked Cypher pre-validator (OBQC) and one-step Qdrant +
      Neo4j GraphRAG endpoint on `:8005`.

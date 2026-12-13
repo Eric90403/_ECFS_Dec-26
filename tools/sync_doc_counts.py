@@ -28,7 +28,9 @@ EDGES = ["FILED_IN", "FILED_BY", "REPRESENTED_BY", "SUBMITTED_IN",
          "ESTABLISHED_BY", "HAS_POSITION", "TAKES_POSITION", "ON_ISSUE",
          "HAS_ARGUMENT", "PROPOSES", "DISCUSSES", "DUPLICATE_OF",
          "BROADER_THAN", "HAS_SLICE", "ALLOCATED_TO", "HAS_FOOTNOTE",
-         "GOVERNED_BY_PART", "MAPS_TO_SERVICE", "IN_PART"]
+         "GOVERNED_BY_PART", "MAPS_TO_SERVICE", "IN_PART",
+         "SUCCEEDED_BY", "AMENDS_ALLOCATION_FOOTNOTE",
+         "TOUCHES_BAND", "SIGNALS_PHILOSOPHY"]
 
 def main() -> int:
     now = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M %Z")
