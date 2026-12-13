@@ -66,16 +66,18 @@ point to its decision number.
    ecfs-filing-text/{date}.jsonl (+.errors.jsonl sidecar, D29)
    fr/{date}/fr-docs.jsonl (+.manifest.json per-year counts, D28)
    ecfr/{date}/sections.jsonl
+   ecfr_allocations/{date}/     (Title 47 structure JSON + § 2.106 XML footnotes, D75)
+   allocations/                 (FCC OET fcctable.docx, fahf.docx + parsed JSONL, D75)
    probe/2026-11-28/            (task-0 evidence)
                             │
-                            ▼  load/*.py  (MERGE, idempotent)
+                            ▼  load/*.py  (MERGE, idempotent) + taxonomy/*.yaml
  ┌───────────────────────────────────────────────────────────┐
  │ Neo4j 5.26 Community + GDS 2.20                           │
  │ 127.0.0.1:7474/7687 — neo4j-ecfs.service                  │
  │ heap 3g / pagecache 2g / data /mnt/data/_ECFS_/neo4j      │
  │ graph: see docs/DATA_MODEL.md                             │
  └───────────────────────────┬───────────────────────────────┘
-                             │ bolt, READ-only sessions
+                             │ bolt, READ-only sessions (+ Qdrant :6333 / BGE :8004)
                              ▼
  FastAPI research API :8005 — ecfs-research.service
    /health
@@ -84,6 +86,8 @@ point to its decision number.
    /coalition/{seed}           (GDS Louvain + PageRank, per-request UUID projection)
    /docket/{id}/positions      /filer/{name}/positions
    /issue/{issue_id}/landscape (v2 enrichment layer)
+   /band/{band_id}/trajectory  /filer/{name}/trajectory  (D76/D77 longitudinal)
+   /cypher/validate            /search/graphrag          (D77 OBQC & GraphRAG)
 ```
 
 ## Fetch discipline

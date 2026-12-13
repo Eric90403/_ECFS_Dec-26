@@ -32,35 +32,38 @@ loader is idempotent (`MERGE`), and failures are loud.
 | Doc | Role |
 |---|---|
 | [`docs/CHECKPOINT.md`](docs/CHECKPOINT.md) | **Start here** — current state on `master`, verified baseline, active handoff |
+| [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md) | Active Regulatory Radar North Star brief (Taxonomy, Ontology & Knowledge Graph Axes 1–3) |
 | [`docs/HERMES_AGENT_CONTRACT.md`](docs/HERMES_AGENT_CONTRACT.md) | Read-only consumption contract & citation rules for Hermes research agents and daily cron reports |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Prioritized engineering roadmap (P1 identity quality, P2 v2 enrichment, P3 Hermes & cron reports, P4 surgical v3) |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Prioritized engineering roadmap (P1 identity, P2 v2 enrichment, P3.A–C North Star Radar, P4 surgical v3) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System map, fetch/ETL discipline, services & timers, validation gates, recovery |
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Node/edge ontology, keying & normalization specs, live counts snapshot, known caveats |
-| [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, web-verification model |
+| [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, temporal lineage (§5.4) |
 | [`docs/embedding.md`](docs/embedding.md) | Qdrant collections & TRX50 GPU embedding/reranking topology |
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + V2 pilot) |
-| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D74`) |
-| [`queries/`](queries/) | 16 saved Cypher queries (v1 metadata + v2 positions/issues) |
+| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D77`) |
+| [`taxonomy/`](taxonomy/) | Certified v1.0 cross-docket YAML taxonomy (`fr_doc_types`, `spectrum_bands`, `services_technologies`, `licensing_philosophy`, `corporate_lineage`) |
+| [`queries/`](queries/) | 18 saved Cypher queries (v1 metadata, v2 positions/issues, longitudinal Filer & FCC band trajectories) |
 | [`archive/v3/README.md`](archive/v3/README.md) | Archived v3 deep-graph pipeline, `sandbox/`, and revival notes |
 
 ## Repository & storage layout
 
 | Path | Contents |
 |---|---|
-| `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed` |
-| `fetch/` | Resumable ECFS/FR/eCFR workers + `etl_daily.sh` / `etl_weekly.sh` |
-| `load/` | Idempotent Neo4j loaders + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
-| `tools/` | Ops, validation (`validate_graph.py`), ER/identity (`verify_lawfirms.py`), and v2 chunk/index/extract/eval tooling |
+| `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed`, `taxonomy`, `obqc` |
+| `taxonomy/` | Human- & Hermes-governed certified YAML vocabularies + `REVIEW_PROTOCOL.md` |
+| `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
+| `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_lineage.py`, `load_agency_signals.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
+| `tools/` | Ops, validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
 | `tests/` | Automated test suite (`pytest.ini` scopes discovery to `tests/`) |
 | `archive/v3/` | Quarantined v3 deep-graph pipeline, early `load_doc_graph.py`, `sandbox/`, and triage reports |
-| `/mnt/data/_ECFS_/` | Separate data volume: `raw/` (append-only), `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
+| `/mnt/data/_ECFS_/` | Separate data volume: `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 
 ## Services & schedules
 
 | Unit | Port / schedule | Role |
 |---|---|---|
 | `neo4j-ecfs.service` | `127.0.0.1:7474/7687` | Neo4j 5.26 Community + GDS 2.20 |
-| `ecfs-research.service` | `127.0.0.1:8005` | Read-only Research API (8 endpoints) |
+| `ecfs-research.service` | `127.0.0.1:8005` | Read-only Research API (12 endpoints incl. OBQC, trajectories & GraphRAG) |
 | `ecfs-etl-daily.timer` | `05:30` daily | Resumable filings walk + FR sync + load + `validate_graph.py` |
 | `ecfs-etl-weekly.timer` | `Mon 04:30` | Proceedings refresh + eCFR sync + truth-spine reload |
 | `ecfs-backup.timer` | `03:30` daily | `neo4j-admin database dump` (keep 14) |
@@ -74,8 +77,11 @@ venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_
 # Live Research API smoke tests (:8005)
 venv/bin/python -m pytest tests/test_service.py -q
 
-# Live Neo4j graph invariants (W1–W11)
+# Live Neo4j graph invariants (20 checks: W1–W19)
 venv/bin/python tools/validate_graph.py
+
+# Active Regulatory-Radar Digest (P3.2)
+venv/bin/python tools/radar_digest.py --days 7
 
 # Refresh live node/edge counts in docs/DATA_MODEL.md
 venv/bin/python tools/sync_doc_counts.py

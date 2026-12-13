@@ -1,7 +1,8 @@
 # Hermes Research Agent Contract
 
-Status: **active** (v1.0 — updated after P1.1/P1.2 law-firm cleanup, P2 v2
-`25-110` enrichment load, and D74 Express filing purge).
+Status: **active** (v1.1 — updated after North Star Phases A–C: certified
+cross-docket taxonomy & 47 CFR § 2.106 allocations, W5/W6 resolved, corporate
+lineage, FCC agency signals, OBQC, GraphRAG endpoint, and P3.2 radar digest).
 
 This document is the read-only consumption contract for Hermes research agents
 and automated daily cron reports querying the ECFS warehouse. For schema and
@@ -67,11 +68,25 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
   SBC/AT&T, NTCA, Scripps, CTA/CEA). Prolific individual commenters (e.g.
   RF-health filers) still appear in raw filing counts — weight multi-docket
   organizations and represented parties (`REPRESENTED_BY`) accordingly.
-- **Heuristic rule-amendment join (W5):** `RuleSection-[:AMENDED_BY]->Document`
-  joins on `(part, publication_date)`; 109 ambiguous cases were skipped rather
-  than guessed.
-- **FR vs. FCC `doc_type` vocabulary (W6):** Federal Register documents use FR
-  types (`Proposed Rule`, `Rule`, `Notice`), not FCC titles (`NPRM`, `R&O`).
+- **Certified taxonomy & 47 CFR § 2.106 allocations (P3.A / D75):** `43`
+  `SpectrumBand`, `1,039` Federal/Non-Federal `AllocationSlice`, `29`
+  `RadioService`, `946` `AllocationFootnote`, `77` `RulePart`, `15`
+  `Technology`, and `11` `LicensingPhilosophy` nodes are live and pinned by
+  `W14–W16`.
+- **Temporal corporate lineage & FCC agency signals (P3.B / D76):** `11`
+  certified `SUCCEEDED_BY` M&A edges (`Sprint→T-Mobile`, `Tribune→Nexstar`,
+  `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,318` `TOUCHES_BAND` and
+  `733` `SIGNALS_PHILOSOPHY` edges carrying verbatim `evidence_span` and
+  explicit `review_status` (`certified` vs. `heuristic`).
+- **Rule-amendment join trust metadata (W5 resolved D76):** All `438`
+  `RuleSection-[:AMENDED_BY]->Document` edges carry `confidence=0.9`,
+  `method='ecfr_part_date_exact'`, and `review_status='heuristic'`; all `109`
+  ambiguous `(part, date)` joins are recorded explicitly in
+  `RuleSection.ambiguous_amendments_json` so ambiguity can be cited honestly.
+- **FR ↔ FCC `doc_type` crosswalk (W6 resolved D75):** All `21,101` FR
+  `Document` nodes carry dual `fcc_doc_type` (`R&O`, `NPRM`, `FNPRM`, `NOI`,
+  `PN`, `MO&O / Recon`, `Procedural`, `Effective Date`, `Correction`,
+  `Sunshine`, `Admin Notice`) without altering raw `Document.doc_type`.
 
 ## 4. Citation & reporting rules (interactive + daily cron)
 
