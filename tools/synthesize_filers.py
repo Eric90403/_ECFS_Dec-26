@@ -89,13 +89,21 @@ def _is_generic_url(url: str) -> bool:
     return any(p in lu for p in GENERIC_URL_PATTERNS)
 
 
-def load_live_filers() -> dict[str, dict]:
-    rows = run("""
-        MATCH (x:Filer)<-[:FILED_BY]-(f:Filing {kind:'standard'})
-        WHERE x.kind IS NULL OR x.kind <> 'law_firm'
-        RETURN x.norm_key AS nk, x.canonical_name AS name, count(DISTINCT f) AS edges
-        ORDER BY edges DESC
-    """)
+def load_live_filers(docket: str | None = None) -> dict[str, dict]:
+    if docket:
+        rows = run("""
+            MATCH (x:Filer)<-[:FILED_BY]-(f:Filing {kind:'standard'})-[:FILED_IN]->(:Proceeding {bureau_id: $docket})
+            WHERE x.kind IS NULL OR x.kind <> 'law_firm'
+            RETURN x.norm_key AS nk, x.canonical_name AS name, count(DISTINCT f) AS edges
+            ORDER BY edges DESC
+        """, docket=docket)
+    else:
+        rows = run("""
+            MATCH (x:Filer)<-[:FILED_BY]-(f:Filing {kind:'standard'})
+            WHERE x.kind IS NULL OR x.kind <> 'law_firm'
+            RETURN x.norm_key AS nk, x.canonical_name AS name, count(DISTINCT f) AS edges
+            ORDER BY edges DESC
+        """)
     return {r["nk"]: {"nk": r["nk"], "name": r["name"] or r["nk"], "edges": int(r["edges"])}
             for r in rows}
 
@@ -192,12 +200,14 @@ def synthesize(live: dict[str, dict], search: dict[str, dict]) -> list[dict]:
     return rows
 
 
-def main() -> int:
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--docket", default=None,
+                    help="Scope candidate synthesis to live Filers in one docket")
     ap.add_argument("--out", type=Path, default=FILER_DIR / "review_worksheet.csv")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    live = load_live_filers()
+    live = load_live_filers(docket=args.docket)
     search = load_search()
     rows = synthesize(live, search)
 

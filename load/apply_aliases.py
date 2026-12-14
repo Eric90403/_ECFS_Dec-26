@@ -38,10 +38,10 @@ _COUNTS = ("MATCH (f:Filer) OPTIONAL MATCH (f)<-[e:FILED_BY|REPRESENTED_BY]-() "
 
 
 def move_member_edges(member: str, survivor: str) -> int:
-    """Move member's FILED_BY / REPRESENTED_BY edges to survivor, preserving
-    filer_name_raw. Duplicates (filing already under survivor) are skipped so
-    they die with the node instead of creating parallel edges. Returns edges
-    moved."""
+    """Move member's FILED_BY, REPRESENTED_BY, V2 TAKES_POSITION, and coalition/
+    lineage edges to survivor, preserving edge properties. Duplicates (already
+    present on survivor) are skipped so they die with the node instead of
+    creating parallel edges. Returns edges moved."""
     moved = 0
     with driver().session() as s:
         for rel in ("FILED_BY", "REPRESENTED_BY"):
@@ -57,6 +57,43 @@ def move_member_edges(member: str, survivor: str) -> int:
                 RETURN count(*) AS n
                 """, member=member, survivor=survivor).single())
             moved += (res or {}).get("n", 0)
+        res_pos = s.execute_write(lambda tx: tx.run(
+            """
+            MATCH (m:Filer {norm_key: $member})-[tp:TAKES_POSITION]->(pos:Position)
+            MATCH (s:Filer {norm_key: $survivor})
+            WHERE NOT (s)-[:TAKES_POSITION]->(pos)
+            WITH tp, s, pos, properties(tp) AS props
+            DELETE tp
+            CREATE (s)-[ne:TAKES_POSITION]->(pos)
+            SET ne = props
+            RETURN count(*) AS n
+            """, member=member, survivor=survivor).single())
+        moved += (res_pos or {}).get("n", 0)
+        for rel in ("JOINT_MEMBER", "SUCCEEDED_BY", "FORMERLY_KNOWN_AS"):
+            res_out = s.execute_write(lambda tx, rel=rel: tx.run(
+                f"""
+                MATCH (m:Filer {{norm_key: $member}})-[r:{rel}]->(other:Filer)
+                MATCH (s:Filer {{norm_key: $survivor}})
+                WHERE other <> s AND NOT (s)-[:{rel}]->(other)
+                WITH r, s, other, properties(r) AS props
+                DELETE r
+                CREATE (s)-[ne:{rel}]->(other)
+                SET ne = props
+                RETURN count(*) AS n
+                """, member=member, survivor=survivor).single())
+            moved += (res_out or {}).get("n", 0)
+            res_in = s.execute_write(lambda tx, rel=rel: tx.run(
+                f"""
+                MATCH (other:Filer)-[r:{rel}]->(m:Filer {{norm_key: $member}})
+                MATCH (s:Filer {{norm_key: $survivor}})
+                WHERE other <> s AND NOT (other)-[:{rel}]->(s)
+                WITH r, other, s, properties(r) AS props
+                DELETE r
+                CREATE (other)-[ne:{rel}]->(s)
+                SET ne = props
+                RETURN count(*) AS n
+                """, member=member, survivor=survivor).single())
+            moved += (res_in or {}).get("n", 0)
         s.execute_write(lambda tx: tx.run(
             "MATCH (m:Filer {norm_key: $member}) DETACH DELETE m",
             member=member))

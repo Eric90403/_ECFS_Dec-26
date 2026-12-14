@@ -70,25 +70,63 @@ def _extract_lineage(md_path: Path) -> str:
     return _clean_snippet(m.group(1)) if m else ""
 
 
-def load_live_lawfirms() -> dict[str, dict]:
-    rows = run("""
-        MATCH (x:Filer {kind: 'law_firm'})<-[r:REPRESENTED_BY]-(:Filing)
-        RETURN x.norm_key AS nk, x.canonical_name AS name, count(r) AS edges
-        ORDER BY edges DESC
-    """)
+def load_live_lawfirms(docket: str | None = None) -> dict[str, dict]:
+    if docket:
+        rows = run("""
+            MATCH (x:Filer {kind: 'law_firm'})<-[r:REPRESENTED_BY]-(f:Filing)-[:FILED_IN]->(:Proceeding {bureau_id: $docket})
+            RETURN x.norm_key AS nk, x.canonical_name AS name, count(r) AS edges
+            ORDER BY edges DESC
+        """, docket=docket)
+    else:
+        rows = run("""
+            MATCH (x:Filer {kind: 'law_firm'})<-[r:REPRESENTED_BY]-(:Filing)
+            RETURN x.norm_key AS nk, x.canonical_name AS name, count(r) AS edges
+            ORDER BY edges DESC
+        """)
     return {r["nk"]: {"nk": r["nk"], "name": r["name"], "edges": r["edges"]} for r in rows}
 
 
-def synthesize(live: dict[str, dict], pages: dict[str, dict], pages_dir: Path) -> list[dict]:
+_GENERIC_LF_URLS = (
+    "wikipedia.org/wiki/list_", "fcc.gov/ecfs", "fcc.gov/edocs", "apps.fcc.gov",
+    "docs.fcc.gov", "federalregister.gov", "ecfr.gov", "linkedin.com",
+    "facebook.com", "twitter.com", "x.com", "yelp.com", "martindale.com",
+    "lawyers.com", "avvo.com", "justia.com", "findlaw.com", "bloomberg.com",
+)
+
+
+def _top_search_url(rec: dict) -> str:
+    for r in (rec or {}).get("results") or []:
+        u = (r.get("url") or "").split("#")[0].rstrip("/")
+        lu = u.lower()
+        if not lu or lu.endswith(".pdf"):
+            continue
+        if any(pat in lu for pat in _GENERIC_LF_URLS):
+            continue
+        return u
+    return ""
+
+
+def synthesize(
+    live: dict[str, dict],
+    pages: dict[str, dict],
+    pages_dir: Path,
+    search: dict[str, dict] | None = None,
+) -> list[dict]:
     rows: list[dict] = []
     seen_pairs: set[tuple[str, str]] = set()
 
-    # Map live norm_key -> best scraped (url, file)
+    # Map live norm_key -> best scraped (url, file), falling back to search.json top URL
     nk_evidence: dict[str, tuple[str, str]] = {}
     for raw, info in pages.items():
         nk = normalize_name(raw)
         if nk in live and nk not in nk_evidence:
             nk_evidence[nk] = (info.get("url", ""), info.get("file", ""))
+    for raw, rec in (search or {}).items():
+        nk = normalize_name(raw)
+        if nk in live and nk not in nk_evidence:
+            u = _top_search_url(rec)
+            if u:
+                nk_evidence[nk] = (u, "")
 
     # --- Tier A: deterministic suffix/punctuation collisions (PLLC + dotted suffixes) ---
     by_strict: dict[str, list[str]] = collections.defaultdict(list)
@@ -117,16 +155,15 @@ def synthesize(live: dict[str, dict], pages: dict[str, dict], pages_dir: Path) -
                 "decision": "",
             })
 
-    # --- Tier B: distinct live norm_keys sharing an exact scraped URL ---
+    # --- Tier B: distinct live norm_keys sharing an exact scraped or top search URL ---
     by_url: dict[str, set[str]] = collections.defaultdict(set)
     url_file: dict[str, str] = {}
-    for raw, info in pages.items():
-        nk = normalize_name(raw)
-        url = (info.get("url") or "").rstrip("/")
+    for nk, (raw_url, fname) in nk_evidence.items():
+        url = (raw_url or "").rstrip("/")
         if nk in live and url:
             by_url[url].add(nk)
-            if info.get("file"):
-                url_file[url] = info["file"]
+            if fname:
+                url_file[url] = fname
 
     for url, members_set in sorted(by_url.items(), key=lambda kv: -sum(live[k]["edges"] for k in kv[1])):
         if len(members_set) < 2:
@@ -183,14 +220,19 @@ def synthesize(live: dict[str, dict], pages: dict[str, dict], pages_dir: Path) -
     return rows
 
 
-def main() -> int:
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--docket", default=None,
+                    help="Scope candidate synthesis to live law firms in one docket")
     ap.add_argument("--out", type=Path, default=LAWFIRM_DIR / "review_worksheet.csv")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    live = load_live_lawfirms()
-    pages = json.loads((LAWFIRM_DIR / "pages.json").read_text())
-    rows = synthesize(live, pages, LAWFIRM_DIR / "pages")
+    live = load_live_lawfirms(docket=args.docket)
+    ppath = LAWFIRM_DIR / "pages.json"
+    pages = json.loads(ppath.read_text()) if ppath.exists() else {}
+    spath = LAWFIRM_DIR / "search.json"
+    search = json.loads(spath.read_text()) if spath.exists() else {}
+    rows = synthesize(live, pages, LAWFIRM_DIR / "pages", search=search)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     fields = [

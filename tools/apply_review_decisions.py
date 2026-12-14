@@ -20,7 +20,9 @@ Re-runnable; idempotent (aliases/joins already present are skipped).
 """
 from __future__ import annotations
 
+import argparse
 import csv
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,19 +33,62 @@ from lib.graph import run
 
 SHEET = Path(__file__).resolve().parent.parent / "review_queue_round3.csv"
 
-def main() -> int:
-    if not SHEET.exists():
-        print(f"no worksheet at {SHEET} — run tools/export_review_queue.py first")
+
+def _run_apply_aliases() -> None:
+    res = subprocess.run(
+        [sys.executable, str(Path(__file__).parent.parent / "load" / "apply_aliases.py")],
+        capture_output=True,
+        text=True,
+    )
+    print(res.stdout.strip() or res.stderr.strip())
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        "--worksheet",
+        type=Path,
+        default=SHEET,
+        help="CSV review worksheet (supports both review_queue and synthesize_*.py schemas)",
+    )
+    return ap.parse_args(argv)
+
+
+def _extract_pair(row: dict) -> tuple[str, str, str]:
+    """Normalize both legacy (norm_key_a/b) and synthesize_*.py (source/target_norm_key) rows."""
+    if "source_norm_key" in row:
+        nk_a = (row.get("source_norm_key") or "").strip()
+        nk_b = (row.get("target_norm_key") or "").strip()
+        canonical = (
+            (row.get("canonical_name") or "").strip()
+            or (row.get("target_name") or "").strip()
+            or (row.get("source_name") or "").strip()
+        )
+        return nk_a, nk_b, canonical
+    nk_a = (row.get("norm_key_a") or "").strip()
+    nk_b = (row.get("norm_key_b") or "").strip()
+    canonical = (row.get("canonical_name") or "").strip() or (row.get("name_a") or "").strip()
+    return nk_a, nk_b, canonical
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    sheet = args.worksheet
+    if not sheet.exists():
+        print(f"no worksheet at {sheet} — run tools/export_review_queue.py or synthesize_*.py first")
         return 1
     from lib.er import decompose_if_coalition
     same = diff = coal = open_left = 0
     coal_fail = []
-    with SHEET.open(newline="") as fh:
+    with sheet.open(newline="") as fh:
         for row in csv.DictReader(fh):
             decision = (row.get("decision") or "").strip().lower()
-            nk_a, nk_b = row["norm_key_a"], row["norm_key_b"]
-            canonical = (row.get("canonical_name") or "").strip() or row["name_a"]
+            nk_a, nk_b, canonical = _extract_pair(row)
+            if not nk_a:
+                continue
             if decision == "same":
+                if not nk_b:
+                    continue
                 for side in alias_side(nk_a, nk_b, canonical):
                     add_alias(side, canonical)
                 run(
@@ -52,15 +97,16 @@ def main() -> int:
                     a=nk_a, b=nk_b)
                 same += 1
             elif decision in ("diff", "coalition"):
-                run(
-                    "MATCH (:Filer {norm_key:$a})-[r:REVIEW_PAIR]->(:Filer {norm_key:$b}) "
-                    "SET r.status = 'rejected', r.decided = date()",
-                    a=nk_a, b=nk_b)
+                if nk_b:
+                    run(
+                        "MATCH (:Filer {norm_key:$a})-[r:REVIEW_PAIR]->(:Filer {norm_key:$b}) "
+                        "SET r.status = 'rejected', r.decided = date()",
+                        a=nk_a, b=nk_b)
                 if decision == "diff":
                     diff += 1
                 else:
                     coal += 1
-                    for side in (nk_a, nk_b):
+                    for side in [s for s in (nk_a, nk_b) if s]:
                         ok, members = decompose_if_coalition(side)
                         if ok:
                             run(
@@ -85,11 +131,7 @@ def main() -> int:
         for s in sorted(set(coal_fail)):
             print(f"    {s}")
     if same:
-        import subprocess
-        res = subprocess.run([sys.executable,
-                               str(Path(__file__).parent.parent / "load" / "apply_aliases.py")],
-                              capture_output=True, text=True)
-        print(res.stdout.strip() or res.stderr.strip())
+        _run_apply_aliases()
     return 0
 
 if __name__ == "__main__":

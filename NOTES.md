@@ -1647,6 +1647,14 @@ rewritten (`tools/chunk_filing_texts.py`):
   selects petitions, salvaged filings, genuine multi-attachment filings (using
   deduplicated manifest rows), and round-robin filing types ordered by filer
   activity.
+- **Lossless post-enrichment alias merges & non-clobbering `--docket` ER (`load/apply_aliases.py`, `tools/apply_review_decisions.py`, `tools/verify_*.py`, `tools/synthesize_*.py`):**
+  `apply_aliases.py:move_member_edges()` now migrates `TAKES_POSITION`,
+  `JOINT_MEMBER`, `SUCCEEDED_BY`, and `FORMERLY_KNOWN_AS` before `DETACH DELETE`
+  so deferred entity merges are 100% lossless after V2 enrichment;
+  `apply_review_decisions.py` accepts `--worksheet` with `synthesize_*.py`
+  columns; and `verify_filers.py` / `verify_lawfirms.py` / `synthesize_*.py`
+  support `--docket` without clobbering global `filers.json` / `lawfirms.json`
+  (reading all daily JSONLs and falling back to Brave `search.json` URLs).
 
 ## Probe raw cache
 

@@ -143,14 +143,20 @@ def _save(name: str, obj):
     tmp.replace(OUT / name)
 
 
+def _firms_filename(docket: str | None) -> str:
+    return f"lawfirms_{docket}.json" if docket else "lawfirms.json"
+
+
 # ---------------------------------------------------------------- harvest
 
 def cmd_harvest(args):
+    docket = getattr(args, "docket", None)
     lawfirms = collections.Counter()
     per_docket = collections.defaultdict(set)
     represents = collections.defaultdict(collections.Counter)
 
-    for d in sorted(glob.glob(str(RAW / "*"))):
+    dirs = [str(RAW / docket)] if docket else sorted(glob.glob(str(RAW / "*")))
+    for d in dirs:
         if not os.path.isdir(d):
             continue
         dk = os.path.basename(d)
@@ -158,22 +164,30 @@ def cmd_harvest(args):
                  if os.path.getsize(f) > 0]
         if not files:
             continue
-        for line in open(files[-1]):
-            try:
-                r = json.loads(line)
-            except Exception:
-                continue
-            fls = [(x.get("name") if isinstance(x, dict) else str(x))
-                   for x in (r.get("filers") or [])]
-            for lf in (r.get("lawfirms") or []):
-                nm = lf.get("name") if isinstance(lf, dict) else str(lf)
-                if not nm:
-                    continue
-                lawfirms[nm] += 1
-                per_docket[dk].add(nm)
-                for fl in fls:
-                    if fl:
-                        represents[nm][fl] += 1
+        seen_sids: set[str] = set()
+        for fpath in files:
+            with open(fpath, errors="replace") as fh:
+                for line in fh:
+                    try:
+                        r = json.loads(line)
+                    except Exception:
+                        continue
+                    sid = str(r.get("id_submission") or "")
+                    if sid:
+                        if sid in seen_sids:
+                            continue
+                        seen_sids.add(sid)
+                    fls = [(x.get("name") if isinstance(x, dict) else str(x))
+                           for x in (r.get("filers") or [])]
+                    for lf in (r.get("lawfirms") or []):
+                        nm = lf.get("name") if isinstance(lf, dict) else str(lf)
+                        if not nm:
+                            continue
+                        lawfirms[nm] += 1
+                        per_docket[dk].add(nm)
+                        for fl in fls:
+                            if fl:
+                                represents[nm][fl] += 1
 
     junk = sorted(n for n in lawfirms if is_junk(n))
     real = {n: c for n, c in lawfirms.items() if not is_junk(n)}
@@ -184,16 +198,18 @@ def cmd_harvest(args):
         "represents": [f for f, _ in represents[n].most_common(8)],
     } for n, c in sorted(real.items(), key=lambda x: -x[1])]
 
-    _save("lawfirms.json", {"firms": rows, "junk": junk})
+    fname = _firms_filename(docket)
+    _save(fname, {"firms": rows, "junk": junk})
     print(f"harvest: {len(rows)} law-firm strings to verify, {len(junk)} filtered as non-firms")
     print(f"         {sum(lawfirms.values())} filing->lawfirm references across {len(per_docket)} dockets")
-    print(f"         -> {OUT / 'lawfirms.json'}")
+    print(f"         -> {OUT / fname}")
 
 
 # ---------------------------------------------------------------- search
 
 def cmd_search(args):
-    data = _state("lawfirms.json", None)
+    fname = _firms_filename(getattr(args, "docket", None))
+    data = _state(fname, None)
     if not data:
         sys.exit("run `harvest` first")
     firms = data["firms"]
@@ -267,16 +283,24 @@ def cmd_scrape(args):
     search = _state("search.json", None)
     if not search:
         sys.exit("run `search` first")
+    docket = getattr(args, "docket", None)
+    scoped_names: set[str] | None = None
+    if docket:
+        ddata = _state(_firms_filename(docket), None)
+        if ddata:
+            scoped_names = {f["name"] for f in ddata.get("firms", [])}
     outdir = OUT / "pages"
     outdir.mkdir(parents=True, exist_ok=True)
 
     disk = _index_disk(outdir)
-    pages: dict[str, dict] = {}
+    pages: dict[str, dict] = dict(_state("pages.json", {})) if docket else {}
     want_wiki: dict[str, list[str]] = {}
     want_fc: dict[str, list[str]] = {}
     skipped = 0
 
     for name, rec in search.items():
+        if scoped_names is not None and name not in scoped_names:
+            continue
         u = pick_scrape_url(rec.get("results") or [])
         if not u:
             for r in rec.get("results") or []:
@@ -362,7 +386,8 @@ def cmd_scrape(args):
 def cmd_report(args):
     search = _state("search.json", {})
     pages = _state("pages.json", {})
-    data = _state("lawfirms.json", {"firms": [], "junk": []})
+    fname = _firms_filename(getattr(args, "docket", None))
+    data = _state(fname, {"firms": [], "junk": []})
     total = len(data["firms"])
     print(f"law firms to verify : {total}")
     print(f"  search evidence   : {len(search)}  ({100*len(search)//max(total,1)}%)")
@@ -388,7 +413,7 @@ def cmd_all(args):
     cmd_report(args)
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -396,13 +421,20 @@ def main():
                      ("scrape", cmd_scrape), ("report", cmd_report),
                      ("all", cmd_all)):
         sp = sub.add_parser(name)
+        sp.add_argument("--docket", default=None,
+                        help="Scope harvest/search/scrape/report to one docket without clobbering lawfirms.json")
         sp.add_argument("--provider", default="brave", choices=("brave", "firecrawl"))
         sp.add_argument("--wiki-only", action="store_true",
                         help="Fetch Wikipedia pages via MediaWiki API only (0 Firecrawl credits)")
         sp.add_argument("--batch-size", type=int, default=100)
         sp.add_argument("--limit", type=int, default=0)
         sp.set_defaults(fn=fn)
-    a = ap.parse_args()
+    return ap
+
+
+def main(argv=None):
+    ap = build_parser()
+    a = ap.parse_args(argv)
     a.fn(a)
 
 

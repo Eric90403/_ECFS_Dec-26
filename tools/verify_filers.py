@@ -219,19 +219,36 @@ def _load_search() -> dict[str, dict]:
     return out
 
 
+def _filers_filename(docket: str | None) -> str:
+    return f"filers_{docket}.json" if docket else "filers.json"
+
+
 # ---------------------------------------------------------------- harvest
 
 def cmd_harvest(args):
-    rows = run("""
-        MATCH (x:Filer)<-[:FILED_BY]-(f:Filing {kind:'standard'})
-        WHERE x.kind IS NULL OR x.kind <> 'law_firm'
-        WITH x, f, EXISTS { (f)-[:REPRESENTED_BY]->(:Filer {kind:'law_firm'}) } AS is_rep
-        RETURN x.norm_key AS norm_key,
-               x.canonical_name AS name,
-               count(DISTINCT f) AS filings,
-               sum(CASE WHEN is_rep THEN 1 ELSE 0 END) AS rep_filings
-        ORDER BY filings DESC
-    """)
+    docket = getattr(args, "docket", None)
+    if docket:
+        rows = run("""
+            MATCH (x:Filer)<-[:FILED_BY]-(f:Filing {kind:'standard'})-[:FILED_IN]->(:Proceeding {bureau_id: $docket})
+            WHERE x.kind IS NULL OR x.kind <> 'law_firm'
+            WITH x, f, EXISTS { (f)-[:REPRESENTED_BY]->(:Filer {kind:'law_firm'}) } AS is_rep
+            RETURN x.norm_key AS norm_key,
+                   x.canonical_name AS name,
+                   count(DISTINCT f) AS filings,
+                   sum(CASE WHEN is_rep THEN 1 ELSE 0 END) AS rep_filings
+            ORDER BY filings DESC
+        """, docket=docket)
+    else:
+        rows = run("""
+            MATCH (x:Filer)<-[:FILED_BY]-(f:Filing {kind:'standard'})
+            WHERE x.kind IS NULL OR x.kind <> 'law_firm'
+            WITH x, f, EXISTS { (f)-[:REPRESENTED_BY]->(:Filer {kind:'law_firm'}) } AS is_rep
+            RETURN x.norm_key AS norm_key,
+                   x.canonical_name AS name,
+                   count(DISTINCT f) AS filings,
+                   sum(CASE WHEN is_rep THEN 1 ELSE 0 END) AS rep_filings
+            ORDER BY filings DESC
+        """)
     filers = []
     skipped_junk = 0
     for r in rows:
@@ -257,7 +274,8 @@ def cmd_harvest(args):
             "tier": tier,
         })
     filers.sort(key=lambda x: (x["tier"], -x["filings"], x["norm_key"]))
-    _save_json("filers.json", {"filers": filers})
+    fname = _filers_filename(docket)
+    _save_json(fname, {"filers": filers})
     t1 = sum(1 for x in filers if x["tier"] == 1)
     t2 = sum(1 for x in filers if x["tier"] == 2)
     t3 = sum(1 for x in filers if x["tier"] == 3)
@@ -266,7 +284,7 @@ def cmd_harvest(args):
         f"harvest: {len(filers):,} standard filers (skipped {skipped_junk} junk) -> "
         f"tier1(org/rep)={t1:,} | tier2(multi)={t2:,} | tier3(single)={t3:,} | person_like={persons:,}"
     )
-    print(f"         -> {OUT / 'filers.json'}")
+    print(f"         -> {OUT / fname}")
 
 
 # ---------------------------------------------------------------- search
@@ -336,7 +354,8 @@ def _search_one_firecrawl(item: dict) -> dict | None:
 
 
 def cmd_search(args):
-    fpath = OUT / "filers.json"
+    fname = _filers_filename(getattr(args, "docket", None))
+    fpath = OUT / fname
     if not fpath.exists():
         sys.exit("run `harvest` first")
     filers = json.loads(fpath.read_text())["filers"]
@@ -536,7 +555,8 @@ def cmd_scrape(args):
 # ---------------------------------------------------------------- report
 
 def cmd_report(args):
-    fpath = OUT / "filers.json"
+    fname = _filers_filename(getattr(args, "docket", None))
+    fpath = OUT / fname
     filers = json.loads(fpath.read_text())["filers"] if fpath.exists() else []
     search = _load_search()
     ppath = OUT / "pages.json"
@@ -551,12 +571,14 @@ def cmd_report(args):
         print(f"    {label:14s}: {s_n:5,}/{tot:5,} searched | {p_n:5,} scraped")
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, fn in (("harvest", cmd_harvest), ("search", cmd_search),
                      ("scrape", cmd_scrape), ("report", cmd_report)):
         sp = sub.add_parser(name)
+        sp.add_argument("--docket", default=None,
+                        help="Scope harvest/search/report to a single docket without clobbering filers.json")
         sp.add_argument("--tier", default="1" if name in ("search", "scrape") else "all",
                         choices=("all", "1", "2", "3"))
         sp.add_argument("--provider", default="brave", choices=("brave", "firecrawl"))
@@ -569,7 +591,12 @@ def main() -> int:
         sp.add_argument("--batch-size", type=int, default=100)
         sp.add_argument("--reindex-only", action="store_true")
         sp.set_defaults(fn=fn)
-    a = ap.parse_args()
+    return ap
+
+
+def main(argv=None) -> int:
+    ap = build_parser()
+    a = ap.parse_args(argv)
     a.fn(a)
     return 0
 
