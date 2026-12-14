@@ -1658,6 +1658,10 @@ rewritten (`tools/chunk_filing_texts.py`):
 - **Declarative docket registry (`dockets.yaml`, `fetch/fetch_filings_docket.py`):**
   merges `dockets.yaml` (`daily_sync: true`) into `--starter` daily ETL runs
   without duplicates and adds opt-in idempotent enrollment (`--enroll`).
+- **Atomic pipeline state & gate store (`lib/pipeline_state.py`):** crash-safe
+  per-docket state persistence (`pipeline_state.json`) tracking stage execution,
+  human gate approvals (`entity_merges`, `issue_spine`, `pilot_eval`), and
+  deferred entity-merge candidate counts.
 
 ## Probe raw cache
 
