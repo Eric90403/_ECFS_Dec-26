@@ -66,6 +66,7 @@ class PipelineContext:
     pilot_size: int = 15
     workers: int = 20
     max_inflight: int = 20
+    window_threshold: int = 20
     window_concurrency: int = 4
     reasoning_effort: str = "xhigh"
     max_pos_error_rate: float = 0.15
@@ -454,6 +455,7 @@ def stage_pilot_extract(ctx: PipelineContext) -> StageResult:
             "--sids-file", str(pilot_path),
             "--workers", str(ctx.workers),
             "--max-inflight", str(ctx.max_inflight),
+            "--window-threshold", str(ctx.window_threshold),
             "--window-concurrency", str(ctx.window_concurrency),
             "--reasoning-effort", ctx.reasoning_effort,
         ),
@@ -504,6 +506,7 @@ def stage_full_extract(ctx: PipelineContext) -> StageResult:
             "--sids-file", str(rem_file),
             "--workers", str(ctx.workers),
             "--max-inflight", str(ctx.max_inflight),
+            "--window-threshold", str(ctx.window_threshold),
             "--window-concurrency", str(ctx.window_concurrency),
             "--reasoning-effort", ctx.reasoning_effort,
         )
@@ -708,6 +711,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Filing worker threads (default 20 -> 8 running + 12 queued on TRX50 vLLM)")
     ap.add_argument("--max-inflight", type=int, default=20,
                     help="Global cap on concurrent LLM HTTP calls (default 20 = 8 running + 12 queued)")
+    ap.add_argument("--window-threshold", type=int, default=20,
+                    help="Window filings exceeding N chunks (default 20, D79/D80 anti-bail setting)")
     ap.add_argument("--window-concurrency", type=int, default=4)
     ap.add_argument("--reasoning-effort", default="xhigh")
     ap.add_argument("--max-pos-error-rate", type=float, default=0.15)
@@ -740,6 +745,7 @@ def main(argv: list[str] | None = None) -> int:
         pilot_size=args.pilot_size,
         workers=args.workers,
         max_inflight=args.max_inflight,
+        window_threshold=args.window_threshold,
         window_concurrency=args.window_concurrency,
         reasoning_effort=args.reasoning_effort,
         max_pos_error_rate=args.max_pos_error_rate,

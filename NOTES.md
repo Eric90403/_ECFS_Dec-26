@@ -1673,6 +1673,11 @@ rewritten (`tools/chunk_filing_texts.py`):
   automation.
 - **`MB 26-263` owner ER & cross-docket lineage curation (`aliases.csv`, `taxonomy/corporate_lineage.yaml`, `load/load_lineage.py`):**
   merged `HC2 BROADCAST HOLDINGS` → `HC2 Broadcasting Inc.`, `XGN X1 MOBILE TYCHE MEDIA` → `Tyche Media/XGN Global/X1 Mobile`, `TYCHE MEDIA LLC FOR WCRN LD` (`16-142`) → `Tyche Media`, and `XGN NETWORK` (`25-110`) → `XGN GLOBAL`, plus declarative `JOINT_MEMBER` edges from `TYCHE MEDIA XGN GLOBAL X1 MOBILE` to `TYCHE MEDIA` and `XGN GLOBAL` for cross-docket `/filer/{name}/trajectory` rollups.
+- **Anti-bailout repair preservation (`tools/extract_positions.py`, `tools/run_docket_pipeline.py`):**
+  pilot spot-check on `26110070329` caught `repair` lazily dropping 22 issues to
+  zero-out validation errors; added `_merge_repaired_positions()` so already-valid
+  positions from the initial pass are never discarded during repair, and set
+  default `--window-threshold 20` in `run_docket_pipeline.py`.
 
 ## Probe raw cache
 

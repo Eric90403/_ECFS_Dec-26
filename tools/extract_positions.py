@@ -149,11 +149,42 @@ def repair_prompt(prompt, obj, errors):
             "Return corrected JSON only.\nValidation errors:\n- " +
             "\n- ".join(errors[:40]) +
             "\nPrevious JSON:\n" + json.dumps(obj)[:30000] +
-            "\nFix every error with exact contiguous spans from one excerpt, "
-            "matching page/chunk_id, starting and ending at sentence or line "
+            "\nKeep EVERY valid position from your previous JSON intact "
+            "(do NOT drop issues that had no errors). Fix every error above "
+            "with exact contiguous spans from one excerpt, matching "
+            "page/chunk_id, starting and ending at sentence or line "
             "boundaries. Every argument needs a claim_span stating the "
-            "argument's point. Remove any argument or span you cannot ground "
-            "exactly; do not paraphrase.")
+            "argument's point. Remove only an individual argument or span you "
+            "cannot ground exactly; do not paraphrase.")
+
+
+def _merge_repaired_positions(initial, repaired, sid, docket, candidates, issue_ids):
+    """Preserve already-valid positions from `initial` if `repaired` lazily dropped their issue_ids."""
+    rep_positions = list(repaired.get("positions") or [])
+    rep_valid_issues = {
+        rep_positions[i].get("issue_id")
+        for i in (repaired.get("valid_position_indices") or [])
+        if 0 <= i < len(rep_positions)
+    }
+    init_positions = initial.get("positions") or []
+    preserved = []
+    for idx in initial.get("valid_position_indices") or []:
+        if 0 <= idx < len(init_positions):
+            pos = init_positions[idx]
+            iid = pos.get("issue_id")
+            if iid and iid not in rep_valid_issues:
+                preserved.append(pos)
+                rep_valid_issues.add(iid)
+    if not preserved:
+        return repaired, repaired.get("validation_errors", []), 0
+    merged, merged_errors = build_extraction(
+        {"positions": rep_positions + preserved},
+        sid,
+        docket,
+        candidates,
+        issue_ids,
+    )
+    return merged, merged_errors, len(preserved)
 
 
 def scroll_filing_vectors(client, collection, sid):
@@ -310,12 +341,18 @@ def extract_chunks(sid, docket, issues, issue_vectors, filing_chunks, args,
                     reasoning_effort=args.reasoning_effort)
             repaired, repaired_errors = build_extraction(
                 repaired_obj, sid, docket, candidates, issue_ids)
+            merged, merged_errors, preserved_count = _merge_repaired_positions(
+                extraction, repaired, sid, docket, candidates, issue_ids
+            )
             repair_info = {"attempted": True,
                            "initial_errors": initial_errors,
-                           "repaired_errors": repaired_errors,
+                           "repaired_errors": merged_errors,
+                           "preserved_initial_valid": preserved_count,
                            "no_thinking": repair_fell_back}
-            if len(repaired_errors) < len(errors):
-                extraction, errors = repaired, repaired_errors
+            old_score = (len(extraction.get("valid_position_indices") or []), -len(errors))
+            new_score = (len(merged.get("valid_position_indices") or []), -len(merged_errors))
+            if new_score > old_score:
+                extraction, errors = merged, merged_errors
             extraction["repair"] = repair_info
         except Exception as exc:
             extraction["repair"] = {"attempted": True,

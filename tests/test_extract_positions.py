@@ -167,3 +167,67 @@ def test_workers_and_max_inflight_bound_concurrency_and_resume(tmp_path, monkeyp
         assert (out_dir / "extractions" / f"{sid}.json").exists()
     assert list(out_dir.glob("*.tmp")) == []
     assert list((out_dir / "extractions").glob("*.tmp")) == []
+
+
+def test_extract_chunks_repair_never_drops_already_valid_positions(monkeypatch):
+    from types import SimpleNamespace
+    from tools import extract_positions as ep
+
+    issues = [
+        {"issue_id": "26-263:I01", "name": "Issue 1"},
+        {"issue_id": "26-263:I02", "name": "Issue 2"},
+        {"issue_id": "26-263:I03", "name": "Issue 3"},
+    ]
+    ivecs = {i["issue_id"]: [1.0, 0.0] for i in issues}
+    chunks = [
+        {"id": 1, "vector": [1.0, 0.0], "page": 1, "text": "Sentence one supports I01. Sentence two supports I02."},
+    ]
+    calls = []
+
+    def fake_extract_json(prompt, max_tokens, *, system=None, reasoning_effort=None):
+        calls.append(prompt)
+        if len(calls) == 1:
+            # Initial call: 2 valid positions (I01, I02) + 1 invalid position (I03 hallucinated quote)
+            return ({
+                "positions": [
+                    {
+                        "issue_id": "26-263:I01",
+                        "stance": "support",
+                        "recommendation": None,
+                        "arguments": [{"arg_type": "other", "claim_span": {"quote": "Sentence one supports I01.", "page": 1, "chunk_id": 1}, "evidence_spans": []}],
+                    },
+                    {
+                        "issue_id": "26-263:I02",
+                        "stance": "support",
+                        "recommendation": None,
+                        "arguments": [{"arg_type": "other", "claim_span": {"quote": "Sentence two supports I02.", "page": 1, "chunk_id": 1}, "evidence_spans": []}],
+                    },
+                    {
+                        "issue_id": "26-263:I03",
+                        "stance": "oppose",
+                        "recommendation": None,
+                        "arguments": [{"arg_type": "other", "claim_span": {"quote": "Hallucinated sentence.", "page": 1, "chunk_id": 1}, "evidence_spans": []}],
+                    },
+                ]
+            }, False)
+        # Lazy repair call: drops I02 and I03, returning only I01 with 0 errors
+        return ({
+            "positions": [
+                {
+                    "issue_id": "26-263:I01",
+                    "stance": "support",
+                    "recommendation": None,
+                    "arguments": [{"arg_type": "other", "claim_span": {"quote": "Sentence one supports I01.", "page": 1, "chunk_id": 1}, "evidence_spans": []}],
+                }
+            ]
+        }, False)
+
+    monkeypatch.setattr(ep, "extract_json", fake_extract_json)
+    args = SimpleNamespace(k=8, cap=100, max_tokens=4096, reasoning_effort="xhigh")
+    result = ep.extract_chunks("S_PET", "26-263", issues, ivecs, chunks, args)
+    valid_issues = {
+        result["positions"][idx]["issue_id"]
+        for idx in result["valid_position_indices"]
+    }
+    assert valid_issues == {"26-263:I01", "26-263:I02"}
+    assert result["validation_errors"] == []
