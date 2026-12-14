@@ -42,7 +42,7 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
      entities) plus resolving `docs/DISPLAY_NAME_CANDIDATES.csv`; Firecrawl
      is reserved for interactive Hermes research and guarded on-demand scrapes.
 
-## P2 — V2 Structured Policy Enrichment (`25-110` & Priority Dockets): `25-110` FULL DOCKET DONE (D79)
+## P2 — V2 Structured Policy Enrichment (`25-110`, `26-263` & Orchestrator): `25-110` (D79) & `26-263` (D80) LIVE + ORCHESTRATOR DONE
 
 - Fixed `extract-v4` span-dict support in `tools/canonicalize_recommendations.py`
   and `load/load_enrichment.py`, fixed `chunk_numbered()` 1-indexed `\f` page

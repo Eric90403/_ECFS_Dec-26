@@ -2,8 +2,8 @@
 """Probe the local embedding endpoint with real chunks from a docket.
 
 Useful for reproducing an indexer embedding failure without touching Qdrant.
-Run with the embed venv:
-    /mnt/data/embed/venv/bin/python tools/probe_embed.py --docket 25-110
+Run with the unified project venv:
+    venv/bin/python tools/probe_embed.py --docket 25-110
 """
 from __future__ import annotations
 

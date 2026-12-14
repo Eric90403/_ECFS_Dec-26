@@ -322,7 +322,7 @@ class CypherValidateRequest(BaseModel):
 
 class GraphRAGRequest(BaseModel):
     query: str = Field(..., min_length=2, description="Natural-language regulatory search query")
-    collection: str = Field(default="fcc_25_110_trx", description="Qdrant collection (e.g. fcc_25_110_trx, fcc_docs_trx)")
+    collection: str = Field(default="fcc_25_110_trx", description="Qdrant collection (e.g. fcc_25_110_trx, fcc_26_263_trx, fcc_docs_trx)")
     top_k: int = Field(default=8, ge=1, le=25)
     rerank: bool = Field(default=True, description="Apply BGE reranker if available")
 

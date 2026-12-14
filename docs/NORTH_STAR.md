@@ -1,7 +1,7 @@
 # ECFS Knowledge Graph — Taxonomy, Ontology & Knowledge Graph Best Practices (North Star Brief)
 
 **Date:** 2026-12-13  
-**Repo baseline:** `/home/eric/_ECFS_` (`master`, per `docs/CHECKPOINT.md` 2026-12-12)  
+**Status:** **IMPLEMENTED & LIVE ON `master` (`D75`–`D80`, 2026-12-13)** — Axes 1–3 (`P3.A` certified taxonomy & `47 CFR § 2.106` slices + W6 crosswalk; `P3.B` W5 trust metadata + corporate lineage + agency band/philosophy signals; `P3.C` OBQC + `:8005` trajectories & GraphRAG + `radar_digest.py`; `D79/D80` full V2 enrichment on `WT 25-110` & `MB 26-263` via `tools/run_docket_pipeline.py`) are live and pinned by `20/20` invariants in `tools/validate_graph.py`. See `docs/CHECKPOINT.md` for current counts; architectural brief preserved below.  
 **Audience:** Owner (Eric) & coding agent  
 
 ---

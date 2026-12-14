@@ -17,9 +17,9 @@ purpose-built **Hermes research agent** and **automated daily policy reports**.
    collections). Full text stays in Qdrant and disk caches, never duplicated as
    graph nodes.
 3. **Tier 3 — Structured Policy Enrichment (v2, priority dockets):**
-   NOI question spine (`Issue`) → extracted `Position` (stance), canonical
-   `Recommendation`, and verbatim-quoted `Argument` nodes attached directly to
-   v1 `Filing` and `Filer`.
+   NOI/NPRM or composite `Petition + Public Notice` question spine (`Issue`,
+   `D53`/`D80`) → extracted `Position` (stance), canonical `Recommendation`, and
+   verbatim-quoted `Argument` nodes attached directly to v1 `Filing` and `Filer`.
    *(Experimental v3 deep document-graph extraction is preserved in
    [`archive/v3/`](archive/v3/README.md) for future surgical revival.)*
 
@@ -39,8 +39,9 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Node/edge ontology, keying & normalization specs, live counts snapshot, known caveats |
 | [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, temporal lineage (§5.4) |
 | [`docs/embedding.md`](docs/embedding.md) | Qdrant collections & TRX50 GPU embedding/reranking topology |
-| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + V2 pilot) |
-| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D79`) |
+| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + D1–D80 milestones) |
+| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D80`) |
+| [`dockets.yaml`](dockets.yaml) | Declarative registry of daily-synced and V2-enriched dockets (`D80`) |
 | [`taxonomy/`](taxonomy/) | Certified v1.0 cross-docket YAML taxonomy (`fr_doc_types`, `spectrum_bands`, `services_technologies`, `licensing_philosophy`, `corporate_lineage`) |
 | [`queries/`](queries/) | 18 saved Cypher queries (v1 metadata, v2 positions/issues, longitudinal Filer & FCC band trajectories) |
 | [`archive/v3/README.md`](archive/v3/README.md) | Archived v3 deep-graph pipeline, `sandbox/`, and revival notes |
@@ -49,14 +50,14 @@ loader is idempotent (`MERGE`), and failures are loud.
 
 | Path | Contents |
 |---|---|
-| `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed`, `taxonomy`, `obqc`, `brave_search` |
+| `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed`, `taxonomy`, `obqc`, `brave_search`, `anchor_docs`, `manifest`, `pipeline_state` |
 | `taxonomy/` | Human- & Hermes-governed certified YAML vocabularies + `REVIEW_PROTOCOL.md` |
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
-| `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_lineage.py`, `load_agency_signals.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
-| `tools/` | Ops, validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
-| `tests/` | Automated test suite (`pytest.ini` scopes discovery to `tests/`) |
+| `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
+| `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
+| `tests/` | Automated test suite (`242` offline unit/regression tests + live `:8005` & loader suites) |
 | `archive/v3/` | Quarantined v3 deep-graph pipeline, early `load_doc_graph.py`, `sandbox/`, and triage reports |
-| `/mnt/data/_ECFS_/` | Separate data volume: `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
+| `/mnt/data/_ECFS_/` | Separate data volume: `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `chunks/`, `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 
 ## Services & schedules
 
@@ -82,6 +83,10 @@ venv/bin/python tools/validate_graph.py
 
 # Active Regulatory-Radar Digest (P3.2)
 venv/bin/python tools/radar_digest.py --days 7
+
+# Onboard a new docket (pauses at human review gates) or run autonomous delta sync
+venv/bin/python tools/run_docket_pipeline.py <docket> --enroll
+venv/bin/python tools/run_docket_pipeline.py <docket> --incremental
 
 # Refresh live node/edge counts in docs/DATA_MODEL.md
 venv/bin/python tools/sync_doc_counts.py

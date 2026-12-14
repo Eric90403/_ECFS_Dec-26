@@ -1,8 +1,6 @@
 # V2 Graph Enrichment — Issue / Recommendation / Position / Argument Plan
 
-**Status:** IN IMPLEMENTATION (2026-12-05). Phases A-F code and tests are in
-place; B1 issue review, the C5 gold gate, and Phase G full-load gates are
-still required before scale-out.
+**Status:** **IMPLEMENTED & SCALED (`D53`–`D80`, 2026-12-13).** Full V2 enrichment is live in Neo4j and Qdrant for **`WT 25-110`** (`38` Issues, `3,825` Positions, `9,077` Arguments, `1,698` Recommendations, `fcc_25_110_trx` = `7,875` pts) and **`MB 26-263`** (`23` composite Petition+PN Issues, `325` Positions [`99.4%` valid], `608` Arguments, `132` Recommendations, `fcc_26_263_trx` = `473` pts). Orchestrated end-to-end by `tools/run_docket_pipeline.py` using unified `/home/eric/_ECFS_/venv` (`qdrant-client` installed in `D80`; `/mnt/data/embed/venv` references below are historical). See `docs/CHECKPOINT.md` and `docs/ARCHITECTURE.md` for current operations.
 
 **Operational note (D55):** active inference is TRX50-only
 (`100.80.65.112:8003/8004`); ers76 has no embedder/reranker. The active

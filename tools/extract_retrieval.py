@@ -8,7 +8,7 @@ from Qdrant payload. Each issue is one small prompt, so long filings never
 hit the attention-dilution bail. Output shape matches extract_positions.
 
 Usage:
-    ECFS_NO_VECTOR_CALLS=1 /mnt/data/embed/venv/bin/python \
+    ECFS_NO_VECTOR_CALLS=1 venv/bin/python \
         tools/extract_retrieval.py 25-110 --sids-file sids.json \
         --out-dir /mnt/data/_ECFS_/enrichment/25-110-rag
 """

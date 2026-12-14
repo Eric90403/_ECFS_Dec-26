@@ -1,10 +1,6 @@
 # Identity & Evidence Model — design note
 
-**Status:** proposal. **No code, graph, or registry was modified.** Every number below is
-reproducible with the commands in §7. This note amends the ontology described in
-`DATA_MODEL.md`; because it is a proposal, `NORM_VERSION` is **not** bumped yet.
-
-**Owner decision needed:** §5.3 (two-channel evidence), §5.4 (temporal identity), §8 (open calls).
+**Status:** **ADOPTED & IMPLEMENTED (`D72`–`D80`, 2026-12-13).** `identity_key()` + `NORM_VERSION="2"` (`D72`), standard-only warehouse + v3 archive (`D73`/`D74`), dated corporate lineage & coalition `JOINT_MEMBER` rollups in `taxonomy/corporate_lineage.yaml` (`D76`/`D80`), Brave Search + zero-credit Wikipedia verification (`D78`), and lossless post-enrichment `TAKES_POSITION`/`JOINT_MEMBER` alias merges (`D80`) are live on `master`. The 2026-12-10 empirical probe measurements below are preserved as design evidence.
 
 ---
 

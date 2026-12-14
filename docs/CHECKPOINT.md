@@ -14,7 +14,7 @@ each checkpoint. For the multi-step engineering plan, see `docs/ROADMAP.md` and
 
 **Active Regulatory Radar (North Star Axes 1–3) is live on `master`:** standard-only
 v1 Neo4j warehouse + certified cross-docket taxonomy & `47 CFR § 2.106` U.S. Table
-of Frequency Allocations (`1,039` slices, `946` footnotes) + temporal corporate
+of Frequency Allocations (`1,039` slices, `955` footnotes) + temporal corporate
 lineage & FCC agency policy signals + Qdrant/BGE one-step GraphRAG & OBQC Cypher
 validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 
@@ -35,7 +35,7 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 |---|---|
 | Neo4j v1 core (`tools/sync_doc_counts.py`) | **20,492** Proceedings · **74,599** Standard Filings · **33,125** Filers · **21,568** Documents · **7,807** Rulemakings · **27** Bureaus · **0** Express Filings |
 | Neo4j v2 enrichment (`25-110` + `26-263`) | **61** Issues (`38` + `23`) · **4,150** Positions (`3,825` + `325`) · **9,685** Arguments (`9,077` + `608`) · **1,830** Recommendations (`1,698` + `132`) |
-| Neo4j taxonomy & § 2.106 (`P3.A–B`) | **43** SpectrumBands · **1,039** AllocationSlices · **29** RadioServices · **946** AllocationFootnotes · **77** RuleParts · **15** Technologies · **11** LicensingPhilosophies · **11** `SUCCEEDED_BY` · **42** `JOINT_MEMBER` · **1,318** `TOUCHES_BAND` · **733** `SIGNALS_PHILOSOPHY` |
+| Neo4j taxonomy & § 2.106 (`P3.A–B`) | **43** SpectrumBands · **1,039** AllocationSlices · **29** RadioServices · **955** AllocationFootnotes (`946` eCFR + `9` FAHF) · **77** RuleParts · **15** Technologies · **11** LicensingPhilosophies · **11** `SUCCEEDED_BY` · **42** `JOINT_MEMBER` · **1,318** `TOUCHES_BAND` · **733** `SIGNALS_PHILOSOPHY` |
 | `tools/validate_graph.py` | **VALIDATION PASSED** (**20/20** invariants green: W1–W3, schema, reconcile, hash, W9–W19) |
 | Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **242 passed, 0 failed** |
 | Live Research API smoke tests (`tests/test_service.py` on `:8005`) | **7 passed, 0 failed** |

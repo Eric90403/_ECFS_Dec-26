@@ -10,9 +10,9 @@ after chunker changes, --reuse-vectors scrolls the existing collection first,
 embeds only previously unseen texts, then recreates the collection and upserts
 the complete new chunk set. Vector caches default under DATA_ROOT/chunks.
 
-Run with the embed venv (has qdrant-client):
-    /mnt/data/embed/venv/bin/python tools/index_chunks_qdrant.py --docket 25-110
-    /mnt/data/embed/venv/bin/python tools/index_chunks_qdrant.py --docket 25-110 --reuse-vectors
+Run with the unified project venv:
+    venv/bin/python tools/index_chunks_qdrant.py --docket 25-110
+    venv/bin/python tools/index_chunks_qdrant.py --docket 25-110 --reuse-vectors
 """
 from __future__ import annotations
 

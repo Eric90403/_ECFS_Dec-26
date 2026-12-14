@@ -2,8 +2,8 @@
 """Dense retrieval + bge rerank eval samples for a docket's Qdrant collection.
 
 Writes a JSON report with query, provenance, and snippets for owner review.
-Run with the embed venv (qdrant-client):
-    /mnt/data/embed/venv/bin/python tools/eval_samples.py --docket 25-110
+Run with the unified project venv:
+    venv/bin/python tools/eval_samples.py --docket 25-110
 """
 from __future__ import annotations
 

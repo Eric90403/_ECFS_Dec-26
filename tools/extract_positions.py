@@ -3,8 +3,8 @@
 
 Resumable. Candidate chunks are selected by vector similarity (Qdrant) per
 issue; the LLM extracts strict JSON; every quote is validated against the
- cited candidate text. Run with the embed venv (qdrant-client):
-    /mnt/data/embed/venv/bin/python tools/extract_positions.py 25-110 --limit 20
+cited candidate text. Run with the unified project venv:
+    venv/bin/python tools/extract_positions.py 25-110 --limit 20
 """
 from __future__ import annotations
 

@@ -1,14 +1,13 @@
 # V2 text-enrichment scope — pilot: WT Docket 25-110 (PNT / GPS alternatives)
 
-> **Historical scope note (D52).** Current operations are D54/D55:
-> embedding and reranking run only on TRX50 (`100.80.65.112:8003/8004`),
-> active collections are `fcc_docs_trx` and `fcc_25_110_trx`, and ers76 has
-> no embedder/reranker. Local-service and pre-migration collection references
-> below are historical. See `docs/embedding.md`.
+> **Historical scope note (D52; completed & superseded by D54–D80).** Current
+> operations run on TRX50 (`100.80.65.112:8003/8004/8009`) via unified
+> `/home/eric/_ECFS_/venv` and `tools/run_docket_pipeline.py`; active Qdrant
+> collections are `fcc_docs_trx` (`3,230` pts), `fcc_25_110_trx` (`7,875` pts),
+> and `fcc_26_263_trx` (`473` pts). See `docs/CHECKPOINT.md` and
+> `docs/embedding.md`.
 
-**Status: Phase 0 EXECUTED + validated 8/8 (2026-12-04); schema (§5)
-owner-approved; standard-only policy recorded. Next: Phase 1 (text fetch)
-— awaiting go.**
+**Status: COMPLETE (Phases 0–2 + full V2 enrichment live for `25-110` [D79] and `26-263` [D80]; original 2026-12-04 pilot discovery note preserved below).**
 
 ## 0. Decision log (owner, 2026-12-04)
 

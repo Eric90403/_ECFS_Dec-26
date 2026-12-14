@@ -62,11 +62,17 @@ measured a large offset (roughly 0.60-0.92 over its sample), so this is a
 real index/query compatibility boundary, not a rounding difference.
 
   - Index and query an existing collection through the SAME endpoint family.
-  - Active production collections (migrated 2026-12-05 to the TRX50 GPU path):
-    fcc_docs_trx (3,230 points) and fcc_25_110_trx (7,875 points as of D79
-    after D72 paragraph chunking + Dec 10 filings; was 8,879 pre-paragraph).
-    Project defaults point at the TRX50 GPU embedder/reranker, and docket
-    collection names get the _trx suffix (ECFS_COLLECTION_SUFFIX overrides it).
+  - Active production collections (migrated 2026-12-05 to the TRX50 GPU path,
+    expanded 2026-12-13):
+    * fcc_docs_trx (3,230 points — FCC orders/notices)
+    * fcc_25_110_trx (7,875 points as of D79 across 269 WT 25-110 PNT party
+      filings; was 8,879 pre-paragraph)
+    * fcc_26_263_trx (473 points as of D80 across 29 MB 26-263 5G Broadcast TV
+      party filings)
+    Project defaults point at the TRX50 GPU embedder/reranker, docket
+    collection names get the _trx suffix (ECFS_COLLECTION_SUFFIX overrides it),
+    and /home/eric/_ECFS_/venv now includes qdrant-client (D80 — the legacy
+    split /mnt/data/embed/venv is no longer needed).
   - CPU baseline fcc_25_110 was purged 2026-12-05 (D56, owner order); CPU
     baseline fcc_docs remains stored for A/B only; it has no active
     inference service and must not be queried via TRX50. Current production

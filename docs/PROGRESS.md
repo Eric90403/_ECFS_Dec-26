@@ -1,10 +1,14 @@
 # Plan & Implementation Progress
 
-Source of truth: the approved plan
+> **Current live state:** See [`docs/CHECKPOINT.md`](CHECKPOINT.md) (`master`
+> handoff) and [`../NOTES.md`](../NOTES.md) (`D1`–`D80`). This document is the
+> chronological implementation ledger from initial v1 scaffold through North Star
+> Phases A–C and V2 multi-docket orchestration.
+
+Source of truth for initial v1 tasks: the approved plan
 (`~/.local/share/kilo/plans/1795807765453-ecfs-graph-v1-plan.md`, task IDs
-0–12). This ledger maps each task to its implementation state with evidence.
-Decision log: `../NOTES.md` (D1–D53). Architecture: `ARCHITECTURE.md`.
-Data model: `DATA_MODEL.md`. Last updated: 2026-12-10.
+0–12). Decision log: `../NOTES.md` (`D1`–`D80`). Architecture: `ARCHITECTURE.md`.
+Data model: `DATA_MODEL.md`. Last updated: 2026-12-13.
 
 ## Task ledger
 
@@ -23,8 +27,9 @@ Data model: `DATA_MODEL.md`. Last updated: 2026-12-10.
 | 9 — research API | **done (v1 endpoints)** | :8005 systemd service, read-only; `/health`, `/rulemaking/{key}/dossier` (+sibling_rulemakings), `/docket/{id}/dossier`, `/filer/{name}/profile`, `/rule/{section}/history`, `/coalition/{seed}` (GDS Louvain+PageRank) — all smoke-tested |
 | 10 — analysis starter kit | **done (10 queries)** | `queries/01..10*.cypher` — top filers, coalitions, bureau workload, type timeline, cross-docket participation, campaign-vs-standard, rulemaking dossier, rule history, ER queue, shared counsel |
 | 11 — incremental sync | **done** | `ecfs-etl-daily.timer` (05:30), `ecfs-etl-weekly.timer` (Mon 04:30), resumable watermarks; done-state re-walk semantics (D26) |
-| 12 — validation & ops | **gate complete (D48)** | backup verified (11.5 MB dump, keep-14); `tools/validate_graph.py` (D34) — 8 invariant checks, all passing, wired into daily ETL as a blocking step; D30 `filingstatus` reconciliation in the grind cycle; pending: ER 30-pair final review (02-278 campaign spot-check retired with D38/D41) |
-| V2 text + graph enrichment (25-110) | **in progress (D52-D55)** | V2 text: 270/270 standard filings, 293 attachments, 8,905 chunks. Active GPU collection `fcc_25_110_trx` = 8,879 points green (CPU baseline `fcc_25_110` purged, D56). `fcc_docs_trx` = 3,230 GPU points. V2 graph: 38-question NOI spine; extraction/canonicalization/loader/evaluation; W9-W11; query/API surfaces. Pilot + gold gate precedes full 267-filing load. |
+| 12 — validation & ops | **gate complete (D48/D76)** | backup verified (keep-14); `tools/validate_graph.py` (D34/D73–D76) — **20/20** invariant checks passing, wired into daily ETL & `run_docket_pipeline.py` as a blocking step; D30 `filingstatus` reconciliation in the grind cycle |
+| V2 text + graph enrichment (`25-110` + `26-263`) | **COMPLETE & SCALED (D52–D80)** | Unified `venv` (`qdrant-client` installed, D80); end-to-end `tools/run_docket_pipeline.py` (`--incremental` monitor mode + human gates). **`25-110` (PNT, D79):** `7,875` Qdrant points (`fcc_25_110_trx`), `38` Issues, `3,825` Positions, `9,077` Arguments, `1,698` Recommendations (`265/269` party filings). **`26-263` (5G Broadcast TV, D80):** `473` Qdrant points (`fcc_26_263_trx`), `23` composite Petition+PN Issues, `325` Positions (`99.4%` valid), `608` Arguments, `132` Recommendations (`29/29` party filings). |
+| P3 North Star Active Regulatory Radar (Axes 1–3) | **COMPLETE (D75–D77)** | Certified `taxonomy/*.yaml` + `47 CFR § 2.106` (`1,039` slices, `955` footnotes, W6 crosswalk on `21,101` FR docs); W5 trust metadata + `11` `SUCCEEDED_BY` lineage edges + `42` `JOINT_MEMBER` + `1,318` `TOUCHES_BAND` + `733` `SIGNALS_PHILOSOPHY`; OBQC `POST /cypher/validate`, `/band/{id}/trajectory`, `/filer/{name}/trajectory`, `POST /search/graphrag`, and `tools/radar_digest.py`. |
 
 ## Deferred (planned, not failures)
 
@@ -62,9 +67,8 @@ In flight: 18-152 grind (block drain), then 16-106/16-42/96-45/06-121/15-149/
 
 1. FILED_IN semantics: keep ECFS proceedings-array semantics (current,
    verified) or split primary vs cross-listed.
-2. Staff/bureau pseudo-Filers: Bureau nodes + exclusion from Filer space?
-   (W1/W2)
-3. FR doc_type ↔ FCC vocabulary: map or dual-property? (W6)
+2. ~~Staff/bureau pseudo-Filers (W1/W2):~~ **RESOLVED (D32/D80)** — `Bureau` nodes + `is_commission_document()` exclusion from `:Filer` space (`0` staff `FILED_BY` edges, pinned by W1/W2).
+3. ~~FR doc_type ↔ FCC vocabulary (W6):~~ **RESOLVED (D75)** — certified `taxonomy/fr_doc_types.yaml` populates dual `Document.fcc_doc_type` across all `21,101` FR documents while preserving raw `Document.doc_type` (pinned by W16).
 
 ## Session log (high-level)
 
@@ -103,4 +107,8 @@ In flight: 18-152 grind (block drain), then 16-106/16-42/96-45/06-121/15-149/
   - **Firecrawl bug found and fixed**: live `/v2/batch/scrape` requires `urls` as **plain strings**; `fc.py` was sending `[{"url": ...}]` and the API rejected it (`BAD_REQUEST expected string, received object`). Scrape options (`formats`, `onlyMainContent`) go **top-level**. Patched `fc.py` + `references/api.md` in the firecrawl skill.
 - **2026-12-11 Move 2 — identity key adopted (D72)**: `lib/normalize.py` gains `strip_trailing_acronym()` and `identity_key(name, type)` = v1's `normalize_name` + a trailing-acronym strip **restricted to party-like types** (Organization/Person/Role). The restriction is load-bearing: `"1525-1559 MHz (MSS downlink)"` and `"1525-1559 MHz (RNSS allocation)"` are different bands and must not collapse. `lib/entity_registry.py` now keys aliases with `identity_key` (was its own weaker `norm`), and gains `rebuild_aliases()`. **Verified: T-Mobile's 9 ECFS spellings → 1 identity** (`organization:t-mobile`); the old v3 `norm` produced 6. On the 25-110 filer strings v1 alone collapses 8/194 and with the acronym rule 13/194. `tests/test_normalize_identity.py` — 17 tests, incl. the type guard and the measured 25-110 gate.
   - **Alias index rebuilt** (`tools/rebuild_alias_index.py --apply --backup`; registry backed up to `gold_v3/backups/entity_registry.20261212-072631.sqlite`). Alias rows 3,204 → 3,079. **47 conflict clusters surfaced** — keys now claimed by more than one canonical entity (Role 16, Organization 8, Document 7, Standard 4, Metric 3, …), written to `gold_v3/ALIAS_CONFLICTS.json`. Reported, never auto-merged. The Role conflicts are a real pre-existing defect the stricter key merely exposed: role canonicals are org-scoped (`role:wi-fi-alliance:vp-of-regulatory-affairs` vs `role:nextnav-inc:…`) but share one alias key.
-- **2026-12-12 Move 3 — mention-level provenance (D73)**: `load/load_v3_graph.py:load_filing()` now writes three properties on every `FDG3Mention`: `filer_name_raw` (the ECFS `document.filer` string, verbatim and never normalized), `id_submission` (the bundle's `submission_id`), and `as_of` (`document.date`). This restores on v3 mentions the evidence discipline v1 keeps on its `FILED_BY`/`REPRESENTED_BY` edges; previously v3 discarded the raw string at extraction time and kept only the cleaned LLM surface form. New `tests/test_mention_provenance.py` captures the loader's mention rows for bundle `1042817716000` and asserts all three properties plus byte-for-byte equality of `filer_name_raw` (`'Wi-Fi Alliance'`). Reloaded that single filing with `--sids` (no full ETL, no `--reset`); Cypher confirms mention nodes carry the raw string.
+- **2026-12-12 Move 3 — mention-level provenance (D73)**: `load/load_v3_graph.py:load_filing()` now writes three properties on every `FDG3Mention`: `filer_name_raw` (the ECFS `document.filer` string, verbatim and never normalized), `id_submission` (the bundle's `submission_id`), and `as_of` (`document.date`). This restores on v3 mentions the evidence discipline v1 keeps on its `FILED_BY`/`REPRESENTED_BY` edges;   previously v3 discarded the raw string at extraction time and kept only the cleaned LLM surface form. New `tests/test_mention_provenance.py` captures the loader's mention rows for bundle `1042817716000` and asserts all three properties plus byte-for-byte equality of `filer_name_raw` (`'Wi-Fi Alliance'`). Reloaded that single filing with `--sids` (no full ETL, no `--reset`); Cypher confirms mention nodes carry the raw string.
+- **2026-12-12/13 architectural reset & standard-only warehouse (D73/D74)**: archived experimental v3 pipeline under `archive/v3/`, purged 317,273 express Filings + 165,432 express-only Filers end-to-end (`W13`), cleaned 365,956 junk law-firm edges (`W12`, P1.1), and applied 73 law-firm merges (P1.2) + 112 standard-filer merges (P1.3).
+- **2026-12-13 North Star Phases A–C + Brave guardrails (D75–D78)**: certified `taxonomy/*.yaml` + `47 CFR § 2.106` allocations (`1,039` slices, `955` footnotes, W6 crosswalk, `W14–W16`); closed `W5` trust metadata + loaded `11` `SUCCEEDED_BY` lineage edges + `1,318` `TOUCHES_BAND` + `733` `SIGNALS_PHILOSOPHY` (`W17–W19`); shipped OBQC `POST /cypher/validate`, `/band/{id}/trajectory`, `/filer/{name}/trajectory`, `POST /search/graphrag`, and `tools/radar_digest.py`; adopted Brave Search + zero-credit Wikipedia API (`D78`).
+- **2026-12-13 full `WT 25-110` V2 enrichment (D79)**: fixed numbered-chunk 1-indexed `\f` pages (`151 → 0` null pages), added dynamic `--workers` / `--max-inflight` vLLM queueing to `extract_positions.py`, and loaded full `25-110` (`38` Issues, `3,825` Positions, `9,077` Arguments, `1,698` Recommendations across `265/269` party filings; `94.5%` valid).
+- **2026-12-13 end-to-end orchestrator & full `MB 26-263` onboarding (D80)**: unified `qdrant-client` into `venv`, built `tools/run_docket_pipeline.py` (`--incremental` monitor mode + human gates) + `lib/pipeline_state.py` + `dockets.yaml`, added `is_commission_document()`, multi-attachment `docx_salvage.py`/`ocr_salvage.py`, `lib/manifest.py`, bureau-aware chunk citations, composite `Petition + Public Notice` `lib/anchor_docs.py`, `_merge_repaired_positions()` anti-bailout fix, and lossless `TAKES_POSITION`/`JOINT_MEMBER` alias merges. Onboarded `MB 26-263` (*5G Broadcast Television*, `29/29` party filings): `23` Issues, `325` Positions (`99.4%` valid), `608` Arguments, `132` Recommendations, `473` Qdrant points (`fcc_26_263_trx`). Tests `242/242`, `:8005` `7/7`, `validate_graph.py` `20/20`.

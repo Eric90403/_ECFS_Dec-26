@@ -25,7 +25,7 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | One-step Graph-Enhanced Vector Search (Qdrant ↔ Neo4j) | Research API (`:8005`) | `POST /search/graphrag` (`{query, collection, top_k, rerank}`) |
 | Ontology pre-check for ad-hoc read-only Cypher (OBQC) | Research API (`:8005`) | `POST /cypher/validate` (`{cypher}`) — always run before custom Cypher |
 | Active Regulatory-Radar daily/periodic digest | CLI (`P3.2`) | `venv/bin/python tools/radar_digest.py --days 7` |
-| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (e.g. `fcc_25_110_trx`, `fcc_docs_trx`) + TRX50 reranker (`:8004`) |
+| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (e.g. `fcc_25_110_trx`, `fcc_26_263_trx`, `fcc_docs_trx`) + TRX50 reranker (`:8004`) |
 | Custom relational questions | Neo4j (`bolt://127.0.0.1:7687`) | Read-only sessions; validate via `/cypher/validate` first; start from `queries/*.cypher` |
 
 Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
@@ -77,9 +77,9 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
   organizations and represented parties (`REPRESENTED_BY`) accordingly.
 - **Certified taxonomy & 47 CFR § 2.106 allocations (P3.A / D75):** `43`
   `SpectrumBand`, `1,039` Federal/Non-Federal `AllocationSlice`, `29`
-  `RadioService`, `946` `AllocationFootnote`, `77` `RulePart`, `15`
-  `Technology`, and `11` `LicensingPhilosophy` nodes are live and pinned by
-  `W14–W16`.
+  `RadioService`, `955` `AllocationFootnote` (`946` current eCFR + `9` historical
+  `fahf.docx`), `77` `RulePart`, `15` `Technology`, and `11`
+  `LicensingPhilosophy` nodes are live and pinned by `W14–W16`.
 - **Temporal corporate lineage & FCC agency signals (P3.B / D76):** `11`
   certified `SUCCEEDED_BY` M&A edges (`Sprint→T-Mobile`, `Tribune→Nexstar`,
   `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,318` `TOUCHES_BAND` and
