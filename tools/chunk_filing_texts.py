@@ -36,6 +36,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
+from lib.manifest import load_ok_manifest_rows
 
 TEXT_ROOT = config.RAW_ROOT / "ecfs-filing-text"
 CHUNK_ROOT = config.DATA_ROOT / "chunks"
@@ -44,7 +45,8 @@ NUM_HEAD = re.compile(r"^\s*(\d{1,4})\.\s+\S", re.M)
 # header-block signals for breadcrumbs (comments + letters)
 SUBJECT_RE = re.compile(
     r"^\s*(Re:|In the Matter of|Comments? of|Reply Comments? of|Ex Parte|"
-    r"Notice of (?:Inquiry|Ex Parte)|WT Docket No\.|File No\.|Docket No\.)",
+    r"Petition for Rulemaking|Public Notice|Notice of (?:Inquiry|Ex Parte|Proposed Rulemaking)|"
+    r"[A-Z]{2,4} Docket No\.|File No\.|Docket No\.)",
     re.I)
 DATE_RE = re.compile(r"\b(19|20)\d{2}\b")
 
@@ -631,11 +633,30 @@ def chunk_prose(text: str, merge_floor: int, max_w: int, min_w: int,
                          or len(piece["text"].split()) < 2))]
 
 
-def self_cite(filer: str, docket: str, ftype: str, date: str, page: int | None) -> str:
+def resolve_bureau_code(docket: str) -> str:
+    """Best-effort bureau code (e.g. 'MB', 'WT') from raw ECFS filings cache."""
+    raw_dir = config.RAW_ROOT / "ecfs-filings" / docket
+    if not raw_dir.exists():
+        return ""
+    for path in sorted(raw_dir.glob("*.jsonl")):
+        for line in path.open(errors="replace"):
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            for proc in rec.get("proceedings") or []:
+                if proc.get("name") == docket and proc.get("bureau_code"):
+                    return str(proc["bureau_code"]).strip().upper()
+    return ""
+
+
+def self_cite(filer: str, docket: str, ftype: str, date: str,
+              page: int | None, bureau: str = "") -> str:
     kind = (ftype or "Filing").title().replace("Reply Comm", "Reply Comment")
     d = (date or "")[:10]
     pg = f", p. {page}" if page else ""
-    return f"{kind} from {filer}, WT Docket No. {docket} ({d}){pg}"
+    prefix = f"{bureau.strip().upper()} Docket No." if (bureau or "").strip() else "Docket No."
+    return f"{kind} from {filer}, {prefix} {docket} ({d}){pg}"
 
 
 def main() -> int:
@@ -666,9 +687,10 @@ def main() -> int:
     overlap = int(flags.get("overlap", 0))
     merge_floor = int(flags.get("merge-floor", 40))
     min_w = max(40, max_w // 2)
+    bureau = str(flags.get("bureau") or "").strip().upper() or resolve_bureau_code(docket)
 
     man = TEXT_ROOT / docket / "manifest.jsonl"
-    rows = [json.loads(l) for l in man.open() if json.loads(l)["status"] == "ok"]
+    rows = load_ok_manifest_rows(man)
     if limit:
         rows = rows[:limit]
     n_sids = len({r["sid"] for r in rows})
@@ -731,7 +753,8 @@ def main() -> int:
                 "class": p["class"], "para_no": p["para_no"], "chunk_i": p["chunk_i"],
                 "page": page, "breadcrumbs": bc,
                 "self_cite": self_cite(r.get("filer_raw") or "?", docket,
-                                       r.get("type"), r.get("date_received"), page),
+                                       r.get("type"), r.get("date_received"), page,
+                                       bureau=bureau),
                 "salvage": r.get("salvage"),
                 "text": p["text"],
             })

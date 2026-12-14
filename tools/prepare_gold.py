@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.extract_schema import normalize_position_spans, validate_position
+from lib.manifest import load_latest_manifest_rows
 
 
 def load_jsonl(path):
@@ -113,7 +114,7 @@ def main(argv=None):
     chunks_path = config.DATA_ROOT / "chunks" / args.docket / "chunks.jsonl"
     issue_ids = {issue["issue_id"] for issue in json.loads(
         (enrichment / "issues.json").read_text())}
-    manifest = {row["sid"]: row for row in load_jsonl(
+    manifest = {row["sid"]: row for row in load_latest_manifest_rows(
         config.RAW_ROOT / "ecfs-filing-text" / args.docket / "manifest.jsonl")}
 
     written = skipped = 0

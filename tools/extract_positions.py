@@ -26,6 +26,7 @@ from lib.extract_schema import (ARG_TYPES, EXTRACTOR_VERSION,
                                 validate_extraction, validate_position)
 from lib.windowed import merge_extractions, window_chunks
 from lib.candidates import top_k, merge_candidates, cosine
+from lib.manifest import load_ok_manifest_rows
 
 S2P = ("Instruct: Given a web search query, retrieve relevant passages that "
        "answer the query.\nQuery: ")
@@ -202,12 +203,7 @@ def select_candidates(issues, issue_vectors, filing_chunks, k, cap):
 
 
 def manifest_sids(path):
-    sids = set()
-    for line in path.open(encoding="utf-8"):
-        row = json.loads(line)
-        if row.get("status") == "ok":
-            sids.add(row["sid"])
-    return sorted(sids)
+    return sorted({str(row["sid"]) for row in load_ok_manifest_rows(path)})
 
 
 def extract_json(prompt, max_tokens, *, system=None, reasoning_effort=None):

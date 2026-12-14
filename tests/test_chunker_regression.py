@@ -63,3 +63,56 @@ def test_chunk_numbered_preserves_1_indexed_pages():
     assert [p["para_no"] for p in pieces] == [1, 2, 3, 4, 5, 6]
     assert [p["page"] for p in pieces] == [1, 1, 2, 2, 3, 3]
     assert all(isinstance(p["page"], int) and p["page"] >= 1 for p in pieces)
+
+
+def test_self_cite_uses_bureau_code_and_falls_back_cleanly():
+    assert chunker.self_cite("NAB", "26-263", "COMMENT", "2026-10-19", 3, bureau="MB") == (
+        "Comment from NAB, MB Docket No. 26-263 (2026-10-19), p. 3"
+    )
+    assert chunker.self_cite("NAB", "26-263", "COMMENT", "2026-10-19", None, bureau="") == (
+        "Comment from NAB, Docket No. 26-263 (2026-10-19)"
+    )
+
+
+def test_resolve_bureau_code_reads_raw_filings(tmp_path, monkeypatch):
+    raw_dir = tmp_path / "ecfs-filings" / "26-263"
+    raw_dir.mkdir(parents=True)
+    (raw_dir / "2026-12-13.jsonl").write_text(json.dumps({
+        "id_submission": "26110070329",
+        "proceedings": [{"name": "26-263", "bureau_code": "mb"}],
+    }) + "\n")
+    monkeypatch.setattr(chunker.config, "RAW_ROOT", tmp_path)
+    assert chunker.resolve_bureau_code("26-263") == "MB"
+    assert chunker.resolve_bureau_code("00-000") == ""
+
+
+def test_chunker_dedupes_manifest_rows_by_sid_and_attachment(tmp_path, monkeypatch):
+    from lib.manifest import load_ok_manifest_rows
+
+    docket = "26-263"
+    sid = "S1"
+    source = tmp_path / "ecfs-filing-text"
+    filing_dir = source / docket / sid
+    filing_dir.mkdir(parents=True)
+    (filing_dir / "1_only.txt").write_text("uniqueclause " + "media bureau broadcast text " * 8)
+    manifest = source / docket / "manifest.jsonl"
+    row_bad = {"sid": sid, "n": "1", "file_name": "1.pdf", "filer_raw": "NAB",
+               "type": "COMMENT", "date_received": "2026-10-19", "status": "quarantined"}
+    row_ok1 = dict(row_bad, status="ok", ts="2026-10-19T01:00:00Z")
+    row_ok2 = dict(row_bad, status="ok", ts="2026-10-19T02:00:00Z")
+    row_reverted = {"sid": "S2", "n": "1", "status": "ok"}
+    row_reverted_q = {"sid": "S2", "n": "1", "status": "quarantined"}
+    manifest.write_text("\n".join(json.dumps(r) for r in (
+        row_bad, row_ok1, row_ok2, row_reverted, row_reverted_q
+    )) + "\n")
+    assert [r["sid"] for r in load_ok_manifest_rows(manifest)] == [sid]
+
+    out = tmp_path / "chunks"
+    monkeypatch.setattr(chunker, "TEXT_ROOT", source)
+    monkeypatch.setattr(sys, "argv", [
+        "chunk_filing_texts.py", docket, "--bureau", "MB", "--out", str(out)])
+
+    assert chunker.main() == 0
+    chunks = [json.loads(line) for line in (out / "chunks.jsonl").read_text().splitlines()]
+    assert len(chunks) == 1
+    assert "MB Docket No. 26-263" in chunks[0]["self_cite"]

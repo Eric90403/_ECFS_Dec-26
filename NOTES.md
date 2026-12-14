@@ -1622,6 +1622,11 @@ rewritten (`tools/chunk_filing_texts.py`):
   manifest deduplication (`lib/manifest.py`); fixed `ocr_salvage.py` to OCR
   every low-signal attachment per filing without clobbering mixed quarantines;
   and added `tools/docx_salvage.py` (`pandoc`) for magic-check `.docx` uploads.
+- **Bureau-aware chunk citations & manifest deduplication (`tools/chunk_filing_texts.py`, `tools/prepare_gold.py`, `tools/extract_positions.py`):**
+  replaced hardcoded `"WT Docket No."` with auto-resolved bureau codes (e.g.,
+  `"MB Docket No. 26-263"`), expanded `SUBJECT_RE` to all FCC bureau prefixes
+  and Petition/PN headers, and wired `lib.manifest.load_ok_manifest_rows()` so
+  retried manifest rows never double-chunk an attachment.
 
 ## Probe raw cache
 
