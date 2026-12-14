@@ -44,3 +44,17 @@ def test_probe_embed_loads_real_chunk_texts(tmp_path):
     path.write_text('{"text":"one"}\n{"text":"two words"}\n{"text":"three words here"}\n')
     assert load_probe_texts(path, count=2, min_words=2) == [
         "two words", "three words here"]
+
+
+def test_resolve_queries_reads_issues_json_and_spaces_evenly(tmp_path):
+    issues_path = tmp_path / "issues.json"
+    issues_path.write_text(json.dumps([
+        {"issue_id": f"26-263:I{i:02d}", "name": f"5G Broadcast Issue {i}",
+         "description": f"Description {i} for LPTV authorization."}
+        for i in range(1, 13)
+    ]))
+    qs = eval_samples.resolve_queries(None, issues_path, max_queries=4)
+    assert len(qs) == 4
+    assert "5G Broadcast Issue 1" in qs[0]
+    assert eval_samples.resolve_queries(["custom"], issues_path) == ["custom"]
+    assert eval_samples.resolve_queries(None, tmp_path / "missing.json") == eval_samples.QUERIES

@@ -1639,6 +1639,10 @@ rewritten (`tools/chunk_filing_texts.py`):
   with `anchor_ref`, `source_doc`, and parse-retry fallback); persisted
   `source_doc` + `anchor_ref` on `:Issue`; registered both in OBQC; and exposed
   them on `GET /issue/{issue_id}/landscape`.
+- **Docket-dynamic retrieval smoke queries & canonicalizer dir (`tools/eval_samples.py`, `tools/canonicalize_recommendations.py`):**
+  `eval_samples.py` now derives evenly spaced probe queries from
+  `enrichment/<docket>/issues.json` by default, and
+  `canonicalize_recommendations.py` accepts `--out-dir`.
 
 ## Probe raw cache
 

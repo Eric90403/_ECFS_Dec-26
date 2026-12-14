@@ -194,6 +194,8 @@ def build_recommendations(positions, vectors, threshold=0.92):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("docket", nargs="?", default="25-110")
+    parser.add_argument("--out-dir", type=Path, default=None,
+                        help="alternate enrichment dir (default: ENRICH_ROOT/<docket>)")
     parser.add_argument("--threshold", type=float, default=0.92)
     parser.add_argument("--fresh", action="store_true")
     return parser.parse_args(argv)
@@ -201,7 +203,7 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    out = config.ENRICH_ROOT / args.docket
+    out = args.out_dir or (config.ENRICH_ROOT / args.docket)
     extractions = {}
     for path in sorted((out / "extractions").glob("*.json")):
         data = json.loads(path.read_text())

@@ -76,3 +76,9 @@ def test_build_recommendations_maps_all_keys_and_counts():
     assert set(result["exact_positions"].values()) == {
         "S1|I1|0", "S2|I1|0", "S2|I2|0"}
     assert rec_id("I1", "Reject the swap.") == rec_id("I1", " reject  the swap. ")
+
+
+def test_parse_args_accepts_out_dir():
+    from tools.canonicalize_recommendations import parse_args
+    args = parse_args(["26-263", "--out-dir", "/tmp/run1"])
+    assert args.docket == "26-263" and str(args.out_dir) == "/tmp/run1"

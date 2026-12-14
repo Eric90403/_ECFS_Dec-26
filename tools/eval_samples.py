@@ -72,9 +72,39 @@ def run_queries(client, collection: str, queries: list[str],
         vector = embed([S2P + query])[0]
         hits = client.query_points(
             collection, query=vector, limit=top_k, with_payload=True).points
-        reranked = rerank(query, [hit.payload["text"] for hit in hits], top_n)
+        if not hits:
+            report.append({"query": query, "results": []})
+            continue
+        reranked = rerank(query, [hit.payload["text"] for hit in hits], min(top_n, len(hits)))
         report.append(format_hits(query, hits, reranked))
     return report
+
+
+def resolve_queries(explicit: list[str] | None, issues_path: Path,
+                    max_queries: int = 6) -> list[str]:
+    """Use explicit --query overrides, else evenly spaced docket issues, else QUERIES."""
+    if explicit:
+        return list(explicit)
+    if issues_path.exists():
+        issues = json.loads(issues_path.read_text())
+        if isinstance(issues, list) and issues:
+            if len(issues) <= max_queries:
+                chosen = issues
+            else:
+                chosen = [
+                    issues[int(i * len(issues) / max_queries)]
+                    for i in range(max_queries)
+                ]
+            built = []
+            for item in chosen:
+                name = (item.get("name") or "").strip()
+                desc = (item.get("description") or "").strip()[:120]
+                q = f"{name} — {desc}".strip(" —") if desc else name
+                if q:
+                    built.append(q)
+            if built:
+                return built
+    return list(QUERIES)
 
 
 def parse_args(argv=None):
@@ -99,7 +129,7 @@ def main(argv=None):
         config.ENRICH_ROOT / args.docket / "eval_samples.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     client = QdrantClient(url=config.QDRANT_URL, timeout=120)
-    queries = args.query or QUERIES
+    queries = resolve_queries(args.query, config.ENRICH_ROOT / args.docket / "issues.json")
     results = run_queries(client, collection, queries, args.top_k, args.top_n)
     report = {
         "docket": args.docket,
