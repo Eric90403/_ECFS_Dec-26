@@ -38,13 +38,13 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 | Neo4j v2 enrichment (`25-110` + `26-263` + `25-168`) | **85** Issues (`38` + `23` + `24`) · **4,515** Positions (`3,825` + `325` + `365`) · **10,370** Arguments (`9,077` + `608` + `685`) · **1,956** Recommendations (`1,698` + `132` + `126`) |
 | Neo4j taxonomy & § 2.106 (`P3.A–B`) | **43** SpectrumBands · **1,039** AllocationSlices · **29** RadioServices · **955** AllocationFootnotes (`946` eCFR + `9` FAHF) · **77** RuleParts · **15** Technologies · **11** LicensingPhilosophies · **11** `SUCCEEDED_BY` · **42** `JOINT_MEMBER` · **1,318** `TOUCHES_BAND` · **733** `SIGNALS_PHILOSOPHY` |
 | `tools/validate_graph.py` | **VALIDATION PASSED** (**20/20** invariants green: W1–W3, schema, reconcile, hash, W9–W19) |
-| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **243 passed, 0 failed** |
+| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **244 passed, 0 failed** |
 | Live Research API smoke tests (`tests/test_service.py` on `:8005`) | **7 passed, 0 failed** |
 
 ## 4. Next actions (see `docs/ROADMAP.md` for full details)
 
 1. ~~**Wire daily cron for `tools/radar_digest.py`~~ — DONE (D81, 2026-12-13):** `ecfs-radar-daily.timer` (systemd --user, 06:30 daily, after the 05:30 ETL) runs `tools/radar_daily.sh` → `/mnt/data/_ECFS_/reports/radar-<UTC-date>.md` with a new Priority Docket Watch section covering owner-designated MB 26-263 + 25-168.
-2. **Expand v2 structured policy enrichment (`P2`):** `25-110` full standard docket is **DONE** (`269/269` extracted, `3,825` Positions loaded); run `extract-v4` with `--workers 16 --max-inflight 20` on the next priority docket (e.g., `16-142` ATSC 3.0 / `22-459` QRR / `23-65` SCS) so `stance_shifts` & `/filer/{name}/trajectory` span multiple dockets.
+2. **Expand v2 structured policy enrichment (`P2`):** `25-110`, `26-263`, and `25-168` are **LIVE** (`4,515` Positions total); onboard the next priority docket (e.g., `16-142` ATSC 3.0 / `22-459` QRR / `23-65` SCS) via `venv/bin/python tools/run_docket_pipeline.py <docket> --enroll` (human-gated) or `--enroll --auto` (single-command unattended).
 3. **P1.3 rescoped (D78):** bulk Tier 2 scrapes and Tier 3 single-filing individuals cancelled; any future org-only identity top-off uses Brave Search (`--provider brave`) scoped to represented/org filers + `docs/DISPLAY_NAME_CANDIDATES.csv`, preserving the Dec 20 Firecrawl quota for Hermes research.
 4. **P4 — Surgical v3 revival (later):** selectively revive `archive/v3/` resolving directly into v1 `:Filer`.
 

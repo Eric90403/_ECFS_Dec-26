@@ -1704,6 +1704,12 @@ rewritten (`tools/chunk_filing_texts.py`):
   filings)** → **24 Issues · 365 Positions · 685 Arguments · 126
   Recommendations** (`validate_graph.py` `20/20`, `:8005` + GraphRAG green;
   `HC2` `113` pos across `25-168`+`26-263`).
+- **`--auto` single-command unattended onboarding (`tools/run_docket_pipeline.py`, `fetch/fetch_filings_docket.py`):**
+  added `--auto` (auto-approves `issue_spine` + sets `--skip-pilot` to run
+  Stages 0–8 end-to-end with zero human pauses while keeping all quality,
+  backup, `20/20` invariant, and `:8005` guards active) and
+  `mark_docket_v2_enriched()` so `--enroll` flips `v2_enriched: true` in
+  `dockets.yaml` automatically upon Stage 8 completion.
 
 ### D81 — Radar Priority Docket Watch: MB 26-263 + MB 25-168; daily digest timer wired
 

@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """End-to-end resumable docket orchestrator & autonomous incremental runner (D80).
 
-Supports two execution modes:
-  1. Initial onboarding (default): pauses cleanly with exit code 10 at human
+Supports three execution modes:
+  1. Human-gated onboarding (default): pauses cleanly with exit code 10 at human
      approval gates (`issue_spine` required; `pilot_eval` skippable via
-     `--skip-pilot`; `entity_merges` deferred by default unless
+     `--skip-pilot`; `entity_hygiene` deferred by default unless
      `--require-entity-gate` is passed).
-  2. Autonomous ECFS monitor mode (`--incremental`): requires `issue_spine`
+  2. Single-command unattended onboarding (`--auto`): auto-approves
+     `issue_spine` and skips `pilot_extract` to run Stages 0-8 end-to-end in
+     one invocation while keeping all automated quality, backup, and 20/20 graph
+     validation guards active.
+  3. Autonomous ECFS monitor mode (`--incremental`): requires `issue_spine`
      already approved; re-runs delta stages (`preflight`, `v1_ingest`,
      `entity_hygiene`, `fetch_and_salvage`, `chunk_and_index`, `full_extract`,
      `load_and_verify`) without stopping Neo4j or blocking on human gates.
 
 Usage:
+  venv/bin/python tools/run_docket_pipeline.py 26-263 --enroll --auto
   venv/bin/python tools/run_docket_pipeline.py 26-263 --enroll --pilot-size 10
   venv/bin/python tools/run_docket_pipeline.py 26-263 --approve issue_spine --pilot-size 10
-  venv/bin/python tools/run_docket_pipeline.py 26-263 --approve pilot_eval --workers 8 --max-inflight 12
-  venv/bin/python tools/run_docket_pipeline.py 26-263 --incremental --workers 8 --max-inflight 12
+  venv/bin/python tools/run_docket_pipeline.py 26-263 --approve pilot_eval
+  venv/bin/python tools/run_docket_pipeline.py 26-263 --incremental
 """
 from __future__ import annotations
 
@@ -37,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch.fetch_filing_texts import standard_sids
-from fetch.fetch_filings_docket import enroll_docket_in_registry
+from fetch.fetch_filings_docket import enroll_docket_in_registry, mark_docket_v2_enriched
 from lib import anchor_docs, config
 from lib.manifest import load_latest_manifest_rows, load_ok_manifest_rows
 from lib.pipeline_state import GATES, STAGES, PipelineState
@@ -609,6 +614,8 @@ def stage_load_and_verify(ctx: PipelineContext) -> StageResult:
     if ctx.dry_run:
         return StageResult(metrics={"dry_run": True})
     api_metrics = _verify_live_api(ctx)
+    if ctx.enroll:
+        mark_docket_v2_enriched(ctx.docket)
     return StageResult(metrics=api_metrics)
 
 
@@ -712,6 +719,8 @@ def run_pipeline(
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("docket", help="FCC docket number (e.g. 26-263)")
+    ap.add_argument("--auto", action="store_true",
+                    help="Single-command zero-pause onboarding (auto-approves issue_spine & skips pilot_extract)")
     ap.add_argument("--incremental", action="store_true",
                     help="Autonomous delta run for already-onboarded dockets (skips onboarding gates & DB stop)")
     ap.add_argument("--enroll", action="store_true",
@@ -750,6 +759,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     state = PipelineState.load(args.docket, path=args.state_path)
+    if args.auto and not state.is_gate_approved("issue_spine"):
+        state.approve_gate(
+            "issue_spine",
+            approved_by="auto",
+            note=args.note or "--auto unattended run",
+        )
     for gate in args.approve:
         state.approve_gate(gate, approved_by="owner", note=args.note)
     if args.status:
@@ -763,7 +778,7 @@ def main(argv: list[str] | None = None) -> int:
         incremental=args.incremental,
         enroll=args.enroll,
         require_entity_gate=args.require_entity_gate,
-        skip_pilot=args.skip_pilot,
+        skip_pilot=bool(args.skip_pilot or args.auto),
         pilot_size=args.pilot_size,
         workers=args.workers,
         max_inflight=args.max_inflight,

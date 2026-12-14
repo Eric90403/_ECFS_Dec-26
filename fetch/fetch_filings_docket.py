@@ -132,6 +132,30 @@ def enroll_docket_in_registry(
     dockets[str(docket)] = entry
     rp.write_text(yaml.safe_dump(data, sort_keys=False))
     return True
+
+
+def mark_docket_v2_enriched(
+    docket: str,
+    *,
+    registry_path: Path | None = None,
+) -> bool:
+    """Flip v2_enriched=True for an already-enrolled docket in dockets.yaml.
+    Returns True iff file changed.
+    """
+    import yaml
+    rp = registry_path or REGISTRY_PATH
+    if not rp.exists():
+        return False
+    data = yaml.safe_load(rp.read_text()) or {}
+    dockets = data.get("dockets") or {}
+    existing_key = next((k for k in dockets if str(k) == str(docket)), None)
+    if existing_key is None or not isinstance(dockets[existing_key], dict):
+        return False
+    if dockets[existing_key].get("v2_enriched") is True:
+        return False
+    dockets[existing_key]["v2_enriched"] = True
+    rp.write_text(yaml.safe_dump(data, sort_keys=False))
+    return True
 # Owner de-emphasized (2026-11-28): 13-249 AM radio, 05-231 part 79 captioning,
 # 97-80 nav devices, 00-67 Plug&Play, 99-25 LPFM — NOT queued unless re-scoped.
 # Owner removed (2026-11-28): 95-184, 11-43, 11-154, 95-176 — de-scoped.

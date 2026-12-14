@@ -55,7 +55,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
 | `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
 | `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
-| `tests/` | Automated test suite (`243` offline unit/regression tests + live `:8005` & loader suites) |
+| `tests/` | Automated test suite (`244` offline unit/regression tests + live `:8005` & loader suites) |
 | `archive/v3/` | Quarantined v3 deep-graph pipeline, early `load_doc_graph.py`, `sandbox/`, and triage reports |
 | `/mnt/data/_ECFS_/` | Separate data volume: `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `chunks/`, `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 
@@ -85,8 +85,11 @@ venv/bin/python tools/validate_graph.py
 # Active Regulatory-Radar Digest (P3.2)
 venv/bin/python tools/radar_digest.py --days 7
 
-# Onboard a new docket (pauses at human review gates) or run autonomous delta sync
+# Onboard a new docket (pauses at human review gates by default; add --auto for zero-pause end-to-end)
 venv/bin/python tools/run_docket_pipeline.py <docket> --enroll
+venv/bin/python tools/run_docket_pipeline.py <docket> --enroll --auto
+
+# Autonomous delta sync for already-onboarded dockets (ECFS monitor)
 venv/bin/python tools/run_docket_pipeline.py <docket> --incremental
 
 # Refresh live node/edge counts in docs/DATA_MODEL.md

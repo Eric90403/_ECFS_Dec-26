@@ -40,3 +40,9 @@ def test_enroll_docket_in_registry_is_idempotent_and_backfills_metadata(tmp_path
     ) is False
     assert reg.read_text() == settled
     assert "25-168" in ffd.starter_docket_list(registry_path=reg)
+
+    # Marking v2_enriched flips false -> true idempotently when docket is enrolled
+    assert ffd.mark_docket_v2_enriched("25-168", registry_path=reg) is True
+    assert "v2_enriched: true" in reg.read_text()
+    assert ffd.mark_docket_v2_enriched("25-168", registry_path=reg) is False
+    assert ffd.mark_docket_v2_enriched("not-enrolled", registry_path=reg) is False

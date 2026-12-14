@@ -78,7 +78,9 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
     `Sinclair` `49` pos; `LPTVBA` `48` pos; `One Ministries` `42` pos; `5GBC`
     `38` pos).
 - Next: expand to priority dockets (`16-142` ATSC 3.0, `22-459` QRR, `23-65` SCS)
-  and wire ECFS monitor to `run_docket_pipeline.py <docket> --incremental`.
+  using `run_docket_pipeline.py <docket> --enroll` (human-gated) or
+  `--enroll --auto` (zero-pause end-to-end), and wire ECFS monitor to
+  `run_docket_pipeline.py <docket> --incremental`.
 
 ## P3 — North Star Active Regulatory Radar (Axes 1–3) & Daily Reports
 

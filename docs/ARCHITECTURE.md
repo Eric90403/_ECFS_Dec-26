@@ -169,17 +169,21 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
   defers merges by default; `move_member_edges()` migrates `TAKES_POSITION`,
   `JOINT_MEMBER`, `SUCCEEDED_BY`, and `FORMERLY_KNOWN_AS` alongside `FILED_BY` /
   `REPRESENTED_BY` so post-enrichment merges are order-independent.
-- **Human onboarding vs. `--incremental` monitor mode:** initial onboarding
-  exits `10` (`EXIT_WAITING_GATE`) at `issue_spine` (required) and `pilot_eval`
-  (skippable via `--skip-pilot`). Once onboarded, `--incremental` re-runs delta
-  ingestion, `--reuse-vectors` Qdrant indexing, dynamic-queue extraction
-  (`--workers`, `--max-inflight`), canonicalization, and Neo4j MERGE with zero
-  human blocking and without stopping `neo4j-ecfs.service`.
+- **Human onboarding, `--auto` unattended onboarding & `--incremental` monitor mode:**
+  default onboarding exits `10` (`EXIT_WAITING_GATE`) at `issue_spine`
+  (required) and `pilot_eval` (skippable via `--skip-pilot`). Passing `--auto`
+  auto-approves `issue_spine` and skips `pilot_extract` to run Stages 0–8 in a
+  single zero-pause invocation (while keeping all quality, backup, `20/20`
+  graph-invariant, and `:8005` checks active, and marking `v2_enriched: true`
+  in `dockets.yaml` when `--enroll` is set). Once onboarded, `--incremental`
+  re-runs delta ingestion, `--reuse-vectors` Qdrant indexing, dynamic-queue
+  extraction (`--workers`, `--max-inflight`), canonicalization, and Neo4j MERGE
+  with zero human blocking and without stopping `neo4j-ecfs.service`.
 
-## Test + validation gates (D48, D53, D73–D80)
+## Test + validation gates (D48, D53, D73–D81)
 
 - `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py` —
-  243 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
+  244 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
   `is_commission_document`, `identity_key`, Research API Cypher/GDS contracts,
   OBQC validator, taxonomy & § 2.106 parsers, Brave/Wikipedia/Firecrawl
   guardrails, lossless ER merge, multi-attachment salvage, composite anchor

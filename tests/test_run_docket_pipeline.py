@@ -117,3 +117,39 @@ def test_extraction_quality_guard_tracks_filing_and_position_rates(tmp_path):
     with pytest.raises(RuntimeError, match="position error rate"):
         rdp.check_extraction_quality(stats, max_pos_error_rate=0.10, allow_high_errors=False)
     rdp.check_extraction_quality(stats, max_pos_error_rate=0.10, allow_high_errors=True)
+
+
+def test_auto_flag_runs_new_docket_end_to_end_without_human_pauses(tmp_path, monkeypatch):
+    calls = []
+    seen_skip_pilot = []
+    state_path = tmp_path / "pipeline_state.json"
+
+    def fake_stage(name):
+        def _fn(ctx):
+            calls.append(name)
+            if name == "issue_spine" and not ctx.state.is_gate_approved("issue_spine"):
+                return rdp.StageResult(paused_gate="issue_spine")
+            if name == "pilot_extract":
+                seen_skip_pilot.append(ctx.skip_pilot)
+                if not ctx.skip_pilot and not ctx.state.is_gate_approved("pilot_eval"):
+                    return rdp.StageResult(paused_gate="pilot_eval")
+            return rdp.StageResult(metrics={"ok": True})
+
+        return _fn
+
+    monkeypatch.setattr(rdp, "STAGE_HANDLERS", {s: fake_stage(s) for s in rdp.STAGES})
+
+    rc = rdp.main(["22-459", "--state-path", str(state_path), "--auto"])
+    assert rc == 0
+    assert calls == list(rdp.STAGES)
+    assert seen_skip_pilot == [True]
+
+    reloaded = PipelineState.load("22-459", path=state_path)
+    assert reloaded.is_gate_approved("issue_spine") is True
+    assert reloaded.data["gates"]["issue_spine"]["approved_by"] == "auto"
+
+    # Subsequent --incremental delta run succeeds immediately without extra flags
+    calls.clear()
+    rc_inc = rdp.main(["22-459", "--state-path", str(state_path), "--incremental"])
+    assert rc_inc == 0
+
