@@ -157,3 +157,14 @@ rebrand_notes:
     effective_date: "2019-03-19"
     evidence_url: "https://acaconnects.org/"
     notes: "American Cable Association rebranded to ACA Connects — America's Communications Association."
+
+# ============================================================================
+# CURATED JOINT-FILING COALITIONS (D45 member-everywhere trajectory rollup)
+# ============================================================================
+joint_members:
+  - coalition_norm_key: "TYCHE MEDIA XGN GLOBAL X1 MOBILE"
+    member_norm_keys:
+      - "TYCHE MEDIA"
+      - "XGN GLOBAL"
+    provenance: "owner review (D80, MB 26-263 Petitioners)"
+

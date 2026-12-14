@@ -23,6 +23,7 @@ def load_lineage(yaml_path: Path = LINEAGE_YAML) -> tuple[int, int, int]:
     data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
     edges = data.get("edges") or []
     rebrands = data.get("rebrand_notes") or []
+    joint_coalitions = data.get("joint_members") or []
 
     created = skipped = 0
     with driver().session() as s:
@@ -83,6 +84,26 @@ def load_lineage(yaml_path: Path = LINEAGE_YAML) -> tuple[int, int, int]:
                 ).single()
             )
             notes_set += (res or {}).get("c", 0)
+
+        for jc in joint_coalitions:
+            s.execute_write(
+                lambda tx, row=jc: tx.run(
+                    """
+                    MATCH (c:Filer {norm_key: $coal_nk})
+                    UNWIND $members AS m_nk
+                    MATCH (m:Filer {norm_key: m_nk})
+                    WHERE c <> m
+                    MERGE (c)-[jm:JOINT_MEMBER]->(m)
+                    SET jm.provenance = coalesce(jm.provenance, $prov),
+                        jm.confidence = 1.0,
+                        jm.method = 'asserted_human',
+                        jm.review_status = 'certified'
+                    """,
+                    coal_nk=row["coalition_norm_key"],
+                    members=row["member_norm_keys"],
+                    prov=row.get("provenance", "owner review"),
+                )
+            )
 
         # Stamp explicit trust metadata on existing owner-approved JOINT_MEMBER edges
         jm_res = s.execute_write(
