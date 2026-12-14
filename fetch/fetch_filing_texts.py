@@ -36,6 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.fetch import fetch_json, save, FetchError
+from lib.normalize import is_commission_document
 
 TEXT_ROOT = config.RAW_ROOT / "ecfs-filing-text"
 MAX_BYTES = 50 * 1024 * 1024        # oversize guard -> quarantine
@@ -71,6 +72,8 @@ def standard_sids(docket: str) -> list[dict]:
             if not sid or sid in seen:
                 continue
             if r.get("express_comment") == 1:
+                continue
+            if is_commission_document(r):
                 continue
             seen[sid] = {
                 "sid": sid,

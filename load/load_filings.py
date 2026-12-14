@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import driver
-from lib.normalize import is_junk_lawfirm, normalize_name
+from lib.normalize import is_commission_document, is_junk_lawfirm, normalize_name
 from lib.er import load_aliases, alias_target
 from lib.text_hash import text_hash
 from fetch.fetch_filings_docket import to_utc
@@ -116,7 +116,7 @@ def main(docket_filter: str | None = None):
                     "date_received": to_utc(r.get("date_received")) or None,
                     "date_submission": to_utc(r.get("date_submission")) or None,
                     "date_disseminated": to_utc(r.get("date_disseminated")) or None,
-                    "is_staff_upload": 1 if r.get("is_staff_upload") == 1 else 0,
+                    "is_staff_upload": 1 if is_commission_document(r) else 0,
                     "id_edocs": r.get("id_edocs"),
                     "doc_number": r.get("delegated_authority_number") or None,
                     "dockets": dockets,

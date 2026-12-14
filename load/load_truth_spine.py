@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import driver, run
+from lib.normalize import is_commission_document
 
 WORKSPACE_DOC = {  # /mnt/data/docs dir -> FCC document number (cite key)
     "fcc-14-50": "FCC-14-50",
@@ -184,10 +185,40 @@ def load_amended_by() -> int:
     )
     return created
 
-def load_staff_docs() -> int:
-    """ECFS staff uploads (id_edocs) -> Document nodes + IN_PROCEEDING."""
+def collect_staff_doc_rows(docket_filter: str | None = None) -> list[dict]:
+    """Collect deduplicated EDOCS Commission/staff Document rows from raw caches."""
     root = config.RAW_ROOT / "ecfs-filings"
+    dirs = ([root / docket_filter] if docket_filter and (root / docket_filter).is_dir()
+            else ([] if docket_filter else [d for d in sorted(root.iterdir()) if d.is_dir()]))
     seen = set()
+    rows = []
+    for d in dirs:
+        for f in sorted(d.glob("*.jsonl")):
+            for line in f.open():
+                r = json.loads(line)
+                id_edocs = r.get("id_edocs")
+                if not id_edocs or id_edocs in seen:
+                    continue
+                if docket_filter and not is_commission_document(r):
+                    continue
+                seen.add(id_edocs)
+                rows.append({
+                    "key": f"edocs:{id_edocs}",
+                    "title": ((r.get("documents") or [{}])[0].get("filename")
+                              or None),
+                    "date": r.get("date_disseminated"),
+                    "doc_number": r.get("delegated_authority_number"),
+                    "type": (r.get("submissiontype") or {}).get("short"),
+                    "dockets": sorted({p.get("name")
+                                       for p in (r.get("proceedings") or [])
+                                       if p.get("name")}),
+                })
+    return rows
+
+
+def load_staff_docs(docket_filter: str | None = None) -> int:
+    """ECFS staff uploads (id_edocs) -> Document nodes + IN_PROCEEDING."""
+    all_rows = collect_staff_doc_rows(docket_filter=docket_filter)
     n = 0
     with driver().session() as s:
         def flush(rows):
@@ -203,32 +234,10 @@ def load_staff_docs() -> int:
                 MERGE (p:Proceeding {bureau_id: dk})
                 MERGE (d)-[:IN_PROCEEDING]->(p)
                 """, rows=rows))
-        rows = []
-        for d in sorted(root.iterdir()):
-            if not d.is_dir():
-                continue
-            for f in sorted(d.glob("*.jsonl")):
-                for line in f.open():
-                    r = json.loads(line)
-                    id_edocs = r.get("id_edocs")
-                    if not id_edocs or id_edocs in seen:
-                        continue
-                    seen.add(id_edocs)
-                    rows.append({
-                        "key": f"edocs:{id_edocs}",
-                        "title": ((r.get("documents") or [{}])[0].get("filename")
-                                  or None),
-                        "date": r.get("date_disseminated"),
-                        "doc_number": r.get("delegated_authority_number"),
-                        "type": (r.get("submissiontype") or {}).get("short"),
-                        "dockets": sorted({p.get("name")
-                                           for p in (r.get("proceedings") or [])
-                                           if p.get("name")}),
-                    })
-                    if len(rows) >= 500:
-                        flush(rows); n += len(rows); rows = []
-        if rows:
-            flush(rows); n += len(rows)
+        for offset in range(0, len(all_rows), 500):
+            batch = all_rows[offset:offset + 500]
+            flush(batch)
+            n += len(batch)
     print(f"staff/EDOCS Document nodes: {n}")
     return n
 

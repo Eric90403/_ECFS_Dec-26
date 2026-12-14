@@ -103,3 +103,39 @@ def is_junk_lawfirm(name: str | None) -> bool:
     if not n or not normalize_name(n):
         return True
     return bool(_JUNK_LAWFIRM.match(n) or _JUNK_FRAGMENT.match(n))
+
+
+_COMMISSION_DA_RE = re.compile(r"^(?:FCC|DA|DOC)[-\s]\d", re.I)
+_COMMISSION_RELEASE_SHORTS = {
+    "ORDER", "NOI", "NPRM", "FURTH NPRM", "FNPRM", "R&O", "MO&O",
+    "PUB NOTICE", "PUBLIC NOTICE", "ERRATA", "TENT DEC",
+}
+
+
+def is_commission_document(record: dict) -> bool:
+    """Return True if an ECFS raw filing record is an FCC/Bureau release rather
+    than a party filing (D80).
+
+    ECFS emits is_staff_upload=0 on ~2,884 historical EDOCS-injected releases
+    including DA-26-1000 (MB 26-263 Public Notice). Conversely, ~31,450 party
+    filings carry a non-null id_edocs and 2 RIPS-era party filings carry bare
+    unprefixed numbers in delegated_authority_number, so id_edocs is ignored and
+    bare DA numbers require an official FCC release submissiontype.
+    """
+    if not isinstance(record, dict):
+        return False
+    if record.get("is_staff_upload") == 1:
+        return True
+    st = record.get("submissiontype") or {}
+    short = (st.get("short") or "").strip().upper() if isinstance(st, dict) else ""
+    da = (record.get("delegated_authority_number") or "").strip()
+    if da and (_COMMISSION_DA_RE.match(da) or short in _COMMISSION_RELEASE_SHORTS):
+        return True
+    if isinstance(st, dict) and str(st.get("flag_public") or "").upper() == "N":
+        return True
+    for doc in record.get("documents") or []:
+        src = (doc.get("src") or "").strip().lower()
+        if src.startswith(("https://docs.fcc.gov/", "http://docs.fcc.gov/")):
+            return True
+    return False
+

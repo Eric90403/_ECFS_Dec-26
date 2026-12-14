@@ -23,17 +23,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import driver, run
+from lib.normalize import is_commission_document
 
-def scan_raw():
+def scan_raw(docket_filter: str | None = None):
     """(code, name, edocs_code) tuples for bureaus + per-docket bureau map +
     per-staff-filing bureau codes, from raw filings caches."""
     bureaus: dict[str, dict] = {}
     docket_bureau: dict[str, str] = {}
     filing_bureaus: dict[str, list] = {}
     root = config.RAW_ROOT / "ecfs-filings"
-    for d in sorted(root.iterdir()):
-        if not d.is_dir():
-            continue
+    dirs = ([root / docket_filter] if docket_filter and (root / docket_filter).is_dir()
+            else ([] if docket_filter else [d for d in sorted(root.iterdir()) if d.is_dir()]))
+    for d in dirs:
         for f in sorted(d.glob("*.jsonl")):
             for line in f.open():
                 r = json.loads(line)
@@ -47,7 +48,7 @@ def scan_raw():
                         dk = p.get("name")
                         if dk:
                             docket_bureau[dk] = code
-                if r.get("is_staff_upload") == 1:
+                if is_commission_document(r):
                     codes = sorted({b.get("code") for b in (r.get("bureaus") or [])
                                      if b.get("code")})
                     for b in r.get("bureaus") or []:
@@ -62,8 +63,8 @@ def scan_raw():
                         filing_bureaus[sid] = codes
     return bureaus, docket_bureau, filing_bureaus
 
-def main():
-    bureaus, docket_bureau, filing_bureaus = scan_raw()
+def main(docket_filter: str | None = None):
+    bureaus, docket_bureau, filing_bureaus = scan_raw(docket_filter=docket_filter)
     print(f"bureaus: {len(bureaus)}, dockets with bureau: {len(docket_bureau)}, "
           f"staff filings with bureaus: {len(filing_bureaus)}")
     with driver().session() as s:
@@ -111,4 +112,4 @@ def main():
     print("ADMINISTERED_BY:", run("MATCH ()-[r:ADMINISTERED_BY]->() RETURN count(r) AS c")[0]["c"])
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1] if len(sys.argv) > 1 else None)

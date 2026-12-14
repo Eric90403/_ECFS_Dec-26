@@ -1607,6 +1607,16 @@ rewritten (`tools/chunk_filing_texts.py`):
   `:8005` `/filer/{name}/trajectory` (`NextNav` 347 pos / 8 shifts; `GPSIA` 86
   pos / 11 shifts).
 
+### D80 (2026-12-13) — End-to-End Docket Orchestrator (`run_docket_pipeline.py`), Composite Petition+PN Anchors & `MB 26-263` Pilot
+- **Commission-document detection (`lib/normalize.py:is_commission_document`):**
+  detects EDOCS-injected FCC/Bureau releases where ECFS emits
+  `is_staff_upload=0` (e.g., `DA-26-1000` in `26-263`, plus `2,884` historical
+  releases) via `FCC-`/`DA-`/`DOC-` release prefixes, `flag_public == 'N'`, or
+  `docs.fcc.gov` attachment URLs while guarding `31,450` `id_edocs` party
+  filings and RIPS bare-number party comments. Wired into `load_filings.py`,
+  `fetch_filing_texts.py`, `load_bureaus.py`, and docket-scoped
+  `load_staff_docs()`.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
