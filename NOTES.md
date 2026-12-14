@@ -1574,6 +1574,39 @@ rewritten (`tools/chunk_filing_texts.py`):
      scraping, fetch Wikipedia directly at `0` credits, and gate Firecrawl
      scraping in `verify_filers.py` behind `--confirm-firecrawl`.
 
+### D79 (2026-12-13) — Full `25-110` standard-filing V2 enrichment, numbered-chunk page fix & vLLM queue concurrency
+- **Full docket text/Qdrant sync:** fetched, chunked, and upserted the 2 new
+  Dec 10 standard filings (`26110086963` LoRa Alliance, `26110086964` One
+  Ministries) into `chunks/25-110/chunks.jsonl` (`7,901` chunks) and Qdrant
+  `fcc_25_110_trx` (`7,875` points across all `269` party filings; chunk IDs
+  `1..7896` preserved; 3 remaining Neo4j filings are March 2025 FCC-issued
+  WTB/OMR documents).
+- **Numbered-chunk page bug fixed (`tools/chunk_filing_texts.py`):**
+  mid-run audit caught `>60%` of validation errors coming from `page=None` on
+  all `9` `class='numbered'` filings (`151` chunks), which created a catch-22
+  against `extract_schema.py` and `W10` (`page >= 1`). Updated `clean_body()`
+  to preserve `\f` per page and `chunk_numbered()` to emit 1-indexed `\f` page
+  numbers (`151 → 0` null pages, `0` chunk ID shifts); refreshed Qdrant via
+  `--reuse-vectors`.
+- **vLLM queue saturation (`tools/extract_positions.py`):** added dynamic
+  filing-level `--workers` thread pool + deadlock-free global `--max-inflight`
+  `BoundedSemaphore` (plus atomic state/JSON writes and thread-local Qdrant
+  clients) so TRX50 `:8009` (`max_num_seqs=8`) stays continuously saturated
+  without static-shard tail lag.
+- **Full `25-110` extraction & load (`enrichment/25-110-paragraph/`):**
+  completed all `269/269` party filings, then ran a 42-filing targeted retry
+  (`--workers 16 --max-inflight 20 --window-threshold 20`) covering the 9
+  numbered filings + 33 bail suspects (`35/42` upgraded, `+488` valid
+  positions, errors `846 → 480`, valid rate `91.0% → 94.5%`, `219/269`
+  zero-error filings). Batched `canonicalize_recommendations.py` embeddings
+  (`64`/batch) → `1,698` canonical recommendations. Backed up Neo4j
+  (`neo4j-20261213-172206.dump`) and loaded via `--replace-docket`: **38
+  Issues · 3,825 Positions · 9,077 Arguments · 1,698 Recommendations**
+  (`265/269` party filings with ≥1 Position). Verified `validate_graph.py`
+  `20/20`, `tests/test_service.py` `7/7`, offline `pytest` `209/209`, and live
+  `:8005` `/filer/{name}/trajectory` (`NextNav` 347 pos / 8 shifts; `GPSIA` 86
+  pos / 11 shifts).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

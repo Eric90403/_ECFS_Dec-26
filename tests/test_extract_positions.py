@@ -89,3 +89,81 @@ def test_candidates_full_coverage_under_cap():
     # over the cap: per-issue top-k round-robin applies
     _, capped = select_candidates(issues, {"25-110:I01": [1, 0]}, chunks, 2, 2)
     assert len(capped) == 2
+
+
+def test_workers_and_max_inflight_bound_concurrency_and_resume(tmp_path, monkeypatch):
+    import sys
+    import threading
+    import time
+    import types
+    from tools import extract_positions as ep
+
+    # Stub qdrant_client so this runs in the offline repo venv
+    fake_qc = types.ModuleType("qdrant_client")
+    fake_qc.QdrantClient = lambda url=None, timeout=120: object()
+    monkeypatch.setitem(sys.modules, "qdrant_client", fake_qc)
+
+    enrich_root = tmp_path / "enrichment"
+    docket_dir = enrich_root / "25-110"
+    docket_dir.mkdir(parents=True)
+    (docket_dir / "issues.json").write_text(json.dumps(ISSUES))
+    (docket_dir / "issue_vectors.json").write_text(json.dumps({"25-110:I01": [1.0, 0.0]}))
+    sids_file = tmp_path / "sids.txt"
+    sids_file.write_text("S1\nS2\nS3\nS4\nS5\n")
+    out_dir = tmp_path / "run_out"
+    out_dir.mkdir()
+    # Pre-mark S1 done to verify resume under --workers
+    save_state(out_dir / ".extract_state.json", {"done": ["S1"], "windows_done": []})
+
+    monkeypatch.setattr(ep.config, "ENRICH_ROOT", enrich_root)
+    monkeypatch.setattr(ep.config, "RAW_ROOT", tmp_path / "raw")
+
+    def _fake_scroll(client, collection, sid):
+        # S2 has 4 chunks (> window_threshold=2 -> windowed across 2 windows); others have 1 chunk
+        if sid == "S2":
+            return [
+                {"id": i, "vector": [1.0, 0.0], "page": i, "text": f"Window text {i} for {sid}."}
+                for i in range(1, 5)
+            ]
+        return [{"id": 7, "vector": [1.0, 0.0], "page": 3, "text": "The swap causes harmful interference."}]
+
+    monkeypatch.setattr(ep, "scroll_filing_vectors", _fake_scroll)
+
+    active = {"cur": 0, "peak": 0}
+    lock = threading.Lock()
+    seen_calls = {"n": 0}
+
+    def _fake_extract_json(prompt, max_tokens, *, system=None, reasoning_effort=None):
+        with lock:
+            active["cur"] += 1
+            active["peak"] = max(active["peak"], active["cur"])
+            seen_calls["n"] += 1
+        time.sleep(0.03)
+        with lock:
+            active["cur"] -= 1
+        return ({"positions": []}, False)
+
+    monkeypatch.setattr(ep, "extract_json", _fake_extract_json)
+
+    rc = ep.main([
+        "25-110",
+        "--out-dir", str(out_dir),
+        "--sids-file", str(sids_file),
+        "--cached-vectors-only",
+        "--workers", "4",
+        "--max-inflight", "2",
+        "--window-threshold", "2",
+        "--window-chars", "40",
+        "--window-overlap", "0",
+        "--window-concurrency", "2",
+    ])
+    assert rc == 0
+    assert active["peak"] == 2  # actually concurrent (>1) and strictly bounded (<=2)
+    assert seen_calls["n"] >= 5  # S3, S4, S5 + multiple windows of S2 (S1 skipped)
+    state = load_state(out_dir / ".extract_state.json")
+    assert set(state["done"]) == {"S1", "S2", "S3", "S4", "S5"}
+    assert not (out_dir / "extractions" / "S1.json").exists()
+    for sid in ("S2", "S3", "S4", "S5"):
+        assert (out_dir / "extractions" / f"{sid}.json").exists()
+    assert list(out_dir.glob("*.tmp")) == []
+    assert list((out_dir / "extractions").glob("*.tmp")) == []

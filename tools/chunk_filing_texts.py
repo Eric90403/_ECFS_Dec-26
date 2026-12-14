@@ -133,11 +133,17 @@ def extract_footnotes(text: str, bufcap: int = 5) -> dict[int, dict[int, str]]:
 
 
 def clean_body(text: str) -> tuple[str, int]:
-    """Drop standalone footnote/page-number lines, then strip inline markers."""
-    t = RE_STANDALONE_N.sub("", text)
-    t = re.sub(r"\n{3,}", "\n\n", t)
-    t, nmark = strip_markers(t)
-    return t, nmark
+    """Drop standalone footnote/page-number lines per page (preserving \\f),
+    then strip inline markers."""
+    cleaned_pages: list[str] = []
+    total_marks = 0
+    for page in text.split("\f"):
+        t = RE_STANDALONE_N.sub("", page)
+        t = re.sub(r"\n{3,}", "\n\n", t)
+        t, nmark = strip_markers(t)
+        cleaned_pages.append(t)
+        total_marks += nmark
+    return "\f".join(cleaned_pages), total_marks
 
 
 SENT_SPLIT = re.compile(r'(?<=[.!?])\s+(?=[A-Z"\u201c(\[])')
@@ -234,21 +240,32 @@ def select_attachment(txts: list[Path], n: int) -> Path | None:
 
 
 def chunk_numbered(text: str, max_w: int, min_w: int, overlap: int) -> list[dict]:
-    """Numbered-atom machine: each ^(N). head starts an atom."""
+    """Numbered-atom machine: each ^(N). head starts an atom with 1-indexed \\f page."""
     heads = list(NUM_HEAD.finditer(text))
     atoms = []
     for i, m in enumerate(heads):
         start = m.start()
         end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
+        page_no = text.count("\f", 0, m.start(1)) + 1
         body = text[start:end].strip()
         # para_no = the number; text after the "N." marker
         num = int(m.group(1))
         body_txt = re.sub(r"^\d{1,4}\.\s*", "", body)
-        atoms.append((num, body_txt))
+        atoms.append((num, page_no, body_txt))
     out = []
-    for num, body_txt in atoms:
+    for num, page_no, body_txt in atoms:
+        cur_page = page_no
+        search_from = 0
         for k, piece in enumerate(split_long(body_txt, max_w, min_w, overlap)):
+            if k > 0 and "\f" in body_txt:
+                head_tok = piece.strip().split()[:1]
+                if head_tok:
+                    pos = body_txt.find(head_tok[0], search_from)
+                    if pos != -1:
+                        cur_page = page_no + body_txt.count("\f", 0, pos)
+                        search_from = pos + len(head_tok[0])
             out.append({"class": "numbered", "para_no": num, "chunk_i": k,
+                        "page": cur_page,
                         "text": re.sub(r"\s+", " ", piece).strip()})
     return out
 

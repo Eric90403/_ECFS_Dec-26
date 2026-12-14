@@ -40,7 +40,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, temporal lineage (§5.4) |
 | [`docs/embedding.md`](docs/embedding.md) | Qdrant collections & TRX50 GPU embedding/reranking topology |
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + V2 pilot) |
-| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D77`) |
+| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D79`) |
 | [`taxonomy/`](taxonomy/) | Certified v1.0 cross-docket YAML taxonomy (`fr_doc_types`, `spectrum_bands`, `services_technologies`, `licensing_philosophy`, `corporate_lineage`) |
 | [`queries/`](queries/) | 18 saved Cypher queries (v1 metadata, v2 positions/issues, longitudinal Filer & FCC band trajectories) |
 | [`archive/v3/README.md`](archive/v3/README.md) | Archived v3 deep-graph pipeline, `sandbox/`, and revival notes |
@@ -49,7 +49,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 
 | Path | Contents |
 |---|---|
-| `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed`, `taxonomy`, `obqc` |
+| `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed`, `taxonomy`, `obqc`, `brave_search` |
 | `taxonomy/` | Human- & Hermes-governed certified YAML vocabularies + `REVIEW_PROTOCOL.md` |
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
 | `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_lineage.py`, `load_agency_signals.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
@@ -87,7 +87,7 @@ venv/bin/python tools/radar_digest.py --days 7
 venv/bin/python tools/sync_doc_counts.py
 ```
 
-Secrets (`NEO4J_PASSWORD`, `ECFS_API_KEY`, `BEDROCK_API_KEY`) live in `pass`
-(`lib/secrets.py`), never in `.env`. Before modifying any ECFS fetcher, read
-`NOTES.md` D1, D5, D25, and D26 (Akamai headers, date-filter syntax, pacing,
-and watermark walk).
+Secrets (`NEO4J_PASSWORD`, `ECFS_API_KEY`, `BEDROCK_API_KEY`, plus lazy-resolved
+`brave_api` and `firecrawl`) live in `pass` (`lib/secrets.py` / `lib/brave_search.py`),
+never in `.env`. Before modifying any ECFS fetcher, read `NOTES.md` D1, D5, D25,
+and D26 (Akamai headers, date-filter syntax, pacing, and watermark walk).

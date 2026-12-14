@@ -1,8 +1,8 @@
 # Hermes Research Agent Contract
 
-Status: **active** (v1.1 — updated after North Star Phases A–C: certified
-cross-docket taxonomy & 47 CFR § 2.106 allocations, W5/W6 resolved, corporate
-lineage, FCC agency signals, OBQC, GraphRAG endpoint, and P3.2 radar digest).
+Status: **active** (v1.2 — updated after D78 Brave/Firecrawl guardrails and D79
+full `25-110` standard-filing V2 enrichment: 3,825 Positions / 9,077 Arguments /
+1,698 Recommendations across 265/269 party filings).
 
 This document is the read-only consumption contract for Hermes research agents
 and automated daily cron reports querying the ECFS warehouse. For schema and
@@ -52,11 +52,14 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 
 ## 3. Data coverage & known caveats
 
-- **V2 enrichment live for WT Docket `25-110` (pilot):** 38 Issues, 355
-  Positions, 1,130 verbatim-quoted Arguments, and 182 canonical Recommendations
-  are live on `:8005` (`/docket/25-110/positions`, `/issue/25-110:I01/landscape`,
-  `/filer/{name}/positions`). Other dockets return empty on v2 endpoints until
-  enriched.
+- **V2 enrichment live for WT Docket `25-110` (full standard docket, D79):**
+  38 Issues, **3,825** Positions, **9,077** verbatim-quoted Arguments, and
+  **1,698** canonical Recommendations across **265/269** standard party filings
+  (all 272 Neo4j standard filings minus 3 FCC-issued March 2025 WTB/OMR docs;
+  Qdrant `fcc_25_110_trx` = `7,875` points) are live on `:8005`
+  (`/docket/25-110/positions`, `/issue/25-110:I01/landscape`,
+  `/filer/{name}/positions`, `/filer/{name}/trajectory`). Other dockets return
+  empty on v2 endpoints until enriched.
 - **Law-firm identity cleaned (P1.1/P1.2):** Blank/junk law-firm noise removed
   (W12), dotted legal suffixes + `PLLC` folded, and 73 verified duplicate/M&A
   firms merged into modern successors (e.g. Dow Lohnes → Cooley LLP), with

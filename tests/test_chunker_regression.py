@@ -44,3 +44,22 @@ def test_attachment_selection_prefers_manifest_number(tmp_path):
     assert chunker.select_attachment([one, two], 2) == two
     assert chunker.select_attachment([one], 9) == one
     assert chunker.select_attachment([one, two], 3) is None
+
+
+def test_chunk_numbered_preserves_1_indexed_pages():
+    raw = (
+        "1. First numbered paragraph on page one.\n"
+        "2. Second numbered paragraph still on page one.\n"
+        "   1\n\f"
+        "3. Third numbered paragraph starts on page two.\n"
+        "4. Fourth numbered paragraph on page two.\n"
+        "\f\n  3\n"
+        "5. Fifth numbered paragraph on page three.\n"
+        "6. Sixth numbered paragraph on page three.\n"
+    )
+    body, _ = chunker.clean_body(raw)
+    assert chunker.classify(body) == "numbered"
+    pieces = chunker.chunk_numbered(body, max_w=300, min_w=150, overlap=0)
+    assert [p["para_no"] for p in pieces] == [1, 2, 3, 4, 5, 6]
+    assert [p["page"] for p in pieces] == [1, 1, 2, 2, 3, 3]
+    assert all(isinstance(p["page"], int) and p["page"] >= 1 for p in pieces)

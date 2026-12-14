@@ -42,15 +42,23 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
      entities) plus resolving `docs/DISPLAY_NAME_CANDIDATES.csv`; Firecrawl
      is reserved for interactive Hermes research and guarded on-demand scrapes.
 
-## P2 — V2 Structured Policy Enrichment (`25-110` & Priority Dockets): PILOT DONE (`5f8081c`)
+## P2 — V2 Structured Policy Enrichment (`25-110` & Priority Dockets): `25-110` FULL DOCKET DONE (D79)
 
 - Fixed `extract-v4` span-dict support in `tools/canonicalize_recommendations.py`
-  and `load/load_enrichment.py`.
-- Loaded `25-110-paragraph` into Neo4j: **38 Issues, 355 Positions, 1,130
-  Arguments, 182 Recommendations**; `validate_graph.py` W9–W11 pass against
-  real nodes; `:8005` v2 endpoints live.
-- Future: expand full 272-filing `25-110` extraction or add next priority
-  docket (e.g. `22-459` QRR) using the same pipeline.
+  and `load/load_enrichment.py`, fixed `chunk_numbered()` 1-indexed `\f` page
+  tracking (`151 → 0` null-page chunks), and added `--workers` + `--max-inflight`
+  continuous-batching concurrency to `tools/extract_positions.py`.
+- Synced the 2 Dec 10 standard filings (`26110086963` LoRa Alliance,
+  `26110086964` One Ministries → `7,901` chunks / `7,875` Qdrant points across
+  `269` party filings) and extracted all **269/269** standard party filings
+  (incl. targeted 42-filing retry recovering `+488` valid positions).
+- Loaded full `25-110-paragraph` into Neo4j: **38 Issues, 3,825 Positions,
+  9,077 Arguments, 1,698 Recommendations** (`265/269` party filings with ≥1
+  Position; `94.5%` valid-position rate); `validate_graph.py` `20/20` green
+  (incl. `W9–W11`); `:8005` v2 & trajectory endpoints live (`NextNav` 347
+  positions / 8 stance shifts; `GPSIA` 86 positions / 11 stance shifts).
+- Future: expand to next priority docket (e.g., `16-142` ATSC 3.0, `22-459`
+  QRR, `23-65` SCS) using `--workers 16 --max-inflight 20`.
 
 ## P3 — North Star Active Regulatory Radar (Axes 1–3) & Daily Reports
 

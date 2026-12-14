@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import json
+import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -129,7 +132,15 @@ def load_state(path):
 
 
 def save_state(path, state):
-    path.write_text(json.dumps(state))
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(state))
+    tmp.replace(path)
+
+
+def _write_json_atomic(path: Path, obj) -> None:
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(obj, indent=1))
+    tmp.replace(path)
 
 
 def repair_prompt(prompt, obj, errors):
@@ -259,19 +270,28 @@ def parse_args(argv=None):
     parser.add_argument("--window-concurrency", type=int, default=8,
                         help="windows extracted in parallel within a "
                              "filing (keep total requests <= endpoint cap)")
+    parser.add_argument("--workers", type=int, default=1,
+                        help="concurrent filing-level worker threads pulling "
+                             "from a shared queue (feeds vLLM continuous batching)")
+    parser.add_argument("--max-inflight", type=int, default=0,
+                        help="global cap on concurrent LLM HTTP calls across "
+                             "filings and windows (0 -> max(workers, window_concurrency))")
     return parser.parse_args(argv)
 
 
-def extract_chunks(sid, docket, issues, issue_vectors, filing_chunks, args):
+def extract_chunks(sid, docket, issues, issue_vectors, filing_chunks, args,
+                   *, inflight=None):
     """Extract one chunk set (whole filing or one window)."""
     issue_ids = {issue["issue_id"] for issue in issues}
     per_issue, candidates = select_candidates(
         issues, issue_vectors, filing_chunks, args.k, args.cap)
     prompt = build_prompt(issues, candidates)
+    guard = inflight if inflight is not None else contextlib.nullcontext()
     try:
-        obj, fell_back = extract_json(
-            prompt, args.max_tokens,
-            reasoning_effort=args.reasoning_effort)
+        with guard:
+            obj, fell_back = extract_json(
+                prompt, args.max_tokens,
+                reasoning_effort=args.reasoning_effort)
     except Exception as exc:
         obj = {"positions": [], "parse_error": str(exc)}
         fell_back = False
@@ -287,10 +307,11 @@ def extract_chunks(sid, docket, issues, issue_vectors, filing_chunks, args):
     if errors:
         initial_errors = list(errors)
         try:
-            repaired_obj, repair_fell_back = extract_json(
-                repair_prompt(prompt, obj, errors), args.max_tokens,
-                system="You correct structured regulatory extractions.",
-                reasoning_effort=args.reasoning_effort)
+            with guard:
+                repaired_obj, repair_fell_back = extract_json(
+                    repair_prompt(prompt, obj, errors), args.max_tokens,
+                    system="You correct structured regulatory extractions.",
+                    reasoning_effort=args.reasoning_effort)
             repaired, repaired_errors = build_extraction(
                 repaired_obj, sid, docket, candidates, issue_ids)
             repair_info = {"attempted": True,
@@ -352,9 +373,13 @@ def main(argv=None):
     done = set(state.get("done", []))
     windows_done = set(state.get("windows_done", []))
 
+    state_lock = threading.Lock()
+    progress = {"completed": 0}
+
     def save():
         save_state(state_path, {"done": sorted(done),
                                 "windows_done": sorted(windows_done)})
+
     if args.sid:
         todo = sids
     else:
@@ -366,85 +391,118 @@ def main(argv=None):
         if shard_n < 1 or not 0 <= shard_i < shard_n:
             raise SystemExit("--shard requires 0 <= I < N")
         todo = todo[shard_i::shard_n]
+    workers = max(1, int(args.workers))
+    max_inflight = (int(args.max_inflight) if args.max_inflight > 0
+                    else max(workers, max(1, int(args.window_concurrency))))
+    inflight = threading.BoundedSemaphore(max_inflight)
     print(f"{args.docket}: {len(todo)} filings to extract "
-          f"({len(done)} done)"
+          f"({len(done)} done) | workers={workers} max_inflight={max_inflight}"
           + (f" shard {args.shard[0]}/{args.shard[1]}" if args.shard else ""),
           flush=True)
 
-    client = QdrantClient(url=config.QDRANT_URL, timeout=120)
-    for number, sid in enumerate(todo, 1):
-        filing_chunks = scroll_filing_vectors(client, collection, sid)
+    tls = threading.local()
+
+    def get_client():
+        c = getattr(tls, "client", None)
+        if c is None:
+            c = QdrantClient(url=config.QDRANT_URL, timeout=120)
+            tls.client = c
+        return c
+
+    def process_one(sid):
+        filing_chunks = scroll_filing_vectors(get_client(), collection, sid)
         if not filing_chunks:
-            print(f"  [{number}/{len(todo)}] {sid}: no chunks, skip", flush=True)
-            done.add(sid)
-            save()
-            continue
+            with state_lock:
+                done.add(sid)
+                save()
+                progress["completed"] += 1
+                num = progress["completed"]
+            print(f"  [{num}/{len(todo)}] {sid}: no chunks, skip", flush=True)
+            return
         filing_chunks.sort(key=lambda chunk: (chunk.get("page") or 0,
                                               chunk["id"]))
         windowed = (args.window_threshold > 0 and
                     len(filing_chunks) > args.window_threshold)
         if not windowed:
             extraction = extract_chunks(sid, args.docket, issues,
-                                        issue_vectors, filing_chunks, args)
-            (extraction_dir / f"{sid}.json").write_text(
-                json.dumps(extraction, indent=1))
-            done.add(sid)
-            save()
-            print(f"  [{number}/{len(todo)}] {sid}: "
+                                        issue_vectors, filing_chunks, args,
+                                        inflight=inflight)
+            _write_json_atomic(extraction_dir / f"{sid}.json", extraction)
+            with state_lock:
+                done.add(sid)
+                save()
+                progress["completed"] += 1
+                num = progress["completed"]
+            print(f"  [{num}/{len(todo)}] {sid}: "
                   f"{len(extraction.get('positions', []))} positions, "
                   f"{len(extraction.get('validation_errors', []))} errors",
                   flush=True)
-            continue
+            return
+
         windows = window_chunks(filing_chunks, args.window_chars,
                                 args.window_overlap)
         window_dir = extraction_dir / sid
         window_dir.mkdir(parents=True, exist_ok=True)
-        pending = [(index, window) for index, window in enumerate(windows)
-                   if f"{sid}#{index}:{args.window_chars}:"
-                   f"{args.window_overlap}" not in windows_done]
+        with state_lock:
+            pending = [(index, window) for index, window in enumerate(windows)
+                       if f"{sid}#{index}:{args.window_chars}:"
+                       f"{args.window_overlap}" not in windows_done]
         if args.window_concurrency > 1 and len(pending) > 1:
             with concurrent.futures.ThreadPoolExecutor(
-                    max_workers=args.window_concurrency) as pool:
+                    max_workers=args.window_concurrency) as wpool:
                 futures = {
-                    pool.submit(extract_chunks, sid, args.docket, issues,
-                                issue_vectors, window, args): index
+                    wpool.submit(extract_chunks, sid, args.docket, issues,
+                                 issue_vectors, window, args,
+                                 inflight=inflight): index
                     for index, window in pending}
                 for future in concurrent.futures.as_completed(futures):
                     index = futures[future]
                     extraction = future.result()
                     extraction["window_index"] = index
-                    (window_dir / f"w{index:03d}.json").write_text(
-                        json.dumps(extraction, indent=1))
+                    _write_json_atomic(window_dir / f"w{index:03d}.json", extraction)
+                    with state_lock:
+                        windows_done.add(
+                            f"{sid}#{index}:{args.window_chars}:"
+                            f"{args.window_overlap}")
+                        save()
+        else:
+            for index, window in pending:
+                extraction = extract_chunks(sid, args.docket, issues,
+                                            issue_vectors, window, args,
+                                            inflight=inflight)
+                extraction["window_index"] = index
+                _write_json_atomic(window_dir / f"w{index:03d}.json", extraction)
+                with state_lock:
                     windows_done.add(
                         f"{sid}#{index}:{args.window_chars}:"
                         f"{args.window_overlap}")
                     save()
-        else:
-            for index, window in pending:
-                extraction = extract_chunks(sid, args.docket, issues,
-                                            issue_vectors, window, args)
-                extraction["window_index"] = index
-                (window_dir / f"w{index:03d}.json").write_text(
-                    json.dumps(extraction, indent=1))
-                windows_done.add(
-                    f"{sid}#{index}:{args.window_chars}:"
-                    f"{args.window_overlap}")
-                save()
         window_extractions = [
             json.loads((window_dir / f"w{index:03d}.json").read_text())
             for index in range(len(windows))
             if (window_dir / f"w{index:03d}.json").exists()]
         merged = merge_extractions(window_extractions, sid, args.docket,
                                    filing_chunks, issues)
-        (extraction_dir / f"{sid}.json").write_text(
-            json.dumps(merged, indent=1))
-        done.add(sid)
-        save()
-        print(f"  [{number}/{len(todo)}] {sid}: "
+        _write_json_atomic(extraction_dir / f"{sid}.json", merged)
+        with state_lock:
+            done.add(sid)
+            save()
+            progress["completed"] += 1
+            num = progress["completed"]
+        print(f"  [{num}/{len(todo)}] {sid}: "
               f"{len(merged.get('positions', []))} positions from "
               f"{len(windows)} windows, "
               f"{len(merged.get('validation_errors', []))} errors",
               flush=True)
+
+    if workers > 1 and len(todo) > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(process_one, sid) for sid in todo]
+            for fut in concurrent.futures.as_completed(futs):
+                fut.result()
+    else:
+        for sid in todo:
+            process_one(sid)
     print("EXTRACT_DONE", flush=True)
     return 0
 

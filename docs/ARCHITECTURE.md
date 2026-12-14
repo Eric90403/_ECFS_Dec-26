@@ -146,17 +146,20 @@ docket never skips the load+validate of the rest).
   MB/broadcast/cable docket ranking from the truth spine (47 CFR parts
   73/74/76/78/79); re-run as the FR spine grows.
 
-## Test + validation gates (D48, D53, D73, D74)
+## Test + validation gates (D48, D53, D73–D79)
 
 - `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py` —
-  175 offline unit/regression tests (normalization v2 + `is_junk_lawfirm`,
-  `identity_key`, Research API Cypher/GDS contracts, ER merge, v2
-  chunker/indexer/extractor/eval). Fast (~1s).
+  209 offline unit/regression tests (normalization v2 + `is_junk_lawfirm`,
+  `identity_key`, Research API Cypher/GDS contracts, OBQC validator, taxonomy
+  & § 2.106 parsers, Brave/Wikipedia/Firecrawl guardrails, ER merge, v2
+  chunker/indexer/extractor/eval). Fast (~1.5s).
 - `venv/bin/python -m pytest tests/test_service.py -q` — 7 live Research API
   smoke tests against `:8005`.
-- `venv/bin/python tools/validate_graph.py` — 14 graph invariants (W1–W3,
+- `venv/bin/python tools/validate_graph.py` — 20 graph invariants (W1–W3,
   schema, raw-subset reconciliation, hash determinism, W9–W11 v2 provenance,
-  W12 empty/junk filer+lawfirm hygiene, W13 zero express filings).
+  W12 empty/junk filer+lawfirm hygiene, W13 zero express filings, W14–W16
+  certified taxonomy/§ 2.106/W6 crosswalk, W17–W19 W5 trust metadata, temporal
+  corporate lineage, and agency-signal provenance).
 - `validate_graph.py` runs nightly at the end of `etl_daily.sh` (blocking) — a
   red gate means the run's loads are NOT to be trusted.
 

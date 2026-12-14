@@ -212,9 +212,11 @@ def main(argv=None):
     vectors = {} if args.fresh or not cache.exists() else json.loads(cache.read_text())
     missing = [entry for entry in entries if entry["rec_key"] not in vectors]
     if missing:
-        embedded = embed([entry["rec_text"] for entry in missing])
-        for entry, vector in zip(missing, embedded):
-            vectors[entry["rec_key"]] = vector
+        for i in range(0, len(missing), 64):
+            batch = missing[i:i + 64]
+            embedded = embed([entry["rec_text"] for entry in batch])
+            for entry, vector in zip(batch, embedded):
+                vectors[entry["rec_key"]] = vector
         cache.write_text(json.dumps(vectors))
     result = build_recommendations(positions, vectors, args.threshold)
     result["docket"] = args.docket

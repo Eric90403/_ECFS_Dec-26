@@ -62,11 +62,11 @@ measured a large offset (roughly 0.60-0.92 over its sample), so this is a
 real index/query compatibility boundary, not a rounding difference.
 
   - Index and query an existing collection through the SAME endpoint family.
-  - Active production collections (rebuilt 2026-12-05 on the final GPU path):
-    fcc_docs_trx (3,230 points) and fcc_25_110_trx (8,879 points). Both have
-    the same point IDs as their sources. Project defaults now point at the
-    TRX50 GPU embedder/reranker, and docket collection names get the _trx
-    suffix (ECFS_COLLECTION_SUFFIX overrides it).
+  - Active production collections (migrated 2026-12-05 to the TRX50 GPU path):
+    fcc_docs_trx (3,230 points) and fcc_25_110_trx (7,875 points as of D79
+    after D72 paragraph chunking + Dec 10 filings; was 8,879 pre-paragraph).
+    Project defaults point at the TRX50 GPU embedder/reranker, and docket
+    collection names get the _trx suffix (ECFS_COLLECTION_SUFFIX overrides it).
   - CPU baseline fcc_25_110 was purged 2026-12-05 (D56, owner order); CPU
     baseline fcc_docs remains stored for A/B only; it has no active
     inference service and must not be queried via TRX50. Current production
