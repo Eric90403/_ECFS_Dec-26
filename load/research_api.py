@@ -208,7 +208,9 @@ def issue_landscape(issue_id: str):
     issue = q("MATCH (i:Issue {issue_id:$id}) RETURN i.issue_id AS issue_id, "
               "i.name AS name, i.category AS category, "
               "i.description AS description, i.docket AS docket, "
-              "i.noi_para AS noi_para, i.quote AS quote", id=issue_id)
+              "i.noi_para AS noi_para, i.source AS source, "
+              "i.source_doc AS source_doc, i.anchor_ref AS anchor_ref, "
+              "i.quote AS quote", id=issue_id)
     if not issue:
         raise HTTPException(404, f"issue {issue_id} not found")
     stances = q(

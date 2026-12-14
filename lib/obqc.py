@@ -46,7 +46,10 @@ VALID_LABELS: dict[str, set[str]] = {
     "Statute": {"usc_cite", "usc_subcite"},
     "Bureau": {"code"},
     "Campaign": {"campaign_key", "count", "first_date", "last_date", "sample_ids"},
-    "Issue": {"issue_id", "name", "category", "description", "docket", "noi_para", "quote", "source"},
+    "Issue": {
+        "issue_id", "name", "category", "description", "docket",
+        "noi_para", "quote", "source", "source_doc", "anchor_ref",
+    },
     "Position": {
         "position_id", "docket", "stance", "recommendation_text", "confidence",
         "duplicate_of", "extractor", "model", "extractor_version", "timestamp",

@@ -76,8 +76,18 @@ def load_issues(issues):
             "MERGE (i:Issue {issue_id:$issue_id}) "
             "SET i.name=$name, i.category=$category, i.noi_para=$noi_para, "
             "i.description=$description, i.quote=$quote, i.docket=$docket, "
-            "i.source=$source",
-            **issue)
+            "i.source=$source, i.source_doc=$source_doc, i.anchor_ref=$anchor_ref",
+            issue_id=issue["issue_id"],
+            name=issue.get("name"),
+            category=issue.get("category"),
+            noi_para=issue.get("noi_para"),
+            description=issue.get("description"),
+            quote=issue.get("quote"),
+            docket=issue.get("docket"),
+            source=issue.get("source"),
+            source_doc=issue.get("source_doc"),
+            anchor_ref=issue.get("anchor_ref"),
+        )
 
 
 def loadable_positions(extractions):

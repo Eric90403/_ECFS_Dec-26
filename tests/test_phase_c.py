@@ -25,6 +25,12 @@ def test_obqc_valid_read_only_query():
     assert res["errors"] == []
     assert res["warnings"] == []
 
+    res_issue = validate_cypher(
+        "MATCH (i:Issue {docket: '26-263'}) RETURN i.issue_id, i.source, i.source_doc, i.anchor_ref"
+    )
+    assert res_issue["valid"] is True
+    assert res_issue["warnings"] == []
+
 
 def test_obqc_blocks_writes_and_archived_namespaces():
     r_write = validate_cypher("MATCH (f:Filer) SET f.canonical_name = 'x' RETURN f")

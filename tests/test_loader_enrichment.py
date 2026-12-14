@@ -51,3 +51,7 @@ def test_load_functions_use_merge_for_idempotent_writes(monkeypatch):
     assert all("MERGE (i:Issue {issue_id:$issue_id})" in query
                for query, _ in writes)
     assert writes[0][1]["issue_id"] == writes[1][1]["issue_id"]
+    assert "i.source_doc=$source_doc" in writes[0][0]
+    assert "i.anchor_ref=$anchor_ref" in writes[0][0]
+    assert writes[0][1]["source_doc"] is None
+    assert writes[0][1]["anchor_ref"] is None

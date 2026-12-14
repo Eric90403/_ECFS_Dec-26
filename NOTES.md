@@ -1633,6 +1633,12 @@ rewritten (`tools/chunk_filing_texts.py`):
   `public_notice_only`, and `--anchor` manual overrides, with D50
   `/ecfs/documents/` binary URL rewriting and automatic OCR fallback on scanned
   anchor PDFs.
+- **Multi-document issue-spine provenance (`tools/extract_issues.py`, `load/load_enrichment.py`, `lib/obqc.py`, `load/research_api.py`):**
+  generalized `extract_issues.py` (`--anchor-manifest`, `COMPOSITE_PROMPT`,
+  expanded broadcast/carriage/licensing/standards categories, `noi_para=null`
+  with `anchor_ref`, `source_doc`, and parse-retry fallback); persisted
+  `source_doc` + `anchor_ref` on `:Issue`; registered both in OBQC; and exposed
+  them on `GET /issue/{issue_id}/landscape`.
 
 ## Probe raw cache
 

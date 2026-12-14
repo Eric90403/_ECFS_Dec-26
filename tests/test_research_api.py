@@ -130,3 +130,32 @@ def test_coalition_shared_counsel_uses_filed_by_for_clients():
 
     sc_q = [c for c in queries if "law_firm" in c][0]
     assert "<-[:FILED_BY]-(:Filing {kind:'standard'})-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'})<-[:REPRESENTED_BY]-(:Filing {kind:'standard'})-[:FILED_BY]->(b:Filer)" in sc_q
+
+
+def test_issue_landscape_exposes_composite_anchor_provenance():
+    queries = []
+
+    def fake_q(cypher, **params):
+        queries.append(cypher)
+        if "MATCH (i:Issue {issue_id:$id})" in cypher:
+            return [{
+                "issue_id": "26-263:I01",
+                "name": "5G Broadcast LPTV",
+                "category": "broadcast",
+                "description": "Allow LPTV 5G Broadcast",
+                "docket": "26-263",
+                "noi_para": None,
+                "source": "petition_proposal",
+                "source_doc": "sid:26110070329",
+                "anchor_ref": "Petition p. 4",
+                "quote": "Verbatim quote.",
+            }]
+        return []
+
+    with patch.object(research_api, "q", side_effect=fake_q):
+        out = research_api.issue_landscape("26-263:I01")
+
+    assert "i.source_doc AS source_doc" in queries[0]
+    assert "i.anchor_ref AS anchor_ref" in queries[0]
+    assert out["issue"]["source_doc"] == "sid:26110070329"
+
