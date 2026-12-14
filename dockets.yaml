@@ -15,4 +15,4 @@ dockets:
     bureau: MB
     title: 5G Broadcast Television
     daily_sync: true
-    v2_enriched: false
+    v2_enriched: true

@@ -1678,6 +1678,17 @@ rewritten (`tools/chunk_filing_texts.py`):
   zero-out validation errors; added `_merge_repaired_positions()` so already-valid
   positions from the initial pass are never discarded during repair, and set
   default `--window-threshold 20` in `run_docket_pipeline.py`.
+- **Full `MB 26-263` (*5G Broadcast Television*) onboarding & verification:**
+  re-extracting the 2 bail filings lifted `26110084898` (`1 → 23` pos, `0` err)
+  and `26110070329` (`1 → 22` valid pos); full docket (`29/29` party filings,
+  `38` attachments, `fcc_26_263_trx` = `473` points) finished at **`325/327`
+  valid positions (`99.4%` valid, `0.6%` pos error rate, `27/29` zero-error
+  filings)**, backed up (`neo4j-20261213-192552.dump`), and loaded: **23 Issues
+  · 325 Positions · 608 Arguments · 132 Recommendations**. Verified
+  `validate_graph.py` `20/20`, offline `pytest` `242/242`, live `:8005` `7/7`,
+  GraphRAG hydration, and cross-docket `/filer/{name}/trajectory` (`XGN GLOBAL`
+  `112` pos / `5` shifts across `25-110`+`26-263`; `NAB` `104` pos; `Sinclair`
+  `39` pos; `One Ministries` `38` pos).
 
 ## Probe raw cache
 

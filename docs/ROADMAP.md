@@ -57,16 +57,22 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
   Position; `94.5%` valid-position rate); `validate_graph.py` `20/20` green
   (incl. `W9–W11`); `:8005` v2 & trajectory endpoints live (`NextNav` 347
   positions / 8 stance shifts; `GPSIA` 86 positions / 11 stance shifts).
-- **End-to-End Docket Orchestrator (`D80`, `tools/run_docket_pipeline.py`):**
+- **End-to-End Docket Orchestrator & `MB 26-263` Full Docket Live (`D80`, `tools/run_docket_pipeline.py`):**
   built 9-stage resumable orchestrator + `--incremental` autonomous monitor
   runner (`lib/pipeline_state.py`, `dockets.yaml`), `is_commission_document()`
   for `is_staff_upload=0` FCC releases, multi-attachment `docx_salvage.py` /
   `ocr_salvage.py`, `lib/manifest.py` deduplication, bureau-aware chunk
   citations, composite Petition+PN `lib/anchor_docs.py` + `:Issue`
-  `source_doc`/`anchor_ref`, `tools/select_pilot_sids.py`, and lossless
-  post-enrichment `TAKES_POSITION` alias merges (`load/apply_aliases.py`).
-- Next: complete human-gated pilot on `MB 26-263` (*5G Broadcast Television*)
-  and expand to priority dockets (`16-142` ATSC 3.0, `22-459` QRR, `23-65` SCS).
+  `source_doc`/`anchor_ref`, `tools/select_pilot_sids.py`, anti-bailout repair
+  preservation (`_merge_repaired_positions()`), and lossless post-enrichment
+  `TAKES_POSITION` alias merges (`load/apply_aliases.py`).
+- **Completed full `MB 26-263` (*5G Broadcast Television*) onboarding (`29/29` party filings):**
+  **23** Issues · **325** Positions · **608** Arguments · **132**
+  Recommendations (`99.4%` valid-position rate, `fcc_26_263_trx` = `473` Qdrant
+  points), unlocking cross-docket trajectories (`XGN GLOBAL` 112 pos across
+  `25-110`+`26-263`; `NAB` 104 pos; `Sinclair` 39 pos; `One Ministries` 38 pos).
+- Next: expand to priority dockets (`16-142` ATSC 3.0, `22-459` QRR, `23-65` SCS)
+  and wire ECFS monitor to `run_docket_pipeline.py <docket> --incremental`.
 
 ## P3 — North Star Active Regulatory Radar (Axes 1–3) & Daily Reports
 

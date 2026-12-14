@@ -52,14 +52,18 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 
 ## 3. Data coverage & known caveats
 
-- **V2 enrichment live for WT Docket `25-110` (full standard docket, D79):**
-  38 Issues, **3,825** Positions, **9,077** verbatim-quoted Arguments, and
-  **1,698** canonical Recommendations across **265/269** standard party filings
-  (all 272 Neo4j standard filings minus 3 FCC-issued March 2025 WTB/OMR docs;
-  Qdrant `fcc_25_110_trx` = `7,875` points) are live on `:8005`
-  (`/docket/25-110/positions`, `/issue/25-110:I01/landscape`,
-  `/filer/{name}/positions`, `/filer/{name}/trajectory`). Other dockets return
-  empty on v2 endpoints until enriched.
+- **V2 enrichment live for WT Docket `25-110` (D79) and MB Docket `26-263` (D80):**
+  - **`25-110` (*PNT*):** **38** Issues, **3,825** Positions, **9,077**
+    verbatim-quoted Arguments, and **1,698** canonical Recommendations across
+    **265/269** standard party filings (Qdrant `fcc_25_110_trx` = `7,875` points).
+  - **`26-263` (*5G Broadcast Television*, Petition + Public Notice `DA-26-1000`):**
+    **23** Issues (`source_doc` + `anchor_ref` provenance), **325** Positions
+    (`99.4%` valid), **608** Arguments, and **132** Recommendations across
+    **29/29** party filings (Qdrant `fcc_26_263_trx` = `473` points), with
+    cross-docket `/filer/{name}/trajectory` rollups live across `25-110` and
+    `26-263` (`XGN GLOBAL`, `NAB`, `Sinclair`, `One Ministries`).
+  - Other dockets return empty on v2 endpoints until onboarded via
+    `tools/run_docket_pipeline.py`.
 - **Law-firm identity cleaned (P1.1/P1.2):** Blank/junk law-firm noise removed
   (W12), dotted legal suffixes + `PLLC` folded, and 73 verified duplicate/M&A
   firms merged into modern successors (e.g. Dow Lohnes → Cooley LLP), with

@@ -178,7 +178,7 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
 ## Test + validation gates (D48, D53, D73–D80)
 
 - `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py` —
-  241 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
+  242 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
   `is_commission_document`, `identity_key`, Research API Cypher/GDS contracts,
   OBQC validator, taxonomy & § 2.106 parsers, Brave/Wikipedia/Firecrawl
   guardrails, lossless ER merge, multi-attachment salvage, composite anchor
