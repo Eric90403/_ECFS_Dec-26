@@ -1655,6 +1655,9 @@ rewritten (`tools/chunk_filing_texts.py`):
   columns; and `verify_filers.py` / `verify_lawfirms.py` / `synthesize_*.py`
   support `--docket` without clobbering global `filers.json` / `lawfirms.json`
   (reading all daily JSONLs and falling back to Brave `search.json` URLs).
+- **Declarative docket registry (`dockets.yaml`, `fetch/fetch_filings_docket.py`):**
+  merges `dockets.yaml` (`daily_sync: true`) into `--starter` daily ETL runs
+  without duplicates and adds opt-in idempotent enrollment (`--enroll`).
 
 ## Probe raw cache
 

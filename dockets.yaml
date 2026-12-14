@@ -1,0 +1,18 @@
+# Enrolled V2 / active-radar dockets synced by fetch_filings_docket.py --starter
+# and managed by tools/run_docket_pipeline.py (D80).
+dockets:
+  25-110:
+    bureau: WT
+    title: Promoting the Development of PNT Technologies and Solutions
+    daily_sync: true
+    v2_enriched: true
+  22-459:
+    bureau: MB
+    title: 2022 Quadrennial Regulatory Review
+    daily_sync: true
+    v2_enriched: false
+  26-263:
+    bureau: MB
+    title: 5G Broadcast Television
+    daily_sync: true
+    v2_enriched: false

@@ -75,6 +75,48 @@ MB_PRIORITY_DOCKETS = [
 V2_PILOT_DOCKETS = [
     "25-110",  # Promoting the Development of PNT Technologies and Solutions
 ]
+REGISTRY_PATH = config.CODE_ROOT / "dockets.yaml"
+
+
+def starter_docket_list(registry_path: Path | None = None) -> list[str]:
+    out: list[str] = []
+    for d in STARTER_DOCKETS + MB_PRIORITY_DOCKETS + V2_PILOT_DOCKETS:
+        if d not in out:
+            out.append(d)
+    rp = registry_path or REGISTRY_PATH
+    if rp.exists():
+        import yaml
+        data = yaml.safe_load(rp.read_text()) or {}
+        for dk, meta in (data.get("dockets") or {}).items():
+            if isinstance(meta, dict) and meta.get("daily_sync", True):
+                s = str(dk)
+                if s not in out:
+                    out.append(s)
+    return out
+
+
+def enroll_docket_in_registry(
+    docket: str,
+    *,
+    bureau: str = "",
+    title: str = "",
+    registry_path: Path | None = None,
+) -> bool:
+    """Idempotently enroll a docket in dockets.yaml. Returns True iff file changed."""
+    import yaml
+    rp = registry_path or REGISTRY_PATH
+    data = (yaml.safe_load(rp.read_text()) or {}) if rp.exists() else {}
+    dockets = data.setdefault("dockets", {})
+    if str(docket) in {str(k) for k in dockets}:
+        return False
+    entry: dict = {"daily_sync": True, "v2_enriched": False}
+    if bureau:
+        entry["bureau"] = bureau
+    if title:
+        entry["title"] = title
+    dockets[str(docket)] = entry
+    rp.write_text(yaml.safe_dump(data, sort_keys=False))
+    return True
 # Owner de-emphasized (2026-11-28): 13-249 AM radio, 05-231 part 79 captioning,
 # 97-80 nav devices, 00-67 Plug&Play, 99-25 LPFM — NOT queued unless re-scoped.
 # Owner removed (2026-11-28): 95-184, 11-43, 11-154, 95-176 — de-scoped.
@@ -281,11 +323,7 @@ def _drain_by_field(docket: str, ts: str, field: str, limit: int, write) -> tupl
 def main():
     args = sys.argv[1:]
     if args and args[0] == "--starter":
-        dockets = (STARTER_DOCKETS
-                   + [d for d in MB_PRIORITY_DOCKETS if d not in STARTER_DOCKETS]
-                   + [d for d in V2_PILOT_DOCKETS
-                      if d not in STARTER_DOCKETS
-                      and d not in MB_PRIORITY_DOCKETS])
+        dockets = starter_docket_list()
     elif args and args[0] == "--priority":
         dockets = MB_PRIORITY_DOCKETS
     else:
