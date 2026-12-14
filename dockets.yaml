@@ -1,5 +1,3 @@
-# Enrolled V2 / active-radar dockets synced by fetch_filings_docket.py --starter
-# and managed by tools/run_docket_pipeline.py (D80).
 dockets:
   25-110:
     bureau: WT
@@ -16,3 +14,9 @@ dockets:
     title: 5G Broadcast Television
     daily_sync: true
     v2_enriched: true
+  25-168:
+    daily_sync: true
+    v2_enriched: false
+    bureau: MB
+    title: Authorizing Permissive Use of 5G Broadcast as a Transmission Standard for
+      Low Power Television Stations

@@ -1690,6 +1690,37 @@ rewritten (`tools/chunk_filing_texts.py`):
   `112` pos / `5` shifts across `25-110`+`26-263`; `NAB` `104` pos; `Sinclair`
   `39` pos; `One Ministries` `38` pos).
 
+### D81 — Radar Priority Docket Watch: MB 26-263 + MB 25-168; daily digest timer wired
+
+Owner directive (2026-12-13, following the comprehensive MB 26-263 memo):
+monitor MB 26-263 (*5G Broadcast Television*, XGN/Tyche Petition, PN DA 26-1000)
+and companion MB 25-168 (HC2 petition; consolidation question) in the daily
+regulatory radar.
+
+- **Registry (`dockets.yaml`):** enrolled `25-168` (bureau `MB`, daily_sync,
+  title "Authorizing Permissive Use of 5G Broadcast as a Transmission Standard
+  for Low Power Television Stations") via the tested
+  `enroll_docket_in_registry()`; `26-263` was already enrolled (D80). Daily
+  starter walk now covers 34 dockets.
+- **Digest (`tools/radar_digest.py`):** new `PRIORITY_DOCKETS` constant +
+  `query_priority_filings()` + rendered **section 2 "Priority Docket Watch"** —
+  owner-designated dockets always listed in full, independent of the global
+  `LIMIT 50` in the all-dockets section; later sections renumbered 3–5.
+  `render_markdown()` reads `priority_filings` via `.get()` so older report
+  dicts still render.
+- **Scheduling (`tools/radar_daily.sh` + `ecfs-radar-daily.{service,timer}`,
+  systemd --user):** daily at 06:30 (one hour after the 05:30 ETL),
+  `--days 1`, writing `/mnt/data/_ECFS_/reports/radar-<UTC-date>.md`; logs to
+  `radar-digest.log` / `radar-run.log`; `Persistent=true`. Closes CHECKPOINT
+  next-action #1.
+- **Verified:** 14-day window renders the three December ex parte notices for
+  26-263 (Dec 4 ×2, Dec 10) and a quiet 25-168; full daily run exited 0 with
+  `VALIDATION PASSED (20/20)`. Offline pytest 241/243: the two failures come
+  from concurrent working-tree test edits (registry-backfill spec in
+  `test_dockets_registry.py`; new `extract_docket_entries` import in
+  `test_commission_doc.py`) that landed mid-session, are not part of this
+  change, and were left untouched and excluded from this commit.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

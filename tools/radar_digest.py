@@ -7,9 +7,11 @@ for daily cron or periodic lookbacks:
   2. FCC Licensing-Philosophy & Band Policy Drift (UHF 470-608 MHz, Sub-1 GHz,
      NTIA federal-review bands, and all substantive R&O/NPRM/FNPRM/NOI/PN actions,
      automatically excluding W6 Admin Notice / Sunshine noise).
-  3. New Standard Filings in priority/active dockets with canonical Filer & counsel.
-  4. Filer Stance Shifts across filing dates/stages (v2 Position deltas).
-  5. Coalition / Joint-Filing Activity (JOINT_MEMBER rollups).
+  3. Priority Docket Watch — owner-designated dockets (MB 26-263 5G Broadcast
+     Television; MB 25-168 HC2 companion), always listed in full (D81).
+  4. New Standard Filings in priority/active dockets with canonical Filer & counsel.
+  5. Filer Stance Shifts across filing dates/stages (v2 Position deltas).
+  6. Coalition / Joint-Filing Activity (JOINT_MEMBER rollups).
 
 Usage:
   venv/bin/python tools/radar_digest.py --days 7
@@ -30,6 +32,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib.graph import run
 
 SUBSTANTIVE_FCC_TYPES = ["R&O", "NPRM", "FNPRM", "NOI", "MO&O / Recon", "PN"]
+
+# Owner-designated priority dockets for the daily radar (D81, 2026-12-13):
+# MB 26-263 (5G Broadcast Television — XGN/Tyche Petition, PN DA 26-1000) and
+# companion MB 25-168 (HC2 5G Broadcast Petition; consolidation question).
+PRIORITY_DOCKETS = ["26-263", "25-168"]
+PRIORITY_DOCKET_LABELS = {
+    "26-263": "5G Broadcast Television (XGN/Tyche Petition; PN DA 26-1000)",
+    "25-168": "HC2 5G Broadcast Petition (companion docket; consolidation question)",
+}
 
 
 def check_api_health(url: str = "http://127.0.0.1:8005/health") -> dict[str, Any]:
@@ -116,6 +127,32 @@ def query_new_filings(since: str) -> list[dict[str, Any]]:
         LIMIT 50
         """,
         since=since,
+    )
+    return [r.data() for r in rows]
+
+
+def query_priority_filings(since: str) -> list[dict[str, Any]]:
+    """New standard filings in PRIORITY_DOCKETS — always listed in full in the
+    dedicated digest section, independent of the global LIMIT in
+    query_new_filings."""
+    rows = run(
+        """
+        MATCH (f:Filing {kind:'standard'})-[:FILED_IN]->(p:Proceeding)
+        WHERE f.date_submission >= $since AND p.bureau_id IN $dockets
+        OPTIONAL MATCH (f)-[:FILED_BY]->(x:Filer)
+        OPTIONAL MATCH (f)-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'})
+        WHERE lf IS NULL OR lf.norm_key <> ''
+        RETURN p.bureau_id AS docket,
+               f.date_submission AS date_submission,
+               f.submission_id AS submission_id,
+               f.type AS filing_type,
+               collect(DISTINCT x.canonical_name)[..5] AS filers,
+               collect(DISTINCT lf.canonical_name)[..3] AS counsel
+        ORDER BY p.bureau_id ASC, f.date_submission ASC
+        LIMIT 100
+        """,
+        since=since,
+        dockets=PRIORITY_DOCKETS,
     )
     return [r.data() for r in rows]
 
@@ -213,9 +250,36 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"  - Bands: `{bands}` · Philosophy: {phils} · Dockets: `{dks}`"
             )
 
+    pf = report.get("priority_filings") or []
     lines += [
         f"",
-        f"## 2. New Standard Filings ({len(report['new_filings'])})",
+        f"## 2. Priority Docket Watch ({len(pf)})",
+        f"",
+        f"_Owner-designated dockets — listed in full, independent of the global filing cap._",
+        f"",
+    ]
+    by_docket: dict[str, list[dict[str, Any]]] = {d: [] for d in PRIORITY_DOCKETS}
+    for f in pf:
+        by_docket.setdefault(f["docket"], []).append(f)
+    for d in PRIORITY_DOCKETS:
+        label = PRIORITY_DOCKET_LABELS.get(d, "")
+        lines += [f"### MB {d} — {label}", f""]
+        rows = by_docket.get(d, [])
+        if not rows:
+            lines.append("_No new standard filings in this window._")
+        else:
+            for f in rows:
+                filers = ", ".join(f.get("filers") or []) or "(unattributed)"
+                counsel = f" · Counsel: {', '.join(f['counsel'])}" if f.get("counsel") else ""
+                lines.append(
+                    f"- **{str(f['date_submission'])[:10]}** `{f['filing_type']}` "
+                    f"(`{f['submission_id']}`): **{filers}**{counsel}"
+                )
+        lines.append(f"")
+
+    lines += [
+        f"",
+        f"## 3. New Standard Filings ({len(report['new_filings'])})",
         f"",
     ]
     if not report["new_filings"]:
@@ -231,7 +295,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     lines += [
         f"",
-        f"## 3. Filer Stance Shifts Across Filings ({len(report['stance_shifts'])})",
+        f"## 4. Filer Stance Shifts Across Filings ({len(report['stance_shifts'])})",
         f"",
     ]
     if not report["stance_shifts"]:
@@ -243,7 +307,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     lines += [
         f"",
-        f"## 4. Coalition / Joint-Filing Activity ({len(report['coalition_activity'])})",
+        f"## 5. Coalition / Joint-Filing Activity ({len(report['coalition_activity'])})",
         f"",
     ]
     if not report["coalition_activity"]:
@@ -272,6 +336,7 @@ def generate_report(since: str, skip_validate: bool = False) -> dict[str, Any]:
         "since": since,
         "health": {"api": api_h, "validation": val_h},
         "policy_drift": query_policy_drift(since),
+        "priority_filings": query_priority_filings(since),
         "new_filings": query_new_filings(since),
         "stance_shifts": query_stance_shifts(since),
         "coalition_activity": query_coalition_activity(since),
