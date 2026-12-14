@@ -1643,6 +1643,10 @@ rewritten (`tools/chunk_filing_texts.py`):
   `eval_samples.py` now derives evenly spaced probe queries from
   `enrichment/<docket>/issues.json` by default, and
   `canonicalize_recommendations.py` accepts `--out-dir`.
+- **Deterministic stratified pilot sampler (`tools/select_pilot_sids.py`):**
+  selects petitions, salvaged filings, genuine multi-attachment filings (using
+  deduplicated manifest rows), and round-robin filing types ordered by filer
+  activity.
 
 ## Probe raw cache
 
