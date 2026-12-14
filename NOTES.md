@@ -1616,6 +1616,12 @@ rewritten (`tools/chunk_filing_texts.py`):
   filings and RIPS bare-number party comments. Wired into `load_filings.py`,
   `fetch_filing_texts.py`, `load_bureaus.py`, and docket-scoped
   `load_staff_docs()`.
+- **Multi-attachment fetch & salvage (`fetch_filing_texts.py`, `ocr_salvage.py`, `docx_salvage.py`, `lib/manifest.py`):**
+  eliminated attachment-loop truncation (`break` → `continue`) so failing
+  attachment `k` never drops attachments `k+1..N`; added shared `(sid, n)`
+  manifest deduplication (`lib/manifest.py`); fixed `ocr_salvage.py` to OCR
+  every low-signal attachment per filing without clobbering mixed quarantines;
+  and added `tools/docx_salvage.py` (`pandoc`) for magic-check `.docx` uploads.
 
 ## Probe raw cache
 

@@ -36,6 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.fetch import fetch_json, save, FetchError
+from lib.manifest import load_ok_manifest_rows
 from lib.normalize import is_commission_document
 
 TEXT_ROOT = config.RAW_ROOT / "ecfs-filing-text"
@@ -143,6 +144,10 @@ def main() -> int:
             print(f"  would fetch {f['sid']} [{f['type']}] {f['filer_raw']!r}")
         return 0
     out_dir.mkdir(parents=True, exist_ok=True)
+    existing_ok = {
+        (str(r.get("sid")), str(r.get("n")))
+        for r in load_ok_manifest_rows(manifest_path)
+    }
 
     done = quarantined = atts_ok = 0
     for i, f in enumerate(todo, 1):
@@ -161,7 +166,7 @@ def main() -> int:
         sid_dir = out_dir / sid
         rows = []
         sid_status = "done"
-        sid_reason = None
+        sid_reasons: list[str] = []
         for doc in meta or []:
             n = att_number(doc)
             if not n:
@@ -169,6 +174,10 @@ def main() -> int:
             fname = doc.get("file_name") or f"attachment_{n}"
             pdf = sid_dir / f"{n}_{safe_name(fname)}.pdf"
             txt = pdf.with_suffix(".txt")
+            if ((sid, str(n)) in existing_ok
+                    and txt.exists()
+                    and txt.stat().st_size >= MIN_TEXT_CHARS):
+                continue
             url = f"https://www.fcc.gov/ecfs/documents/{sid}/{n}"
             try:
                 if pdf.exists() and pdf.stat().st_size > 0:
@@ -191,18 +200,21 @@ def main() -> int:
                              "date_received": f["date_received"],
                              "status": "ok", "quarantine_reason": None,
                              "ts": now()})
+                existing_ok.add((sid, str(n)))
                 atts_ok += 1
             except Exception as e:
                 sid_status = "quarantined"
-                sid_reason = f"att {n}: {type(e).__name__}: {e}"[:200]
+                att_reason = f"att {n}: {type(e).__name__}: {e}"[:200]
+                sid_reasons.append(att_reason)
                 rows.append({"sid": sid, "n": n, "file_name": fname,
                              "bytes": None, "text_chars": None, "pages": None,
                              "filer_raw": f["filer_raw"], "type": f["type"],
                              "date_received": f["date_received"],
                              "status": "quarantined",
-                             "quarantine_reason": sid_reason, "ts": now()})
-                print(f"  [{i}/{len(todo)}] {sid} att{n} QUARANTINE: {sid_reason[:100]}")
-                break  # one failed attachment quarantines the filing (loud)
+                             "quarantine_reason": att_reason, "ts": now()})
+                print(f"  [{i}/{len(todo)}] {sid} att{n} QUARANTINE: {att_reason[:100]}")
+                continue  # process remaining attachments instead of truncating 2..N (D80)
+        sid_reason = "; ".join(sid_reasons)[:300] if sid_reasons else None
         state[sid] = {"status": sid_status, "reason": sid_reason, "ts": now()}
         state_path.write_text(json.dumps(state, indent=1))
         with manifest_path.open("a") as fh:

@@ -30,6 +30,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
+from lib.manifest import dedup_manifest_rows
 
 TEXT_ROOT = config.RAW_ROOT / "ecfs-filing-text"
 MIN_OCR_CHARS = 200  # below this, OCR also failed to recover -> stay quarantined
@@ -37,6 +38,32 @@ MIN_OCR_CHARS = 200  # below this, OCR also failed to recover -> stay quarantine
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def find_quarantined_pdfs(sid_dir: Path, latest_rows: list[dict], sid: str) -> list[tuple[str, Path]]:
+    """Return [(n_str, pdf_path)] for every low-signal quarantined attachment of sid."""
+    pdfs = sorted(sid_dir.glob("*.pdf"))
+    if not pdfs:
+        return []
+    q_ns = [
+        str(r.get("n"))
+        for r in latest_rows
+        if str(r.get("sid")) == sid
+        and r.get("status") == "quarantined"
+        and "low-signal" in (r.get("quarantine_reason") or "")
+    ]
+    matched: list[tuple[str, Path]] = []
+    for n_str in q_ns:
+        for pdf in pdfs:
+            if pdf.name.startswith(f"{n_str}_"):
+                matched.append((n_str, pdf))
+                break
+    if matched:
+        return matched
+    # Fallback when manifest lacks per-attachment reason
+    first = pdfs[0]
+    prefix = first.name.split("_", 1)[0] if "_" in first.name else "1"
+    return [(prefix, first)]
 
 
 def ocr_pdf(pdf: Path, dpi: int, psm: str) -> tuple[str, int]:
@@ -98,56 +125,83 @@ def main() -> int:
         print(f"no state at {state_path}")
         return 1
     state = json.loads(state_path.read_text())
-    rows = [json.loads(l) for l in manifest_path.open()] if manifest_path.exists() else []
+    rows = [json.loads(l) for l in manifest_path.open() if l.strip()] if manifest_path.exists() else []
+    latest_rows = dedup_manifest_rows(rows)
+    row_has_low_signal = {
+        str(r.get("sid"))
+        for r in latest_rows
+        if r.get("status") == "quarantined" and "low-signal" in (r.get("quarantine_reason") or "")
+    }
 
     # low-signal quarantines only (magic-check/docx quarantine is pandoc's job)
-    targets = [sid for sid, v in state.items()
-               if v["status"] == "quarantined" and "low-signal" in (v.get("reason") or "")]
+    targets = [
+        sid for sid, v in state.items()
+        if v.get("status") == "quarantined"
+        and ("low-signal" in (v.get("reason") or "") or sid in row_has_low_signal)
+    ]
     if limit:
         targets = targets[:limit]
     print(f"{docket}: {len(targets)} low-signal quarantine(s) to OCR"
           + (" [DRY-RUN]" if dry else ""))
     if dry:
         for sid in targets:
-            pdfs = list((out_dir / sid).glob("*.pdf"))
-            print(f"  would OCR {sid}: {[p.name for p in pdfs]}")
+            items = find_quarantined_pdfs(out_dir / sid, latest_rows, sid)
+            print(f"  would OCR {sid}: {[p.name for _, p in items]}")
         return 0
 
     recovered = still_bad = 0
     for n, sid in enumerate(targets, 1):
-        pdfs = list((out_dir / sid).glob("*.pdf"))
-        if not pdfs:
+        items = find_quarantined_pdfs(out_dir / sid, dedup_manifest_rows(rows), sid)
+        if not items:
             print(f"  [{n}/{len(targets)}] {sid}: no PDF on disk, skip")
-            continue
-        pdf = pdfs[0]
-        try:
-            text, pages = ocr_pdf(pdf, dpi, psm)
-        except Exception as e:
-            print(f"  [{n}/{len(targets)}] {sid}: OCR FAILED {type(e).__name__}: {str(e)[:90]}")
             still_bad += 1
             continue
-        chars = len(text.strip())
-        if chars < MIN_OCR_CHARS:
-            print(f"  [{n}/{len(targets)}] {sid}: OCR low-signal again ({chars} chars) — stays quarantined")
+        sid_recovered = False
+        tot_pages = tot_chars = 0
+        for n_str, pdf in items:
+            try:
+                text, pages = ocr_pdf(pdf, dpi, psm)
+            except Exception as e:
+                print(f"  [{n}/{len(targets)}] {sid} att{n_str}: OCR FAILED {type(e).__name__}: {str(e)[:90]}")
+                continue
+            chars = len(text.strip())
+            if chars < MIN_OCR_CHARS:
+                print(f"  [{n}/{len(targets)}] {sid} att{n_str}: OCR low-signal again ({chars} chars) — stays quarantined")
+                continue
+            txt = pdf.with_suffix(".txt")
+            txt.write_text(text)
+            ts = now()
+            for row in rows:
+                if (str(row.get("sid")) == sid
+                        and str(row.get("n")) == n_str
+                        and row.get("status") == "quarantined"):
+                    row.update(status="ok", text_chars=chars, pages=pages,
+                               quarantine_reason=None, salvage="ocr", ts=ts)
+            sid_recovered = True
+            tot_pages += pages
+            tot_chars += chars
+            print(f"  [{n}/{len(targets)}] {sid} att{n_str}: OCR ok — {pages}pp, {chars} chars "
+                  f"({pdf.name[:44]})")
+        rem = [
+            r for r in dedup_manifest_rows(rows)
+            if str(r.get("sid")) == sid and r.get("status") == "quarantined"
+        ]
+        if sid_recovered and not rem:
+            state[sid] = {"status": "done", "reason": None, "salvage": "ocr",
+                          "pages": tot_pages, "text_chars": tot_chars, "ts": now()}
+            recovered += 1
+        else:
+            if rem:
+                state[sid]["reason"] = "; ".join(
+                    str(r.get("quarantine_reason") or "") for r in rem
+                )[:300]
+            if sid_recovered:
+                recovered += 1
             still_bad += 1
-            continue
-        # overwrite the garbage low-signal .txt; keep the scanned PDF
-        txt = pdf.with_suffix(".txt")
-        txt.write_text(text)
-        ts = now()
-        for row in rows:
-            if row["sid"] == sid and row["status"] == "quarantined":
-                row.update(status="ok", text_chars=chars, pages=pages,
-                           quarantine_reason=None, salvage="ocr", ts=ts)
-        state[sid] = {"status": "done", "reason": None, "salvage": "ocr",
-                      "pages": pages, "text_chars": chars, "ts": ts}
-        recovered += 1
-        print(f"  [{n}/{len(targets)}] {sid}: OCR ok — {pages}pp, {chars} chars "
-              f"({pdf.name[:44]})")
 
     if not dry:
         state_path.write_text(json.dumps(state, indent=1))
-        manifest_path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        manifest_path.write_text("".join(json.dumps(r) + "\n" for r in dedup_manifest_rows(rows)))
     print(f"{docket}: OCR salvage DONE — {recovered} recovered, {still_bad} still quarantined")
     return 0
 
