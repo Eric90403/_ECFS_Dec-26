@@ -168,3 +168,25 @@ def test_load_bureaus_and_staff_docs_support_docket_filter(tmp_path, monkeypatch
     assert len(staff_rows) == 1
     assert staff_rows[0]["key"] == "edocs:425150"
     assert staff_rows[0]["doc_number"] == "DA-26-1000"
+
+
+def test_extract_docket_entries_backfills_proceeding_title_and_created():
+    from load.load_filings import extract_docket_entries
+
+    rec = {
+        "proceedings": [
+            {
+                "name": "25-168",
+                "description": "HC2 Broadcasting Holdings INC.",
+                "description_display": "HC2 Broadcasting Holdings INC.",
+                "created_date": "2025-05-01T18:29:32.000Z",
+            },
+            {"name": "26-263", "description": "5G Broadcast Television"},
+            {"name": "25-168", "description": ""},
+        ]
+    }
+    got = extract_docket_entries(rec)
+    assert [d["bureau_id"] for d in got] == ["25-168", "26-263"]
+    assert got[0]["title"] == "HC2 Broadcasting Holdings INC."
+    assert got[0]["date_created"] == "2025-05-01T18:29:32.000Z"
+

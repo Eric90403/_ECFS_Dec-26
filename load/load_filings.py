@@ -22,6 +22,30 @@ from lib.er import load_aliases, alias_target
 from lib.text_hash import text_hash
 from fetch.fetch_filings_docket import to_utc
 
+def extract_docket_entries(record: dict) -> list[dict]:
+    """Extract deduplicated Proceeding metadata from raw filing proceedings[] (D80)."""
+    by_id: dict[str, dict] = {}
+    for proc in record.get("proceedings") or []:
+        if not isinstance(proc, dict):
+            continue
+        dk = (proc.get("name") or "").strip()
+        if not dk:
+            continue
+        cur = by_id.setdefault(dk, {
+            "bureau_id": dk,
+            "title": None,
+            "title_display": None,
+            "date_created": None,
+        })
+        if not cur["title"] and (proc.get("description") or "").strip():
+            cur["title"] = proc["description"].strip()
+        if not cur["title_display"] and (proc.get("description_display") or "").strip():
+            cur["title_display"] = proc["description_display"].strip()
+        if not cur["date_created"] and (proc.get("created_date") or "").strip():
+            cur["date_created"] = proc["created_date"].strip()
+    return [by_id[k] for k in sorted(by_id)]
+
+
 def docket_files() -> list[Path]:
     root = config.RAW_ROOT / "ecfs-filings"
     files = []
@@ -60,7 +84,10 @@ def main(docket_filter: str | None = None):
                     f.bureaus = row.bureaus
                 WITH f, row
                 UNWIND row.dockets AS dk
-                MERGE (p:Proceeding {bureau_id: dk})
+                MERGE (p:Proceeding {bureau_id: dk.bureau_id})
+                  SET p.title = coalesce(p.title, dk.title),
+                      p.title_display = coalesce(p.title_display, dk.title_display),
+                      p.date_created = coalesce(p.date_created, dk.date_created)
                 MERGE (f)-[r:FILED_IN]->(p)
                 WITH f, row
                 WHERE row.lawfirm_norm IS NOT NULL OR row.filer_norm IS NOT NULL
@@ -99,8 +126,7 @@ def main(docket_filter: str | None = None):
                 sid = str(r.get("id_submission") or "")
                 if not sid:
                     continue
-                dockets = sorted({p.get("name") for p in (r.get("proceedings") or [])
-                                  if p.get("name")})
+                dockets = extract_docket_entries(r)
                 lawfirms = r.get("lawfirms") or []
                 filers = r.get("filers") or []
                 filer_raw = filers[0].get("name") if filers else None

@@ -25,10 +25,18 @@ def test_load_registry_merges_yaml_dockets_without_duplicates(tmp_path):
     assert enrolled.count("25-110") == 1
 
 
-def test_enroll_docket_in_registry_is_idempotent(tmp_path):
+def test_enroll_docket_in_registry_is_idempotent_and_backfills_metadata(tmp_path):
     reg = tmp_path / "dockets.yaml"
-    assert ffd.enroll_docket_in_registry("26-263", bureau="MB", title="5G Broadcast Television", registry_path=reg) is True
-    first_bytes = reg.read_text()
-    assert ffd.enroll_docket_in_registry("26-263", bureau="MB", registry_path=reg) is False
-    assert reg.read_text() == first_bytes
-    assert "26-263" in ffd.starter_docket_list(registry_path=reg)
+    assert ffd.enroll_docket_in_registry("25-168", registry_path=reg) is True
+    # Subsequent call with newly discovered bureau/title backfills missing fields once
+    assert ffd.enroll_docket_in_registry(
+        "25-168", bureau="MB", title="HC2 Broadcasting Holdings INC.", registry_path=reg
+    ) is True
+    settled = reg.read_text()
+    assert "bureau: MB" in settled
+    assert "HC2 Broadcasting Holdings INC." in settled
+    assert ffd.enroll_docket_in_registry(
+        "25-168", bureau="MB", title="HC2 Broadcasting Holdings INC.", registry_path=reg
+    ) is False
+    assert reg.read_text() == settled
+    assert "25-168" in ffd.starter_docket_list(registry_path=reg)

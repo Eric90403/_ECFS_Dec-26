@@ -102,13 +102,28 @@ def enroll_docket_in_registry(
     title: str = "",
     registry_path: Path | None = None,
 ) -> bool:
-    """Idempotently enroll a docket in dockets.yaml. Returns True iff file changed."""
+    """Idempotently enroll a docket in dockets.yaml (and backfill missing bureau/title).
+    Returns True iff file changed.
+    """
     import yaml
     rp = registry_path or REGISTRY_PATH
     data = (yaml.safe_load(rp.read_text()) or {}) if rp.exists() else {}
     dockets = data.setdefault("dockets", {})
-    if str(docket) in {str(k) for k in dockets}:
-        return False
+    existing_key = next((k for k in dockets if str(k) == str(docket)), None)
+    if existing_key is not None:
+        meta = dockets[existing_key] if isinstance(dockets[existing_key], dict) else {}
+        changed = False
+        if bureau and not meta.get("bureau"):
+            meta["bureau"] = bureau
+            changed = True
+        if title and not meta.get("title"):
+            meta["title"] = title
+            changed = True
+        if not changed:
+            return False
+        dockets[existing_key] = meta
+        rp.write_text(yaml.safe_dump(data, sort_keys=False))
+        return True
     entry: dict = {"daily_sync": True, "v2_enriched": False}
     if bureau:
         entry["bureau"] = bureau

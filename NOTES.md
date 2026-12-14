@@ -1689,6 +1689,12 @@ rewritten (`tools/chunk_filing_texts.py`):
   GraphRAG hydration, and cross-docket `/filer/{name}/trajectory` (`XGN GLOBAL`
   `112` pos / `5` shifts across `25-110`+`26-263`; `NAB` `104` pos; `Sinclair`
   `39` pos; `One Ministries` `38` pos).
+- **Stub `Proceeding` metadata backfill (`load/load_filings.py`, `fetch/fetch_filings_docket.py`):**
+  `load_filings.py` now populates `coalesce(p.title, ...)` and
+  `coalesce(p.date_created, ...)` from `proceedings[]` on newly walked dockets
+  (e.g., `25-168` cross-filed stubs before the weekly `load_proceedings.py`
+  timer runs), and `--enroll` backfills missing `bureau` + `title` fields into
+  `dockets.yaml` post-fetch.
 
 ### D81 — Radar Priority Docket Watch: MB 26-263 + MB 25-168; daily digest timer wired
 

@@ -19,8 +19,11 @@ from typing import Any
 # Authoritative production ontology (v1 + v2 + Phase A taxonomy + Phase B lineage/signals)
 VALID_LABELS: dict[str, set[str]] = {
     "Proceeding": {
-        "bureau_id", "title", "kind", "created", "closed", "nprm_date",
-        "ro_date", "sunshine_window", "exparte", "face_card_id", "loaded_from",
+        "bureau_id", "title", "title_display", "kind", "created", "closed",
+        "date_created", "date_closed", "date_nprm", "date_reporting_and_order",
+        "nprm_date", "ro_date", "sunshine_window", "sunshine_start_date",
+        "sunshine_end_date", "exparte", "exparte_allowed", "flag_archived",
+        "face_card_id", "loaded_from",
     },
     "Filing": {
         "submission_id", "kind", "type", "date_received", "date_submission",

@@ -225,8 +225,30 @@ def stage_preflight(ctx: PipelineContext) -> StageResult:
     return StageResult(metrics=checks)
 
 
+def _resolve_docket_title(docket: str) -> str:
+    raw_dir = config.RAW_ROOT / "ecfs-filings" / docket
+    if not raw_dir.exists():
+        return ""
+    for path in sorted(raw_dir.glob("*.jsonl")):
+        for line in path.open(errors="replace"):
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            for proc in rec.get("proceedings") or []:
+                if proc.get("name") == docket and (proc.get("description") or "").strip():
+                    return str(proc["description"]).strip()
+    return ""
+
+
 def stage_v1_ingest(ctx: PipelineContext) -> StageResult:
     _run_cmd(_py("fetch/fetch_filings_docket.py", ctx.docket), dry_run=ctx.dry_run)
+    if ctx.enroll and not ctx.dry_run:
+        enroll_docket_in_registry(
+            ctx.docket,
+            bureau=resolve_bureau_code(ctx.docket),
+            title=_resolve_docket_title(ctx.docket),
+        )
     _run_cmd(_py("load/load_filings.py", ctx.docket), dry_run=ctx.dry_run)
     _run_cmd(_py("load/load_bureaus.py", ctx.docket), dry_run=ctx.dry_run)
     if not ctx.dry_run:
