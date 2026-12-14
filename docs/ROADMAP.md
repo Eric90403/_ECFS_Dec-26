@@ -42,7 +42,7 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
      entities) plus resolving `docs/DISPLAY_NAME_CANDIDATES.csv`; Firecrawl
      is reserved for interactive Hermes research and guarded on-demand scrapes.
 
-## P2 — V2 Structured Policy Enrichment (`25-110`, `26-263` & Orchestrator): `25-110` (D79) & `26-263` (D80) LIVE + ORCHESTRATOR DONE
+## P2 — V2 Structured Policy Enrichment (`25-110`, `26-263`, `25-168` & Orchestrator): 3 FULL DOCKETS LIVE + ORCHESTRATOR DONE
 
 - Fixed `extract-v4` span-dict support in `tools/canonicalize_recommendations.py`
   and `load/load_enrichment.py`, fixed `chunk_numbered()` 1-indexed `\f` page
@@ -66,11 +66,17 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
   `source_doc`/`anchor_ref`, `tools/select_pilot_sids.py`, anti-bailout repair
   preservation (`_merge_repaired_positions()`), and lossless post-enrichment
   `TAKES_POSITION` alias merges (`load/apply_aliases.py`).
-- **Completed full `MB 26-263` (*5G Broadcast Television*) onboarding (`29/29` party filings):**
-  **23** Issues · **325** Positions · **608** Arguments · **132**
-  Recommendations (`99.4%` valid-position rate, `fcc_26_263_trx` = `473` Qdrant
-  points), unlocking cross-docket trajectories (`XGN GLOBAL` 112 pos across
-  `25-110`+`26-263`; `NAB` 104 pos; `Sinclair` 39 pos; `One Ministries` 38 pos).
+- **Completed full `MB 26-263` (*5G Broadcast TV*) & `MB 25-168` (*HC2 5G Broadcast LPTV*) onboarding:**
+  - **`26-263` (`29/29` party filings):** **23** Issues · **325** Positions
+    (`99.4%` valid) · **608** Arguments · **132** Recommendations
+    (`fcc_26_263_trx` = `473` Qdrant points).
+  - **`25-168` (`50/50` party filings, `3` OCR + `2` DOCX salvaged):** **24**
+    Issues · **365** Positions (`99.2%` valid) · **685** Arguments · **126**
+    Recommendations (`fcc_25_168_trx` = `713` Qdrant points).
+  - Cross-docket `/filer/{name}/trajectory` rollups now span `25-110`, `25-168`,
+    and `26-263` (`HC2` `113` pos; `XGN GLOBAL` `112` pos; `NAB` `110` pos;
+    `Sinclair` `49` pos; `LPTVBA` `48` pos; `One Ministries` `42` pos; `5GBC`
+    `38` pos).
 - Next: expand to priority dockets (`16-142` ATSC 3.0, `22-459` QRR, `23-65` SCS)
   and wire ECFS monitor to `run_docket_pipeline.py <docket> --incremental`.
 

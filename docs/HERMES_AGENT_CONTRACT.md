@@ -25,7 +25,7 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | One-step Graph-Enhanced Vector Search (Qdrant ↔ Neo4j) | Research API (`:8005`) | `POST /search/graphrag` (`{query, collection, top_k, rerank}`) |
 | Ontology pre-check for ad-hoc read-only Cypher (OBQC) | Research API (`:8005`) | `POST /cypher/validate` (`{cypher}`) — always run before custom Cypher |
 | Active Regulatory-Radar daily/periodic digest | CLI (`P3.2`) | `venv/bin/python tools/radar_digest.py --days 7` |
-| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (e.g. `fcc_25_110_trx`, `fcc_26_263_trx`, `fcc_docs_trx`) + TRX50 reranker (`:8004`) |
+| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (e.g. `fcc_25_110_trx`, `fcc_26_263_trx`, `fcc_25_168_trx`, `fcc_docs_trx`) + TRX50 reranker (`:8004`) |
 | Custom relational questions | Neo4j (`bolt://127.0.0.1:7687`) | Read-only sessions; validate via `/cypher/validate` first; start from `queries/*.cypher` |
 
 Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
@@ -52,17 +52,22 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 
 ## 3. Data coverage & known caveats
 
-- **V2 enrichment live for WT Docket `25-110` (D79) and MB Docket `26-263` (D80):**
+- **V2 enrichment live for WT `25-110` (D79), MB `26-263` (D80), and MB `25-168` (D80/D81):**
   - **`25-110` (*PNT*):** **38** Issues, **3,825** Positions, **9,077**
     verbatim-quoted Arguments, and **1,698** canonical Recommendations across
     **265/269** standard party filings (Qdrant `fcc_25_110_trx` = `7,875` points).
-  - **`26-263` (*5G Broadcast Television*, Petition + Public Notice `DA-26-1000`):**
+  - **`26-263` (*5G Broadcast Television*, XGN/Tyche Petition + `DA-26-1000`):**
     **23** Issues (`source_doc` + `anchor_ref` provenance), **325** Positions
     (`99.4%` valid), **608** Arguments, and **132** Recommendations across
-    **29/29** party filings (Qdrant `fcc_26_263_trx` = `473` points), with
-    cross-docket `/filer/{name}/trajectory` rollups live across `25-110` and
-    `26-263` (`XGN GLOBAL`, `NAB`, `Sinclair`, `One Ministries`).
-  - Other dockets return empty on v2 endpoints until onboarded via
+    **29/29** party filings (Qdrant `fcc_26_263_trx` = `473` points).
+  - **`25-168` (*5G Broadcast for LPTV*, HC2 Petition + `DA-25-382`):**
+    **24** Issues, **365** Positions (`99.2%` valid), **685** Arguments, and
+    **126** Recommendations across **50/50** party filings (`3` OCR + `2` DOCX
+    salvaged; Qdrant `fcc_25_168_trx` = `713` points).
+  - Cross-docket `/filer/{name}/trajectory` rollups span all three proceedings
+    (`HC2` `113` pos, `XGN GLOBAL` `112` pos, `NAB` `110` pos, `Sinclair` `49`
+    pos, `LPTVBA` `48` pos, `One Ministries` `42` pos, `5GBC` `38` pos). Other
+    dockets return empty on v2 endpoints until onboarded via
     `tools/run_docket_pipeline.py`.
 - **Law-firm identity cleaned (P1.1/P1.2):** Blank/junk law-firm noise removed
   (W12), dotted legal suffixes + `PLLC` folded, and 73 verified duplicate/M&A

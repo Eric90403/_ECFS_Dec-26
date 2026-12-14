@@ -126,6 +126,7 @@ point to its decision number.
 | `neo4j-ecfs.service` | service | always | Neo4j 5.26 + GDS 2.20, bind 127.0.0.1 |
 | `ecfs-research.service` | service | always | read-only API :8005 |
 | `ecfs-etl-daily.timer` → `.service` | oneshot | 05:30 | filings walk (resumable), FR sync, load_filings, validation suite (campaign step disabled, D38) |
+| `ecfs-radar-daily.timer` → `.service` | oneshot | 06:30 | daily regulatory-radar digest (`tools/radar_daily.sh`, Priority Docket Watch `26-263` + `25-168`, D81) |
 | `ecfs-etl-weekly.timer` → `.service` | oneshot | Mon 04:30 | proceedings refresh, eCFR section sync, truth-spine reload |
 | `ecfs-backup.timer` → `.service` | oneshot | 03:30 | stop neo4j → `neo4j-admin dump` → start; keep 14 |
 

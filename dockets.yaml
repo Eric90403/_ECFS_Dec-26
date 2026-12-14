@@ -16,7 +16,7 @@ dockets:
     v2_enriched: true
   25-168:
     daily_sync: true
-    v2_enriched: false
+    v2_enriched: true
     bureau: MB
     title: Authorizing Permissive Use of 5G Broadcast as a Transmission Standard for
       Low Power Television Stations

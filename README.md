@@ -39,8 +39,8 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Node/edge ontology, keying & normalization specs, live counts snapshot, known caveats |
 | [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, temporal lineage (§5.4) |
 | [`docs/embedding.md`](docs/embedding.md) | Qdrant collections & TRX50 GPU embedding/reranking topology |
-| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + D1–D80 milestones) |
-| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D80`) |
+| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + D1–D81 milestones) |
+| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D81`) |
 | [`dockets.yaml`](dockets.yaml) | Declarative registry of daily-synced and V2-enriched dockets (`D80`) |
 | [`taxonomy/`](taxonomy/) | Certified v1.0 cross-docket YAML taxonomy (`fr_doc_types`, `spectrum_bands`, `services_technologies`, `licensing_philosophy`, `corporate_lineage`) |
 | [`queries/`](queries/) | 18 saved Cypher queries (v1 metadata, v2 positions/issues, longitudinal Filer & FCC band trajectories) |
@@ -55,7 +55,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
 | `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
 | `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
-| `tests/` | Automated test suite (`242` offline unit/regression tests + live `:8005` & loader suites) |
+| `tests/` | Automated test suite (`243` offline unit/regression tests + live `:8005` & loader suites) |
 | `archive/v3/` | Quarantined v3 deep-graph pipeline, early `load_doc_graph.py`, `sandbox/`, and triage reports |
 | `/mnt/data/_ECFS_/` | Separate data volume: `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `chunks/`, `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 
@@ -66,6 +66,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | `neo4j-ecfs.service` | `127.0.0.1:7474/7687` | Neo4j 5.26 Community + GDS 2.20 |
 | `ecfs-research.service` | `127.0.0.1:8005` | Read-only Research API (12 endpoints incl. OBQC, trajectories & GraphRAG) |
 | `ecfs-etl-daily.timer` | `05:30` daily | Resumable filings walk + FR sync + load + `validate_graph.py` |
+| `ecfs-radar-daily.timer` | `06:30` daily | Daily regulatory-radar digest (`tools/radar_daily.sh` → `/mnt/data/_ECFS_/reports/`, D81) |
 | `ecfs-etl-weekly.timer` | `Mon 04:30` | Proceedings refresh + eCFR sync + truth-spine reload |
 | `ecfs-backup.timer` | `03:30` daily | `neo4j-admin database dump` (keep 14) |
 

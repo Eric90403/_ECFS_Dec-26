@@ -69,6 +69,8 @@ real index/query compatibility boundary, not a rounding difference.
       filings; was 8,879 pre-paragraph)
     * fcc_26_263_trx (473 points as of D80 across 29 MB 26-263 5G Broadcast TV
       party filings)
+    * fcc_25_168_trx (713 points as of D80/D81 across 50 MB 25-168 HC2 5G
+      Broadcast LPTV party filings, incl. 3 OCR + 2 DOCX salvaged filings)
     Project defaults point at the TRX50 GPU embedder/reranker, docket
     collection names get the _trx suffix (ECFS_COLLECTION_SUFFIX overrides it),
     and /home/eric/_ECFS_/venv now includes qdrant-client (D80 — the legacy

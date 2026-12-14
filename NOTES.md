@@ -1695,6 +1695,15 @@ rewritten (`tools/chunk_filing_texts.py`):
   (e.g., `25-168` cross-filed stubs before the weekly `load_proceedings.py`
   timer runs), and `--enroll` backfills missing `bureau` + `title` fields into
   `dockets.yaml` post-fetch.
+- **Full `MB 25-168` (*HC2 5G Broadcast LPTV*) operator onboarding verified:**
+  operator-run `run_docket_pipeline.py 25-168` recovered `3` scanned PDFs
+  (`ocr_salvage`) + `2` `.docx` uploads (`docx_salvage`) (`50/50` party filings,
+  `0` quarantined), indexed `713` Qdrant points (`fcc_25_168_trx`), extracted
+  `24` composite `DA-25-382` + HC2 Petition issues, and finished at **`365/368`
+  valid positions (`99.2%` valid, `0.8%` pos error rate, `47/50` zero-error
+  filings)** → **24 Issues · 365 Positions · 685 Arguments · 126
+  Recommendations** (`validate_graph.py` `20/20`, `:8005` + GraphRAG green;
+  `HC2` `113` pos across `25-168`+`26-263`).
 
 ### D81 — Radar Priority Docket Watch: MB 26-263 + MB 25-168; daily digest timer wired
 
