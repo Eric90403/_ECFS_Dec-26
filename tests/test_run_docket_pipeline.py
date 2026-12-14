@@ -1,0 +1,119 @@
+"""Tests for end-to-end docket pipeline orchestration and incremental mode (D80)."""
+from __future__ import annotations
+
+import json
+import pytest
+
+from lib.pipeline_state import PipelineState
+from tools import run_docket_pipeline as rdp
+
+
+def test_pipeline_pauses_at_unapproved_gates_and_resumes_cleanly(tmp_path, monkeypatch):
+    calls = []
+    state_path = tmp_path / "pipeline_state.json"
+
+    def fake_stage(name):
+        def _fn(ctx):
+            calls.append(name)
+            if name == "issue_spine" and not ctx.state.is_gate_approved("issue_spine"):
+                ctx.state.mark_waiting_gate(
+                    "issue_spine",
+                    gate="issue_spine",
+                    review_files=[str(tmp_path / "issues.json")],
+                    summary="10 issues extracted",
+                )
+                return rdp.StageResult(paused_gate="issue_spine")
+            if name == "pilot_extract" and not ctx.skip_pilot and not ctx.state.is_gate_approved("pilot_eval"):
+                ctx.state.mark_waiting_gate(
+                    "pilot_extract",
+                    gate="pilot_eval",
+                    review_files=[str(tmp_path / "eval_samples.json")],
+                    summary="10 pilot filings extracted",
+                )
+                return rdp.StageResult(paused_gate="pilot_eval")
+            return rdp.StageResult(metrics={"ok": True})
+
+        return _fn
+
+    monkeypatch.setattr(rdp, "STAGE_HANDLERS", {s: fake_stage(s) for s in rdp.STAGES})
+
+    # Pass 1 -> pauses at issue_spine
+    rc1 = rdp.main(["26-263", "--state-path", str(state_path)])
+    assert rc1 == rdp.EXIT_WAITING_GATE
+    assert calls == [
+        "preflight", "v1_ingest", "entity_hygiene",
+        "fetch_and_salvage", "chunk_and_index", "issue_spine",
+    ]
+
+    # Pass 2 -> approve issue_spine, pauses at pilot_eval
+    calls.clear()
+    rc2 = rdp.main(["26-263", "--state-path", str(state_path), "--approve", "issue_spine"])
+    assert rc2 == rdp.EXIT_WAITING_GATE
+    assert calls == ["issue_spine", "pilot_extract"]
+
+    # Pass 3 -> approve pilot_eval, finishes remaining stages
+    calls.clear()
+    rc3 = rdp.main(["26-263", "--state-path", str(state_path), "--approve", "pilot_eval"])
+    assert rc3 == 0
+    assert calls == ["pilot_extract", "full_extract", "load_and_verify"]
+
+
+def test_incremental_mode_reruns_delta_stages_and_skips_onboarding_gates(tmp_path, monkeypatch):
+    state_path = tmp_path / "pipeline_state.json"
+    st = PipelineState.load("26-263", path=state_path)
+    for s in rdp.STAGES:
+        st.mark_completed(s, metrics={"ok": True})
+
+    # Fails loudly if issue_spine was never approved
+    rc_unapproved = rdp.main(["26-263", "--state-path", str(state_path), "--incremental"])
+    assert rc_unapproved == 1
+
+    st.approve_gate("issue_spine")
+    calls = []
+    monkeypatch.setattr(
+        rdp,
+        "STAGE_HANDLERS",
+        {s: (lambda name=s: lambda ctx: calls.append(name) or rdp.StageResult(metrics={"ok": True}))() for s in rdp.STAGES},
+    )
+    rc = rdp.main(["26-263", "--state-path", str(state_path), "--incremental"])
+    assert rc == 0
+    assert calls == [
+        "preflight",
+        "v1_ingest",
+        "entity_hygiene",
+        "fetch_and_salvage",
+        "chunk_and_index",
+        "full_extract",
+        "load_and_verify",
+    ]
+
+
+def test_extraction_quality_guard_tracks_filing_and_position_rates(tmp_path):
+    ext_dir = tmp_path / "extractions"
+    ext_dir.mkdir()
+    # 10 filings, 2 positions each = 20 positions; 3 filings have 1 invalid position each -> 3/20 = 15% pos error rate
+    for i in range(10):
+        if i < 3:
+            errs = ["positions[1]: bad quote"]
+            valid_idx = [0]
+        else:
+            errs = []
+            valid_idx = [0, 1]
+        (ext_dir / f"S{i}.json").write_text(json.dumps({
+            "positions": [{"issue_id": "26-263:I01"}, {"issue_id": "26-263:I02"}],
+            "valid_position_indices": valid_idx,
+            "validation_errors": errs,
+        }))
+    stats = rdp.audit_extractions(ext_dir)
+    assert stats["total_filings"] == 10
+    assert stats["filings_with_errors"] == 3
+    assert stats["filing_error_rate"] == 0.3
+    assert stats["total_positions"] == 20
+    assert stats["valid_positions"] == 17
+    assert stats["pos_error_rate"] == pytest.approx(0.15)
+
+    # Passes at 0.15 threshold, fails at 0.10 threshold unless allow_high_errors=True
+    rdp.check_extraction_quality(stats, max_pos_error_rate=0.15, allow_high_errors=False)
+    with pytest.raises(RuntimeError, match="position error rate"):
+        rdp.check_extraction_quality(stats, max_pos_error_rate=0.10, allow_high_errors=False)
+    rdp.check_extraction_quality(stats, max_pos_error_rate=0.10, allow_high_errors=True)
