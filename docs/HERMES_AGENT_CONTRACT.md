@@ -1,8 +1,8 @@
 # Hermes Research Agent Contract
 
-Status: **active** (v1.2 — updated after D78 Brave/Firecrawl guardrails and D79
-full `25-110` standard-filing V2 enrichment: 3,825 Positions / 9,077 Arguments /
-1,698 Recommendations across 265/269 party filings).
+Status: **active** (v1.3 — updated after D78 Brave/Firecrawl guardrails, D79
+full `25-110` standard-filing V2 enrichment, and D80 composite Petition+PN
+`:Issue` provenance `source_doc` / `anchor_ref` + `run_docket_pipeline.py`).
 
 This document is the read-only consumption contract for Hermes research agents
 and automated daily cron reports querying the ECFS warehouse. For schema and

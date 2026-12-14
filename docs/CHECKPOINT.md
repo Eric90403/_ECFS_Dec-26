@@ -1,7 +1,7 @@
 # CHECKPOINT — start here
 
 **Written:** 2026-12-13 (PST). **Repo:** `/home/eric/_ECFS_`.
-**Active branch:** `master` (North Star Phases A–C + D78 Brave/Firecrawl guardrails + D79 full `25-110` V2 enrichment complete).
+**Active branch:** `master` (North Star Phases A–C + D78 Brave/Firecrawl guardrails + D79 full `25-110` V2 enrichment + D80 `run_docket_pipeline.py` end-to-end orchestrator complete).
 **Background jobs:** none running.
 
 This file is the "start here" handoff for a fresh session. It is overwritten at
@@ -26,7 +26,8 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 | P3.B / D76 — W5 Trust Metadata, Corporate Lineage & FCC Agency Signals | `1825b1d` | Closed `W5` (`438` `AMENDED_BY` tagged with confidence/method/review_status; `109` ambiguous joins stored on `RuleSection`). Loaded `11` certified `SUCCEEDED_BY` M&A edges + `3` rebrands + trust metadata on `40` `JOINT_MEMBER` edges. Joined `125` `fahf.docx` orders (`446` `AMENDS_ALLOCATION_FOOTNOTE`), scanned `19,860` FR abstracts → `1,318` `TOUCHES_BAND` (incl. `NG33A` bridge surfacing 2024 SCS R&O on `sub-1ghz`) & `733` `SIGNALS_PHILOSOPHY` across all `11/11` pillars. Added `queries/12` & `13`; pinned `W17–W19`. |
 | P3.C / P3.2 / D77 — OBQC, GraphRAG Endpoint & Radar Digest | `319f0c1` | Built `lib/obqc.py` + `POST /cypher/validate`, `GET /band/{band_id}/trajectory` (deduplicated per action), `GET /filer/{name}/trajectory` (per-filing stance-set diff), and `POST /search/graphrag` (Qdrant + BGE reranker + Neo4j hydration) on `:8005`. Built `tools/radar_digest.py` (`P3.2`) with `--since` windowing + lineage rollup. Restarted `ecfs-research.service`; updated `docs/HERMES_AGENT_CONTRACT.md`. |
 | P1.3 / D78 — Brave Search, 0-Credit Wikipedia & Firecrawl Guardrails | `d47f5bb` | Audited 100k Firecrawl burn (unconsumed scrapes, 367 PDFs / 98.5 MB, 94.9% Tier 2 citizens); cancelled Tier 2/3 bulk scrapes; built `lib/brave_search.py` + Hermes `brave-search` skill; hardened `fc.py batch` (`--proxy basic`, PDF guard) & verification harnesses (`REPRESENTED_BY` Tier 1 promotion, 0-credit Wikipedia API). |
-| P2 / D79 — Full `25-110` V2 Enrichment, Numbered-Page Fix & vLLM Queueing | *(this commit)* | Synced Dec 10 filings (`LoRa Alliance`, `One Ministries` → `7,875` Qdrant points across `269` party filings). Fixed `chunk_numbered()` 1-indexed `\f` page tracking (`151 → 0` null pages). Added `--workers` + `--max-inflight` to `extract_positions.py` (`8` running / `12` queued on TRX50). Extracted all `269/269` + 42-filing retry (`+488` valid pos, `94.5%` valid); backed up & loaded **38** Issues · **3,825** Positions · **9,077** Arguments · **1,698** Recommendations (`265/269` filings). |
+| P2 / D79 — Full `25-110` V2 Enrichment, Numbered-Page Fix & vLLM Queueing | `cda8eea` | Synced Dec 10 filings (`LoRa Alliance`, `One Ministries` → `7,875` Qdrant points across `269` party filings). Fixed `chunk_numbered()` 1-indexed `\f` page tracking (`151 → 0` null pages). Added `--workers` + `--max-inflight` to `extract_positions.py` (`8` running / `12` queued on TRX50). Extracted all `269/269` + 42-filing retry (`+488` valid pos, `94.5%` valid); backed up & loaded **38** Issues · **3,825** Positions · **9,077** Arguments · **1,698** Recommendations (`265/269` filings). |
+| P2 / D80 — End-to-End Docket Orchestrator, Composite Petition+PN Anchors & Lossless ER | *(this series)* | Built `tools/run_docket_pipeline.py` + `lib/pipeline_state.py` + `dockets.yaml` (onboarding human gates + `--incremental` ECFS monitor mode); `is_commission_document()` (`0` false positives across 650k raw filings); multi-attachment `docx_salvage.py` + `ocr_salvage.py` + `lib/manifest.py`; bureau-aware citations; `lib/anchor_docs.py` (`Petition + Public Notice` + OCR fallback) + `:Issue` `source_doc`/`anchor_ref` in Neo4j/OBQC/`:8005`; `select_pilot_sids.py`; lossless `TAKES_POSITION`/`JOINT_MEMBER` alias merges (`241/241` offline tests). |
 
 ## 3. Verified system baseline (2026-12-13)
 
@@ -36,7 +37,7 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 | Neo4j v2 enrichment (`25-110-paragraph`, full docket) | **38** Issues · **3,825** Positions · **9,077** Arguments · **1,698** Recommendations (**265/269** party filings; 94.5% valid) |
 | Neo4j taxonomy & § 2.106 (`P3.A–B`) | **43** SpectrumBands · **1,039** AllocationSlices · **29** RadioServices · **946** AllocationFootnotes · **77** RuleParts · **15** Technologies · **11** LicensingPhilosophies · **11** `SUCCEEDED_BY` · **1,318** `TOUCHES_BAND` · **733** `SIGNALS_PHILOSOPHY` |
 | `tools/validate_graph.py` | **VALIDATION PASSED** (**20/20** invariants green: W1–W3, schema, reconcile, hash, W9–W19) |
-| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **209 passed, 0 failed** |
+| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **241 passed, 0 failed** |
 | Live Research API smoke tests (`tests/test_service.py` on `:8005`) | **7 passed, 0 failed** |
 
 ## 4. Next actions (see `docs/ROADMAP.md` for full details)

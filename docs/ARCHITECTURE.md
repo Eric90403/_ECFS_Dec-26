@@ -142,17 +142,47 @@ docket never skips the load+validate of the rest).
   (`load_filings.py` skips `express_comment == 1`), and Neo4j (`W13` asserts
   `0` express `Filing` nodes). Every `:Filing` in the warehouse is a
   `kind='standard'` filing by a party with standing.
-- **Docket priority (D37):** `tools/priority_dockets.py` derives the
-  MB/broadcast/cable docket ranking from the truth spine (47 CFR parts
-  73/74/76/78/79); re-run as the FR spine grows.
+- **Docket priority (D37) & declarative registry (D80):** `tools/priority_dockets.py`
+  derives the MB/broadcast/cable docket ranking from the truth spine (47 CFR
+  parts 73/74/76/78/79); `dockets.yaml` enrolls V2/active-radar dockets into
+  `fetch_filings_docket.py --starter` without editing Python lists.
 
-## Test + validation gates (D48, D53, D73–D79)
+## End-to-End V2 Docket Orchestration (D80)
+
+`tools/run_docket_pipeline.py <docket>` (`lib/pipeline_state.py`) drives any
+docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygiene`
+→ `fetch_and_salvage` → `chunk_and_index` → `issue_spine` → `pilot_extract` →
+`full_extract` → `load_and_verify`):
+
+- **Composite anchor discovery (`lib/anchor_docs.py`):** auto-detects both
+  traditional `NOI`/`NPRM` proceedings (`fcc_rulemaking`) and **Petition +
+  Public Notice** proceedings (`petition_public_notice`, e.g., `MB 26-263`),
+  running text salvage (`tools/docx_salvage.py` + `tools/ocr_salvage.py`)
+  *before* issue extraction so salvaged Petition text is paired cleanly with the
+  downloaded Public Notice (`source_doc` + `anchor_ref` on `:Issue`).
+- **Commission-document hygiene (`lib/normalize.py:is_commission_document`):**
+  catches EDOCS-injected FCC/Bureau releases arriving with `is_staff_upload=0`
+  so bureaus never materialize as party `:Filer` nodes (`W2`).
+- **Lossless deferred ER (`load/apply_aliases.py`):** `entity_hygiene` verifies
+  docket filers/law firms via Brave Search + zero-credit Wikipedia API and
+  defers merges by default; `move_member_edges()` migrates `TAKES_POSITION`,
+  `JOINT_MEMBER`, `SUCCEEDED_BY`, and `FORMERLY_KNOWN_AS` alongside `FILED_BY` /
+  `REPRESENTED_BY` so post-enrichment merges are order-independent.
+- **Human onboarding vs. `--incremental` monitor mode:** initial onboarding
+  exits `10` (`EXIT_WAITING_GATE`) at `issue_spine` (required) and `pilot_eval`
+  (skippable via `--skip-pilot`). Once onboarded, `--incremental` re-runs delta
+  ingestion, `--reuse-vectors` Qdrant indexing, dynamic-queue extraction
+  (`--workers`, `--max-inflight`), canonicalization, and Neo4j MERGE with zero
+  human blocking and without stopping `neo4j-ecfs.service`.
+
+## Test + validation gates (D48, D53, D73–D80)
 
 - `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py` —
-  209 offline unit/regression tests (normalization v2 + `is_junk_lawfirm`,
-  `identity_key`, Research API Cypher/GDS contracts, OBQC validator, taxonomy
-  & § 2.106 parsers, Brave/Wikipedia/Firecrawl guardrails, ER merge, v2
-  chunker/indexer/extractor/eval). Fast (~1.5s).
+  241 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
+  `is_commission_document`, `identity_key`, Research API Cypher/GDS contracts,
+  OBQC validator, taxonomy & § 2.106 parsers, Brave/Wikipedia/Firecrawl
+  guardrails, lossless ER merge, multi-attachment salvage, composite anchor
+  discovery, stratified pilot sampling, and pipeline orchestrator). Fast (~1.7s).
 - `venv/bin/python -m pytest tests/test_service.py -q` — 7 live Research API
   smoke tests against `:8005`.
 - `venv/bin/python tools/validate_graph.py` — 20 graph invariants (W1–W3,

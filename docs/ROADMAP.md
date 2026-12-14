@@ -57,8 +57,16 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
   Position; `94.5%` valid-position rate); `validate_graph.py` `20/20` green
   (incl. `W9–W11`); `:8005` v2 & trajectory endpoints live (`NextNav` 347
   positions / 8 stance shifts; `GPSIA` 86 positions / 11 stance shifts).
-- Future: expand to next priority docket (e.g., `16-142` ATSC 3.0, `22-459`
-  QRR, `23-65` SCS) using `--workers 16 --max-inflight 20`.
+- **End-to-End Docket Orchestrator (`D80`, `tools/run_docket_pipeline.py`):**
+  built 9-stage resumable orchestrator + `--incremental` autonomous monitor
+  runner (`lib/pipeline_state.py`, `dockets.yaml`), `is_commission_document()`
+  for `is_staff_upload=0` FCC releases, multi-attachment `docx_salvage.py` /
+  `ocr_salvage.py`, `lib/manifest.py` deduplication, bureau-aware chunk
+  citations, composite Petition+PN `lib/anchor_docs.py` + `:Issue`
+  `source_doc`/`anchor_ref`, `tools/select_pilot_sids.py`, and lossless
+  post-enrichment `TAKES_POSITION` alias merges (`load/apply_aliases.py`).
+- Next: complete human-gated pilot on `MB 26-263` (*5G Broadcast Television*)
+  and expand to priority dockets (`16-142` ATSC 3.0, `22-459` QRR, `23-65` SCS).
 
 ## P3 — North Star Active Regulatory Radar (Axes 1–3) & Daily Reports
 
