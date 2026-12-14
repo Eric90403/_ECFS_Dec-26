@@ -1665,7 +1665,8 @@ rewritten (`tools/chunk_filing_texts.py`):
 - **End-to-end orchestrator & autonomous `--incremental` runner (`tools/run_docket_pipeline.py`):**
   9-stage state machine supporting human-gated initial onboarding (exit `10` at
   `issue_spine` / `pilot_eval`, defer-by-default `entity_hygiene`), D79
-  single-process dynamic vLLM queueing (`--workers`, `--max-inflight`),
+  single-process dynamic vLLM queueing (`--workers 20 --max-inflight 20` → `8`
+  running + `12` queued on TRX50 across both pilot and full stages),
   automatic Qdrant `--reuse-vectors` + exact `prepare_chunks` point checks,
   position-level error guards, pre-replace Neo4j backups, `:8005` + GraphRAG
   verification, and zero-blocking `--incremental` delta runs for ECFS monitor

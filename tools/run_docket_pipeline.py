@@ -64,8 +64,8 @@ class PipelineContext:
     require_entity_gate: bool = False
     skip_pilot: bool = False
     pilot_size: int = 15
-    workers: int = 8
-    max_inflight: int = 12
+    workers: int = 20
+    max_inflight: int = 20
     window_concurrency: int = 4
     reasoning_effort: str = "xhigh"
     max_pos_error_rate: float = 0.15
@@ -452,8 +452,8 @@ def stage_pilot_extract(ctx: PipelineContext) -> StageResult:
             "tools/extract_positions.py",
             ctx.docket,
             "--sids-file", str(pilot_path),
-            "--workers", str(min(4, ctx.workers)),
-            "--max-inflight", str(min(8, ctx.max_inflight)),
+            "--workers", str(ctx.workers),
+            "--max-inflight", str(ctx.max_inflight),
             "--window-concurrency", str(ctx.window_concurrency),
             "--reasoning-effort", ctx.reasoning_effort,
         ),
@@ -704,8 +704,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Explicit ROLE:PATH_OR_URL anchor override (repeatable)")
     ap.add_argument("--pilot-size", type=int, default=15)
     ap.add_argument("--skip-pilot", action="store_true")
-    ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument("--max-inflight", type=int, default=12)
+    ap.add_argument("--workers", type=int, default=20,
+                    help="Filing worker threads (default 20 -> 8 running + 12 queued on TRX50 vLLM)")
+    ap.add_argument("--max-inflight", type=int, default=20,
+                    help="Global cap on concurrent LLM HTTP calls (default 20 = 8 running + 12 queued)")
     ap.add_argument("--window-concurrency", type=int, default=4)
     ap.add_argument("--reasoning-effort", default="xhigh")
     ap.add_argument("--max-pos-error-rate", type=float, default=0.15)
