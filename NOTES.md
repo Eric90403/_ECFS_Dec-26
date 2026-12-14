@@ -1627,6 +1627,12 @@ rewritten (`tools/chunk_filing_texts.py`):
   `"MB Docket No. 26-263"`), expanded `SUBJECT_RE` to all FCC bureau prefixes
   and Petition/PN headers, and wired `lib.manifest.load_ok_manifest_rows()` so
   retried manifest rows never double-chunk an attachment.
+- **Composite anchor discovery (`lib/anchor_docs.py`):** supports
+  `fcc_rulemaking` (`NOI`/`NPRM`), `petition_public_notice` (pairing FCC Public
+  Notice + all `PET RM` filings chronologically), `petition_only`,
+  `public_notice_only`, and `--anchor` manual overrides, with D50
+  `/ecfs/documents/` binary URL rewriting and automatic OCR fallback on scanned
+  anchor PDFs.
 
 ## Probe raw cache
 
