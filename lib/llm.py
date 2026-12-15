@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -10,6 +11,65 @@ import urllib.request
 from lib import config
 
 _bedrock_key = None
+
+# Startup ramp gate: stagger the first N LLM calls per process by INTERVAL
+# seconds so concurrent workers don't thundering-herd vLLM at t=0 and call #1
+# populates the automatic prefix cache before the full pool ramps up.
+_RAMP_LOCK = threading.Lock()
+_RAMP_COUNT = 0
+_RAMP_LAST_SLOT = 0.0
+_RAMP_DONE_AT = 0.0
+
+
+def _ramp_config() -> tuple[int, float]:
+    try:
+        calls = int(os.environ.get("ECFS_LLM_RAMP_CALLS", "8"))
+    except ValueError:
+        calls = 8
+    try:
+        interval = float(os.environ.get("ECFS_LLM_RAMP_INTERVAL", "1.0"))
+    except ValueError:
+        interval = 1.0
+    return max(0, calls), max(0.0, interval)
+
+
+def reset_startup_ramp() -> None:
+    """Reset the process-wide startup ramp state (for tests)."""
+    global _RAMP_COUNT, _RAMP_LAST_SLOT, _RAMP_DONE_AT
+    with _RAMP_LOCK:
+        _RAMP_COUNT = 0
+        _RAMP_LAST_SLOT = 0.0
+        _RAMP_DONE_AT = 0.0
+
+
+def _wait_startup_ramp() -> float:
+    """Reserve a startup ramp slot and sleep outside the lock if needed.
+
+    Returns the delay slept (in seconds).
+    """
+    global _RAMP_COUNT, _RAMP_LAST_SLOT, _RAMP_DONE_AT
+    ramp_calls, interval = _ramp_config()
+    if ramp_calls <= 1 or interval <= 0.0:
+        return 0.0
+
+    with _RAMP_LOCK:
+        now = time.monotonic()
+        if _RAMP_COUNT < ramp_calls:
+            if _RAMP_COUNT == 0:
+                slot = now
+            else:
+                slot = max(now, _RAMP_LAST_SLOT + interval)
+            _RAMP_LAST_SLOT = slot
+            _RAMP_COUNT += 1
+            if _RAMP_COUNT == ramp_calls:
+                _RAMP_DONE_AT = slot + interval
+        else:
+            slot = max(now, _RAMP_DONE_AT)
+        delay = slot - now
+
+    if delay > 0.0:
+        time.sleep(delay)
+    return delay
 
 
 def _get_bedrock_key():
@@ -85,6 +145,7 @@ def _bedrock_chat(messages, *, max_tokens, temperature, timeout, attempts):
 def chat(messages, *, max_tokens=8192, temperature=0.0, thinking=True,
          reasoning_effort=None, thinking_token_budget=None, timeout=600,
          attempts=4):
+    _wait_startup_ramp()
     if config.LLM_PROVIDER == "bedrock":
         return _bedrock_chat(messages, max_tokens=max_tokens,
                              temperature=temperature, timeout=timeout,

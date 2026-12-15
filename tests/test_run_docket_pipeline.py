@@ -153,3 +153,49 @@ def test_auto_flag_runs_new_docket_end_to_end_without_human_pauses(tmp_path, mon
     rc_inc = rdp.main(["22-459", "--state-path", str(state_path), "--incremental"])
     assert rc_inc == 0
 
+
+def test_stage_issue_spine_blocks_auto_when_truncated_until_owner_approves(tmp_path, monkeypatch):
+    monkeypatch.setattr(rdp.config, "ENRICH_ROOT", tmp_path / "enrichment")
+    enrich = tmp_path / "enrichment" / "25-306"
+    anchors = enrich / "anchors"
+    anchors.mkdir(parents=True)
+    nprm_txt = anchors / "01_nprm.txt"
+    nprm_txt.write_text("1. Sample NPRM text.")
+    manifest_path = anchors / "anchor_manifest.json"
+    manifest_path.write_text(json.dumps({
+        "docket": "25-306",
+        "mode": "fcc_rulemaking",
+        "documents": [{"role": "nprm", "label": "FCC-25-69", "text_path": str(nprm_txt)}],
+    }))
+    (enrich / "issues.json").write_text(json.dumps([
+        {"issue_id": "25-306:I01", "name": "Issue 1", "category": "licensing"},
+    ]))
+    (enrich / "issues_meta.json").write_text(json.dumps({
+        "docket": "25-306",
+        "strategy": "single_pass",
+        "source_chars": 870896,
+        "processed_chars": 180000,
+        "coverage_ratio": 0.2067,
+        "truncated": True,
+        "chunks_total": 1,
+        "chunks_succeeded": 1,
+    }))
+    monkeypatch.setattr(rdp.anchor_docs, "materialize_anchors", lambda docket, overrides=None: manifest_path)
+
+    state = PipelineState.load("25-306", path=enrich / "pipeline_state.json")
+    state.approve_gate("issue_spine", approved_by="auto", note="--auto unattended run")
+    ctx = rdp.PipelineContext(docket="25-306", state=state)
+
+    # Auto-approval must be revoked and stage must pause at issue_spine gate
+    res = rdp.stage_issue_spine(ctx)
+    assert res.paused_gate == "issue_spine"
+    assert state.is_gate_approved("issue_spine") is False
+    assert "INCOMPLETE ANCHOR COVERAGE" in state.data["stages"]["issue_spine"]["summary"]
+
+    # Explicit owner approval allows proceeding
+    state.approve_gate("issue_spine", approved_by="owner", note="reviewed")
+    res2 = rdp.stage_issue_spine(ctx)
+    assert res2.paused_gate is None
+    assert res2.metrics["truncated"] is True
+    assert res2.metrics["coverage_ratio"] == 0.2067
+

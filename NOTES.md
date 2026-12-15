@@ -1742,6 +1742,78 @@ regulatory radar.
   `test_commission_doc.py`) that landed mid-session, are not part of this
   change, and were left untouched and excluded from this commit.
 
+### D82 (2026-12-14) — Full-coverage map-reduce issue extraction, `--auto` coverage gate, LLM startup ramp, `qwen4-35b-a3b-fp8-abliterated` default, and `SB 25-306` V2 onboarding
+
+Owner caught a `25-306` run where `tools/extract_issues.py` printed
+`WARN truncating prompt_source from 870,896 to 180,000 chars` and silently
+produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
+
+- **Map-reduce issue spine (`tools/extract_issues.py`):** sources above
+  `--max-source-chars` (default `180,000`) now split along structural
+  boundaries (`split_text_ranges`: headings / form-feed pages / paragraphs,
+  `--chunk-chars` default `120,000`, `--overlap-chars` `2,000`) and extract
+  concurrently (`--workers` `4`) through `MAP_PROMPT`; results are
+  verbatim-grounded against chunk/raw source and consolidated via
+  `REDUCE_PROMPT` with `primary_candidate_id` / `merged_candidate_ids`
+  (Python resolves exact quote + provenance from map candidates). No
+  count-target in prompts — split/merge uses a stanceability test (keep
+  separate if a commenter could support one while opposing the other),
+  Discussion-over-Intro provenance preference, and explicit drop of bare
+  Appendix CFR / IRFA boilerplate. `--no-chunk` refuses silent truncation
+  unless `--allow-truncation` is passed; audits written to
+  `issues_meta.json` (`strategy`, `coverage_ratio`, `truncated`,
+  `chunks_total`/`chunks_succeeded`) and `issue_candidates_map.json`.
+- **Unattended gate guard (`tools/run_docket_pipeline.py`):**
+  `issue_spine_incomplete_reasons(meta)` revokes non-owner `issue_spine`
+  approval and pauses at the gate whenever extraction is truncated,
+  coverage < 100%, or a chunk failed.
+- **LLM startup ramp (`lib/llm.py`):** process-wide ramp staggers the first
+  `ECFS_LLM_RAMP_CALLS=8` calls by `ECFS_LLM_RAMP_INTERVAL=1.0` s to let vLLM
+  prefix cache warm; `reset_startup_ramp()` for tests.
+- **Model default (`lib/config.py`):** `LLM_MODEL` default changed from
+  `qwen4-35b-a3b-fp8` to `qwen4-35b-a3b-fp8-abliterated`, confirmed from
+  `GET http://100.80.65.112:8009/v1/models` (`max_model_len 1,048,576`).
+- **Onboarded `SB 25-306`** (`fcc_rulemaking`, `FCC-25-69` 210-page NPRM,
+  `870,896` chars → 8 chunks → `35` Issues [`100%` coverage, `0` warnings]),
+  `252/252` party filings (`1` OCR + `3` DOCX salvaged, `1` quarantined),
+  `fcc_25_306_trx` = `8,437` pts, `1,894/1,987` valid positions (`95.3%`),
+  `5,753` Arguments, `1,463` Recommendations, `35/35` issues hit.
+- **Verified:** offline pytest `252 passed`; live `:8005` `7/7`;
+  `validate_graph.py` `20/20`.
+
+### D83 (2026-12-14/15) — `MB 25-322` V2 onboarding + `stella-embeddings` bidirectional-attention fix and full `_trx` re-index
+
+- **Root cause of dense-retrieval noise:** `dunzhang/stella_en_1.5B_v5` is a
+  bidirectional Qwen2 encoder, but its bundled `modeling_qwen.py` crashes on
+  `transformers 5.13.0`, so TRX50 `stella_server.py` loaded stock causal
+  `Qwen2Model`. Under causal attention + mean pooling the 19-token `S2P`
+  prefix dominated short queries (`cos(FCC_law, cookies) = 0.9904` with S2P;
+  `cos(FCC_law, "* * *") = 0.9325`), collapsing `/search/graphrag` to the same
+  few short/footnote chunks across unrelated queries.
+- **Fix on `ers-trx50-aero-d`:** patched `~/Documents/vllm/stella_server.py`
+  (backup `.bak-20261214`) to set `layer.self_attn.is_causal = False` on all
+  28 layers and replace `create_causal_mask` / `create_sliding_window_causal_mask`
+  with `create_bidirectional_mask`; restarted `stella-embeddings.service`.
+  Verified live: `NO_S2P cos(FCC_law, cookies) 0.9462 → 0.3024`,
+  `S2P cos(FCC_law, cookies) 0.9904 → 0.2050`, `good_faith` vs
+  relevant/footnote `0.4225/0.4864 → 0.7223/0.2867`, mixed-length batch
+  invariance `0.999925`.
+- **Re-indexed everything in the new vector space:** cleared stale
+  `.reuse_*.json` caches; re-embedded all 6 `*_trx` collections (`21,700`
+  points: `fcc_docs_trx` `3,230`; `fcc_25_110_trx` `7,875`; `fcc_26_263_trx`
+  `473`; `fcc_25_168_trx` `713`; `fcc_25_306_trx` `8,437`; `fcc_25_322_trx`
+  `972`) and refreshed all 5 `issue_vectors.json` caches. `ws-b8326ca7ee123120`
+  (Kilo workspace index) left untouched.
+- **Onboarded `MB 25-322`** (`public_notice_only`, `DA-25-961` `26,450` chars →
+  `23` Issues), `42/42` party filings (`2` DOCX salvaged, `0` quarantined),
+  `fcc_25_322_trx` = `972` pts, `471/488` valid positions (`95.3%`, `0` parse
+  errors), `1,226` Arguments, `296` Recommendations, `23/23` issues hit;
+  `1` deferred law-firm merge candidate pending review.
+- **Verified:** live `/search/graphrag` now returns direct dense/rerank hits
+  (`25-322` `0.8008`/`3.95`, `25-306` `0.7615`/`5.25`, `25-110`
+  `0.7740`/`4.97`); `validate_graph.py` `20/20`; offline pytest `252 passed`;
+  live `:8005` `7/7`.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

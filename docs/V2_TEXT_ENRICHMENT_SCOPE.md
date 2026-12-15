@@ -1,13 +1,15 @@
 # V2 text-enrichment scope — pilot: WT Docket 25-110 (PNT / GPS alternatives)
 
-> **Historical scope note (D52; completed & superseded by D54–D80).** Current
+> **Historical scope note (D52; completed & superseded by D54–D83).** Current
 > operations run on TRX50 (`100.80.65.112:8003/8004/8009`) via unified
 > `/home/eric/_ECFS_/venv` and `tools/run_docket_pipeline.py`; active Qdrant
 > collections are `fcc_docs_trx` (`3,230` pts), `fcc_25_110_trx` (`7,875` pts),
-> and `fcc_26_263_trx` (`473` pts). See `docs/CHECKPOINT.md` and
-> `docs/embedding.md`.
+> `fcc_26_263_trx` (`473` pts), `fcc_25_168_trx` (`713` pts),
+> `fcc_25_306_trx` (`8,437` pts), and `fcc_25_322_trx` (`972` pts), all
+> re-embedded 2026-12-14 in the bidirectional Stella space. See
+> `docs/CHECKPOINT.md` and `docs/embedding.md`.
 
-**Status: COMPLETE (Phases 0–2 + full V2 enrichment live for `25-110` [D79] and `26-263` [D80]; original 2026-12-04 pilot discovery note preserved below).**
+**Status: COMPLETE (Phases 0–2 + full V2 enrichment live for `25-110` [D79], `26-263` [D80], `25-168` [D80/D81], `25-306` [D82], and `25-322` [D83]; original 2026-12-04 pilot discovery note preserved below).**
 
 ## 0. Decision log (owner, 2026-12-04)
 
@@ -42,7 +44,7 @@ closed 2025-05-13; **NPRM drafted and at OMB since 2026-03-02** — RIN
 
 ## 2. LLM endpoint (migrated 2026-12-04)
 
-- **Model**: `qwen4-35b-a3b-fp8` (Qwen4-35B-MoE, FP8), vLLM TP2 at
+- **Model**: `qwen4-35b-a3b-fp8-abliterated` (Qwen4-35B-MoE, FP8; was `qwen4-35b-a3b-fp8`), vLLM TP2 at
   `http://100.80.65.112:8009/v1` (TRX50 via Tailscale), OpenAI-compatible,
   **max_model_len 1,048,576**.
 - **Smoke test (2026-12-04)**: `GET /v1/models` ✓; chat completion ✓ —

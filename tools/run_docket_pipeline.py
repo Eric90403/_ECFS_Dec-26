@@ -426,9 +426,27 @@ def stage_chunk_and_index(ctx: PipelineContext) -> StageResult:
     })
 
 
+def issue_spine_incomplete_reasons(meta: dict[str, Any] | None) -> list[str]:
+    """Return reasons an issue_spine extraction must not auto-approve."""
+    if not isinstance(meta, dict) or not meta:
+        return []
+    reasons: list[str] = []
+    if meta.get("truncated"):
+        reasons.append("anchor source was truncated")
+    cov = meta.get("coverage_ratio")
+    if isinstance(cov, (int, float)) and cov < 1.0:
+        reasons.append(f"anchor coverage {cov:.1%} < 100%")
+    chunks_total = meta.get("chunks_total")
+    chunks_ok = meta.get("chunks_succeeded")
+    if isinstance(chunks_total, int) and isinstance(chunks_ok, int) and chunks_ok < chunks_total:
+        reasons.append(f"only {chunks_ok}/{chunks_total} anchor chunks succeeded")
+    return reasons
+
+
 def stage_issue_spine(ctx: PipelineContext) -> StageResult:
     enrich = ctx.enrich_dir
     issues_path = enrich / "issues.json"
+    meta_path = enrich / "issues_meta.json"
     if ctx.dry_run:
         return StageResult(metrics={"dry_run": True})
 
@@ -449,20 +467,44 @@ def stage_issue_spine(ctx: PipelineContext) -> StageResult:
     if not issues:
         raise RuntimeError(f"{issues_path} contains 0 issues")
 
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    incomplete_reasons = issue_spine_incomplete_reasons(meta)
     anchor_files = [d.get("text_path") or d.get("url") or "" for d in anchor_plan.get("documents", [])]
+    review_files = [str(issues_path)]
+    if meta_path.exists():
+        review_files.append(str(meta_path))
+    review_files.extend([str(manifest_path), *anchor_files])
+
     summary = (
         f"mode={anchor_plan.get('mode')} | {len(issues)} issues extracted "
         f"from {[d.get('label') for d in anchor_plan.get('documents', [])]}"
     )
+    if meta:
+        summary += (
+            f" | strategy={meta.get('strategy')} | "
+            f"coverage={float(meta.get('coverage_ratio', 1.0)):.1%}"
+        )
+    if incomplete_reasons:
+        gate_info = (ctx.state.data.get("gates") or {}).get("issue_spine") or {}
+        if gate_info.get("approved_by") != "owner":
+            ctx.state.data.setdefault("gates", {})["issue_spine"] = {"approved": False}
+            ctx.state.save()
+        summary = f"INCOMPLETE ANCHOR COVERAGE ({'; '.join(incomplete_reasons)}) | {summary}"
+
     if not ctx.state.is_gate_approved("issue_spine"):
         ctx.state.mark_waiting_gate(
             "issue_spine",
             gate="issue_spine",
-            review_files=[str(issues_path), str(manifest_path), *anchor_files],
+            review_files=review_files,
             summary=summary,
         )
         return StageResult(paused_gate="issue_spine")
-    return StageResult(metrics={"mode": anchor_plan.get("mode"), "issues": len(issues)})
+
+    metrics: dict[str, Any] = {"mode": anchor_plan.get("mode"), "issues": len(issues)}
+    for key in ("strategy", "source_chars", "coverage_ratio", "chunks_total", "truncated"):
+        if key in meta:
+            metrics[key] = meta[key]
+    return StageResult(metrics=metrics)
 
 
 def stage_pilot_extract(ctx: PipelineContext) -> StageResult:

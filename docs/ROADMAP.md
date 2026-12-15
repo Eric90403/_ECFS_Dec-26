@@ -42,7 +42,7 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
      entities) plus resolving `docs/DISPLAY_NAME_CANDIDATES.csv`; Firecrawl
      is reserved for interactive Hermes research and guarded on-demand scrapes.
 
-## P2 — V2 Structured Policy Enrichment (`25-110`, `26-263`, `25-168` & Orchestrator): 3 FULL DOCKETS LIVE + ORCHESTRATOR DONE
+## P2 — V2 Structured Policy Enrichment (`25-110`, `26-263`, `25-168`, `25-306`, `25-322` & Orchestrator): 5 FULL DOCKETS LIVE + ORCHESTRATOR DONE
 
 - Fixed `extract-v4` span-dict support in `tools/canonicalize_recommendations.py`
   and `load/load_enrichment.py`, fixed `chunk_numbered()` 1-indexed `\f` page
@@ -77,6 +77,28 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
     and `26-263` (`HC2` `113` pos; `XGN GLOBAL` `112` pos; `NAB` `110` pos;
     `Sinclair` `49` pos; `LPTVBA` `48` pos; `One Ministries` `42` pos; `5GBC`
     `38` pos).
+- **Map-reduce issue extraction, truncation guard, LLM startup ramp & `SB 25-306` (`D82`, 2026-12-14):**
+  `tools/extract_issues.py` now automatically chunks oversized anchors
+  (`> 180k` chars) along structural boundaries (`--chunk-chars` default
+  `120,000`, `--overlap-chars` `2,000`, `--workers` `4`) and runs a
+  stanceability-based reduce synthesis (no arbitrary issue-count target) that
+  emits `issues_meta.json` + `issue_candidates_map.json`; `--no-chunk`
+  refuses silent truncation unless `--allow-truncation` is explicit, and
+  `tools/run_docket_pipeline.py` revokes `--auto` issue_spine approval if
+  coverage is incomplete (`< 100%`, truncated, or failed chunks). `lib/llm.py`
+  adds a process-wide startup ramp (`ECFS_LLM_RAMP_CALLS=8`,
+  `ECFS_LLM_RAMP_INTERVAL=1.0`) and default `LLM_MODEL` is
+  `qwen4-35b-a3b-fp8-abliterated`. Onboarded `SB 25-306` (Space Modernization,
+  210-page `FCC-25-69` NPRM = `870,896` chars → `35` Issues, `252/252` party
+  filings): `1,894` Positions, `5,753` Arguments, `1,463` Recommendations,
+  `8,437` Qdrant points (`fcc_25_306_trx`).
+- **`MB 25-322` onboarding + Stella bidirectional-attention fix (`D83`, 2026-12-14/15):**
+  fixed TRX50 `stella_server.py` to run bidirectional `Qwen2Model` attention
+  (`is_causal=False` + `create_bidirectional_mask`), re-embedded all 6 `_trx`
+  collections (`21,700` points) + all 5 `issue_vectors.json` caches, and
+  onboarded `MB 25-322` (`DA-25-961` public notice → `23` Issues, `42/42`
+  filings, `471` Positions, `1,226` Arguments, `296` Recommendations, `972`
+  Qdrant points). See `docs/embedding.md` §3B.
 - Next: expand to priority dockets (`16-142` ATSC 3.0, `22-459` QRR, `23-65` SCS)
   using `run_docket_pipeline.py <docket> --enroll` (human-gated) or
   `--enroll --auto` (zero-pause end-to-end), and wire ECFS monitor to

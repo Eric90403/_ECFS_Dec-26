@@ -1,7 +1,9 @@
 CONNECTION INVENTORY — trx50 RETRIEVAL SERVICES (embeddings + reranker)
 Prepared 2026-12-05 from trx50. Every endpoint below was live-verified on trx50
 at preparation time. Updated 2026-12-05 18:00 UTC after GPU migration and
-re-verification from ers76. Intended reader: the coding agent on ers76.
+re-verification from ers76. Updated 2026-12-14: stella_server.py fixed for
+bidirectional attention (see §3B) and all `_trx` collections rebuilt.
+Intended reader: the coding agent on ers76.
 
 ====================================================================
 1. WHAT IS SERVED
@@ -63,7 +65,7 @@ real index/query compatibility boundary, not a rounding difference.
 
   - Index and query an existing collection through the SAME endpoint family.
   - Active production collections (migrated 2026-12-05 to the TRX50 GPU path,
-    expanded 2026-12-13):
+    expanded 2026-12-13; all rebuilt in bidirectional vector space 2026-12-14):
     * fcc_docs_trx (3,230 points — FCC orders/notices)
     * fcc_25_110_trx (7,875 points as of D79 across 269 WT 25-110 PNT party
       filings; was 8,879 pre-paragraph)
@@ -71,6 +73,10 @@ real index/query compatibility boundary, not a rounding difference.
       party filings)
     * fcc_25_168_trx (713 points as of D80/D81 across 50 MB 25-168 HC2 5G
       Broadcast LPTV party filings, incl. 3 OCR + 2 DOCX salvaged filings)
+    * fcc_25_306_trx (8,437 points as of 2026-12-14 across 252 SB 25-306 Space
+      Modernization party filings)
+    * fcc_25_322_trx (972 points as of 2026-12-14/15 across 42 MB 25-322
+      network/affiliate party filings)
     Project defaults point at the TRX50 GPU embedder/reranker, docket
     collection names get the _trx suffix (ECFS_COLLECTION_SUFFIX overrides it),
     and /home/eric/_ECFS_/venv now includes qdrant-client (D80 — the legacy
@@ -90,6 +96,38 @@ real index/query compatibility boundary, not a rounding difference.
     embeddings had cosine min 0.99253 / mean 0.99925 / max 0.99995 against
     stored vectors. That old collection has now been rebuilt entirely on the
     final GPU path.
+
+====================================================================
+3B. 2026-12-14 BIDIRECTIONAL-ATTENTION FIX (CRITICAL)
+====================================================================
+`dunzhang/stella_en_1.5B_v5` is a bidirectional Qwen2 encoder
+(`modeling_qwen.py` uses `is_causal=False`), but its bundled custom code
+crashes on `transformers 5.13.0`. `stella_server.py` therefore loads stock
+`Qwen2Model`, which defaults to CAUSAL attention. Under causal attention +
+mean pooling the 19-token S2P prefix dominates short queries: unrelated
+queries collapse to cos ≈ 0.99 and passages score inverted (relevant 0.42 vs
+footnote 0.49).
+
+Fix applied on trx50 in `~/Documents/vllm/stella_server.py` (backup
+`stella_server.py.bak-20261214`): after loading `SentenceTransformer`, set
+`layer.self_attn.is_causal = False` on all 28 Qwen2 layers and replace
+`transformers.models.qwen2.modeling_qwen2.create_causal_mask` /
+`create_sliding_window_causal_mask` with `create_bidirectional_mask`.
+Restart with `systemctl --user restart stella-embeddings`; verify log line
+`Enabled bidirectional attention mask for Stella Qwen2Model (28 layers)`.
+
+Live verification after fix (GPU bf16):
+  NO_S2P cos(FCC_law, cookies):   0.9462 -> 0.3024
+  S2P    cos(FCC_law, cookies):   0.9904 -> 0.2050
+  S2P good_faith vs relevant/footnote: 0.4225/0.4864 -> 0.7223/0.2867
+  Mixed-length batch invariance: 0.999925
+
+All 6 `_trx` collections (21,700 points total) and all 5
+`enrichment/*/issue_vectors.json` caches were re-embedded in this space on
+2026-12-14; stale `.reuse_*.json` caches were removed. `ws-b8326ca7ee123120`
+(Kilo workspace index) was NOT re-indexed. Never mix causal and bidirectional
+vectors — if stella_server.py is reverted/rebuilt without this patch, rebuild
+every `_trx` collection with `tools/index_chunks_qdrant.py --docket <d> --fresh`.
 
 ====================================================================
 4. EMBEDDINGS API

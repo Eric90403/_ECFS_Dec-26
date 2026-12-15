@@ -95,3 +95,213 @@ def test_main_reads_anchor_manifest_and_retries_parse_failure(tmp_path, monkeypa
     ]
     assert spans[0]["anchor_ref"] == "Petition p. 1"
     assert spans[0]["source_doc"] == "sid:26110070329"
+    meta = json.loads((tmp_path / "enrichment" / "26-263" / "issues_meta.json").read_text())
+    assert meta["strategy"] == "single_pass"
+    assert meta["truncated"] is False
+    assert meta["coverage_ratio"] == 1.0
+
+
+def test_split_text_ranges_covers_100_percent_and_prefers_headings():
+    sec1 = "I. INTRODUCTION\n" + ("Alpha sentence. " * 20) + "\n\n"
+    sec2 = "II. DISCUSSION\n" + ("Beta sentence. " * 20) + "\n\n"
+    sec3 = "APPENDIX A\n" + ("Gamma rule text. " * 20)
+    text = sec1 + sec2 + sec3
+    ranges = extract_issues.split_text_ranges(text, chunk_chars=len(sec1) + 80, overlap_chars=40)
+    assert ranges[0][0] == 0
+    assert ranges[-1][1] == len(text)
+    for (s1, e1), (s2, e2) in zip(ranges, ranges[1:]):
+        assert s1 < s2 <= e1
+        assert s2 < e2
+    # Heading boundary should start cleanly at II. DISCUSSION
+    assert any(text[s:].startswith("II. DISCUSSION") for s, _ in ranges)
+
+
+def test_map_reduce_covers_oversized_anchor_without_truncation(tmp_path, monkeypatch):
+    part1 = "I. INTRODUCTION\n1. We propose creating a new Part 100 licensing assembly line for space stations.\n" + ("x " * 120)
+    part2 = "\n\nII. DISCUSSION\n150. We propose a deescalating surety bond formula tied to satellite deployment.\n" + ("y " * 120)
+    part3 = "\n\nAPPENDIX A\n§ 100.1 Administrative rule text.\n" + ("z " * 120)
+    nprm = tmp_path / "01_nprm.txt"
+    nprm.write_text(part1 + part2 + part3)
+    manifest = tmp_path / "anchor_manifest.json"
+    manifest.write_text(json.dumps({
+        "docket": "25-306",
+        "mode": "fcc_rulemaking",
+        "documents": [
+            {"role": "nprm", "label": "FCC-25-69", "doc_number": "FCC-25-69", "text_path": str(nprm)},
+        ],
+    }))
+
+    monkeypatch.setattr(extract_issues.config, "ENRICH_ROOT", tmp_path / "enrichment")
+    prompts_seen = []
+
+    def fake_chat(messages, **kwargs):
+        user_msg = messages[-1]["content"]
+        prompts_seen.append(user_msg)
+        if "consolidating section-level candidate issues" in user_msg:
+            return {"content": json.dumps({"issues": [
+                {
+                    "primary_candidate_id": "C001",
+                    "merged_candidate_ids": ["C001"],
+                    "name": "New Part 100 Licensing Assembly Line",
+                    "category": "licensing",
+                    "description": "Create a Part 100 licensing assembly line.",
+                },
+                {
+                    "primary_candidate_id": "C002",
+                    "merged_candidate_ids": ["C002"],
+                    "name": "Deescalating Surety Bond Formula",
+                    "category": "economic",
+                    "description": "Tie surety bond reduction to satellite deployment.",
+                },
+            ]}), "reasoning": ""}
+        if "new Part 100 licensing assembly line" in user_msg:
+            return {"content": json.dumps({"issues": [
+                {
+                    "name": "Part 100 Licensing",
+                    "category": "licensing",
+                    "source_role": "nprm",
+                    "source_doc": "FCC-25-69",
+                    "noi_para": 1,
+                    "anchor_ref": "¶ 1",
+                    "description": "Assembly line.",
+                    "quote": "We propose creating a new Part 100 licensing assembly line for space stations.",
+                },
+                {
+                    "name": "Hallucinated Issue Should Be Dropped",
+                    "category": "other",
+                    "source_role": "nprm",
+                    "source_doc": "FCC-25-69",
+                    "noi_para": 999,
+                    "anchor_ref": "¶ 999",
+                    "description": "Fake.",
+                    "quote": "This sentence does not exist anywhere in the document.",
+                },
+            ]}), "reasoning": ""}
+        if "deescalating surety bond formula" in user_msg:
+            return {"content": json.dumps({"issues": [
+                {
+                    "name": "Surety Bond Formula",
+                    "category": "economic",
+                    "source_role": "nprm",
+                    "source_doc": "FCC-25-69",
+                    "noi_para": 150,
+                    "anchor_ref": "¶ 150",
+                    "description": "Bonds.",
+                    "quote": "We propose a deescalating surety bond formula tied to satellite deployment.",
+                },
+            ]}), "reasoning": ""}
+        return {"content": json.dumps({"issues": []}), "reasoning": ""}
+
+    monkeypatch.setattr(extract_issues, "chat", fake_chat)
+    rc = extract_issues.main([
+        "25-306",
+        "--anchor-manifest", str(manifest),
+        "--max-source-chars", "400",
+        "--chunk-chars", "380",
+        "--overlap-chars", "30",
+        "--workers", "2",
+    ])
+    assert rc == 0
+    out = tmp_path / "enrichment" / "25-306"
+    saved = json.loads((out / "issues.json").read_text())
+    assert len(saved) == 2
+    assert [i["noi_para"] for i in saved] == [1, 150]
+    assert saved[0]["quote"] == "We propose creating a new Part 100 licensing assembly line for space stations."
+    assert saved[1]["quote"] == "We propose a deescalating surety bond formula tied to satellite deployment."
+
+    meta = json.loads((out / "issues_meta.json").read_text())
+    assert meta["strategy"] == "map_reduce"
+    assert meta["truncated"] is False
+    assert meta["coverage_ratio"] == 1.0
+    assert meta["chunks_total"] >= 3
+    assert meta["chunks_succeeded"] == meta["chunks_total"]
+    assert meta["map_candidates_total"] == 3
+    assert meta["map_candidates_grounded"] == 2
+    assert meta["warnings_count"] == 0
+
+
+def test_no_chunk_refuses_silent_truncation_without_flag(tmp_path, monkeypatch):
+    nprm = tmp_path / "01_nprm.txt"
+    nprm.write_text("1. We propose space modernization rules. " * 40)
+    manifest = tmp_path / "anchor_manifest.json"
+    manifest.write_text(json.dumps({
+        "docket": "25-306",
+        "mode": "fcc_rulemaking",
+        "documents": [
+            {"role": "nprm", "label": "FCC-25-69", "doc_number": "FCC-25-69", "text_path": str(nprm)},
+        ],
+    }))
+    monkeypatch.setattr(extract_issues.config, "ENRICH_ROOT", tmp_path / "enrichment")
+
+    # Without --allow-truncation, --no-chunk fails loudly before calling the LLM
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("LLM should not be called when refusing silent truncation")
+
+    monkeypatch.setattr(extract_issues, "chat", fail_if_called)
+    rc_blocked = extract_issues.main([
+        "25-306",
+        "--anchor-manifest", str(manifest),
+        "--max-source-chars", "200",
+        "--no-chunk",
+    ])
+    assert rc_blocked == 1
+
+    # With explicit --allow-truncation, records truncated=True and coverage_ratio < 1.0
+    monkeypatch.setattr(
+        extract_issues,
+        "chat",
+        lambda messages, **kwargs: {
+            "content": json.dumps({"issues": [{
+                "name": "Space Modernization",
+                "category": "licensing",
+                "source_role": "nprm",
+                "source_doc": "FCC-25-69",
+                "noi_para": 1,
+                "anchor_ref": "¶ 1",
+                "description": "Modernize space licensing.",
+                "quote": "We propose space modernization rules.",
+            }]}),
+            "reasoning": "",
+        },
+    )
+    rc_allowed = extract_issues.main([
+        "25-306",
+        "--anchor-manifest", str(manifest),
+        "--max-source-chars", "200",
+        "--no-chunk",
+        "--allow-truncation",
+    ])
+    assert rc_allowed == 0
+    meta = json.loads((tmp_path / "enrichment" / "25-306" / "issues_meta.json").read_text())
+    assert meta["truncated"] is True
+    assert meta["coverage_ratio"] < 1.0
+
+
+def test_map_chunk_failure_fails_loudly_instead_of_partial_spine(tmp_path, monkeypatch):
+    nprm = tmp_path / "01_nprm.txt"
+    nprm.write_text(("1. First section proposal.\n" + "a " * 200) + ("\n\n2. Second section proposal.\n" + "b " * 200))
+    manifest = tmp_path / "anchor_manifest.json"
+    manifest.write_text(json.dumps({
+        "docket": "25-306",
+        "mode": "fcc_rulemaking",
+        "documents": [
+            {"role": "nprm", "label": "FCC-25-69", "doc_number": "FCC-25-69", "text_path": str(nprm)},
+        ],
+    }))
+    monkeypatch.setattr(extract_issues.config, "ENRICH_ROOT", tmp_path / "enrichment")
+
+    def boom_on_second(messages, **kwargs):
+        if "Second section proposal" in messages[-1]["content"]:
+            raise RuntimeError("simulated chunk timeout")
+        return {"content": json.dumps({"issues": []}), "reasoning": ""}
+
+    monkeypatch.setattr(extract_issues, "chat", boom_on_second)
+    rc = extract_issues.main([
+        "25-306",
+        "--anchor-manifest", str(manifest),
+        "--max-source-chars", "300",
+        "--chunk-chars", "300",
+        "--workers", "1",
+    ])
+    assert rc == 1
+    assert not (tmp_path / "enrichment" / "25-306" / "issues.json").exists()

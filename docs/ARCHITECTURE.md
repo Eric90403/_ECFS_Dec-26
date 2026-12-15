@@ -175,19 +175,37 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
   auto-approves `issue_spine` and skips `pilot_extract` to run Stages 0–8 in a
   single zero-pause invocation (while keeping all quality, backup, `20/20`
   graph-invariant, and `:8005` checks active, and marking `v2_enriched: true`
-  in `dockets.yaml` when `--enroll` is set). Once onboarded, `--incremental`
-  re-runs delta ingestion, `--reuse-vectors` Qdrant indexing, dynamic-queue
-  extraction (`--workers`, `--max-inflight`), canonicalization, and Neo4j MERGE
-  with zero human blocking and without stopping `neo4j-ecfs.service`.
+  in `dockets.yaml` when `--enroll` is set). If issue-spine extraction was
+  truncated or covered <100% of the anchor (`issues_meta.json`), `--auto`
+  approval is revoked and the stage pauses at the `issue_spine` gate. Once
+  onboarded, `--incremental` re-runs delta ingestion, `--reuse-vectors` Qdrant
+  indexing, dynamic-queue extraction (`--workers`, `--max-inflight`),
+  canonicalization, and Neo4j MERGE with zero human blocking and without
+  stopping `neo4j-ecfs.service`.
+- **Issue-spine extraction (`tools/extract_issues.py`):** anchors larger than
+  `--max-source-chars` (default `180,000`) automatically use full-coverage
+  structural-boundary map-reduce (`--chunk-chars` `120,000`, `--overlap-chars`
+  `2,000`, `--workers` `4`) then a stanceability-based reduce synthesis; no
+  issue-count target. `--no-chunk` refuses silent truncation unless
+  `--allow-truncation` is passed. Audits land in `issues_meta.json` and
+  `issue_candidates_map.json`.
+- **LLM client (`lib/llm.py`):** default `LLM_MODEL` is
+  `qwen4-35b-a3b-fp8-abliterated` on TRX50 `:8009`; a process-wide startup ramp
+  staggers the first `ECFS_LLM_RAMP_CALLS=8` calls by
+  `ECFS_LLM_RAMP_INTERVAL=1.0` seconds to warm vLLM prefix cache.
+- **Embeddings (`:8003`):** TRX50 `stella_server.py` requires bidirectional
+  `Qwen2Model` attention (patched 2026-12-14; `docs/embedding.md` §3B). All
+  `*_trx` collections are rebuilt in that bidirectional vector space.
 
-## Test + validation gates (D48, D53, D73–D81)
+## Test + validation gates (D48, D53, D73–D83)
 
 - `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py` —
-  244 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
+  252 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
   `is_commission_document`, `identity_key`, Research API Cypher/GDS contracts,
   OBQC validator, taxonomy & § 2.106 parsers, Brave/Wikipedia/Firecrawl
   guardrails, lossless ER merge, multi-attachment salvage, composite anchor
-  discovery, stratified pilot sampling, and pipeline orchestrator). Fast (~1.7s).
+  discovery, stratified pilot sampling, map-reduce issue extraction, LLM startup
+  ramp, and pipeline orchestrator). Fast (~1.7s).
 - `venv/bin/python -m pytest tests/test_service.py -q` — 7 live Research API
   smoke tests against `:8005`.
 - `venv/bin/python tools/validate_graph.py` — 20 graph invariants (W1–W3,

@@ -20,3 +20,14 @@ dockets:
     bureau: MB
     title: Authorizing Permissive Use of 5G Broadcast as a Transmission Standard for
       Low Power Television Stations
+  25-306:
+    daily_sync: true
+    v2_enriched: false
+    bureau: SB
+    title: Space Modernization for the 21st Century
+  25-322:
+    daily_sync: true
+    v2_enriched: true
+    bureau: MB
+    title: 'Empowering Local Broadcast TV Stations to Meet Their Public Interest Obligations:  Exploring
+      Market Dynamics Between National Programmers and Their Affiliates.'

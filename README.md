@@ -14,8 +14,9 @@ purpose-built **Hermes research agent** and **automated daily policy reports**.
    read-only Research API (`:8005`).
 2. **Tier 2 — Semantic Retrieval (Qdrant, 100k+ filings):**
    Paragraph/citation-anchored filing chunks embedded on TRX50 GPU (`*_trx`
-   collections). Full text stays in Qdrant and disk caches, never duplicated as
-   graph nodes.
+   collections; bidirectional-attention stella server — see
+   [`docs/embedding.md`](docs/embedding.md) §3B). Full text stays in Qdrant and
+   disk caches, never duplicated as graph nodes.
 3. **Tier 3 — Structured Policy Enrichment (v2, priority dockets):**
    NOI/NPRM or composite `Petition + Public Notice` question spine (`Issue`,
    `D53`/`D80`) → extracted `Position` (stance), canonical `Recommendation`, and
@@ -38,9 +39,9 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System map, fetch/ETL discipline, services & timers, validation gates, recovery |
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Node/edge ontology, keying & normalization specs, live counts snapshot, known caveats |
 | [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, temporal lineage (§5.4) |
-| [`docs/embedding.md`](docs/embedding.md) | Qdrant collections & TRX50 GPU embedding/reranking topology |
-| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + D1–D81 milestones) |
-| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D81`) |
+| [`docs/embedding.md`](docs/embedding.md) | Qdrant collections, TRX50 GPU embedding/reranking topology & bidirectional-attention fix (§3B) |
+| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + D1–D83 milestones) |
+| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D83`) |
 | [`dockets.yaml`](dockets.yaml) | Declarative registry of daily-synced and V2-enriched dockets (`D80`) |
 | [`taxonomy/`](taxonomy/) | Certified v1.0 cross-docket YAML taxonomy (`fr_doc_types`, `spectrum_bands`, `services_technologies`, `licensing_philosophy`, `corporate_lineage`) |
 | [`queries/`](queries/) | 18 saved Cypher queries (v1 metadata, v2 positions/issues, longitudinal Filer & FCC band trajectories) |
@@ -55,7 +56,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
 | `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
 | `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
-| `tests/` | Automated test suite (`244` offline unit/regression tests + live `:8005` & loader suites) |
+| `tests/` | Automated test suite (`252` offline unit/regression tests + live `:8005` & loader suites) |
 | `archive/v3/` | Quarantined v3 deep-graph pipeline, early `load_doc_graph.py`, `sandbox/`, and triage reports |
 | `/mnt/data/_ECFS_/` | Separate data volume: `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `chunks/`, `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 

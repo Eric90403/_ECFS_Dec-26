@@ -1,6 +1,14 @@
 # V2 Graph Enrichment — Issue / Recommendation / Position / Argument Plan
 
-**Status:** **IMPLEMENTED & SCALED (`D53`–`D80`, 2026-12-13).** Full V2 enrichment is live in Neo4j and Qdrant for **`WT 25-110`** (`38` Issues, `3,825` Positions, `9,077` Arguments, `1,698` Recommendations, `fcc_25_110_trx` = `7,875` pts) and **`MB 26-263`** (`23` composite Petition+PN Issues, `325` Positions [`99.4%` valid], `608` Arguments, `132` Recommendations, `fcc_26_263_trx` = `473` pts). Orchestrated end-to-end by `tools/run_docket_pipeline.py` using unified `/home/eric/_ECFS_/venv` (`qdrant-client` installed in `D80`; `/mnt/data/embed/venv` references below are historical). See `docs/CHECKPOINT.md` and `docs/ARCHITECTURE.md` for current operations.
+**Status:** **IMPLEMENTED & SCALED (`D53`–`D83`, 2026-12-15).** Full V2 enrichment is live in Neo4j and Qdrant for **`WT 25-110`** (`38` Issues, `3,825` Positions, `9,077` Arguments, `1,698` Recommendations, `fcc_25_110_trx` = `7,875` pts), **`MB 26-263`** (`23` composite Petition+PN Issues, `325` Positions [`99.4%` valid], `608` Arguments, `132` Recommendations, `fcc_26_263_trx` = `473` pts), **`MB 25-168`** (`24` Issues, `365` Positions, `685` Arguments, `126` Recommendations, `fcc_25_168_trx` = `713` pts), **`SB 25-306`** (`35` map-reduce Issues, `1,894` Positions, `5,753` Arguments, `1,463` Recommendations, `fcc_25_306_trx` = `8,437` pts), and **`MB 25-322`** (`23` Issues, `471` Positions, `1,226` Arguments, `296` Recommendations, `fcc_25_322_trx` = `972` pts). Orchestrated end-to-end by `tools/run_docket_pipeline.py` using unified `/home/eric/_ECFS_/venv` (`qdrant-client` installed in `D80`; `/mnt/data/embed/venv` references below are historical). See `docs/CHECKPOINT.md` and `docs/ARCHITECTURE.md` for current operations.
+
+**Update note (D82/D83, 2026-12-14/15):** `tools/extract_issues.py` now runs
+full-coverage map-reduce for anchors `> 180k` chars (no silent truncation), the
+orchestrator pauses `--auto` on incomplete issue-spine coverage, `lib/llm.py`
+applies an 8-call/1s startup ramp, default `LLM_MODEL` is
+`qwen4-35b-a3b-fp8-abliterated`, and all `*_trx` Qdrant collections were
+re-embedded after fixing bidirectional attention in TRX50 `stella_server.py`
+(see `docs/embedding.md` §3B).
 
 **Operational note (D55):** active inference is TRX50-only
 (`100.80.65.112:8003/8004`); ers76 has no embedder/reranker. The active
@@ -103,7 +111,7 @@ to answer "any query" from the graph alone.
   (TRX50 GPU; ers76 has no local inference service)
   (1024-dim). Query prefix (queries only): `S2P = "Instruct: Given a web
   search query, retrieve relevant passages that answer the query.\nQuery: "`.
-- LLM: `qwen4-35b-a3b-fp8` at `http://100.80.65.112:8009/v1`
+- LLM: `qwen4-35b-a3b-fp8-abliterated` at `http://100.80.65.112:8009/v1`
   (OpenAI-compatible, 1M context). **Thinking ON by default**; reasoning is
   in a separate `reasoning` field; `content` is clean. Budget `max_tokens`
   for reasoning (16k+ for extraction).
@@ -212,7 +220,7 @@ chunks.jsonl + Qdrant vectors ──candidate selection──┐
 {
   "submission_id": "10428203750336",
   "docket": "25-110",
-  "extractor": "qwen4-35b-a3b-fp8",
+  "extractor": "qwen4-35b-a3b-fp8-abliterated",
   "extractor_version": "extract-v1",
   "extracted_at": "2026-12-05T00:00:00Z",
   "candidates": [{"issue_id": "25-110:I03", "chunk_id": 1234, "score": 0.71}],
@@ -257,7 +265,7 @@ Append to `lib/config.py`:
 ENRICH_ROOT = DATA_ROOT / "enrichment"
 GOLD_ROOT = DATA_ROOT / "gold"
 LLM_URL = os.environ.get("ECFS_LLM_URL", "http://100.80.65.112:8009/v1/chat/completions")
-LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "qwen4-35b-a3b-fp8")
+LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "qwen4-35b-a3b-fp8-abliterated")
 EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://100.80.65.112:8003/v1/embeddings")
 EMBED_MODEL = os.environ.get("ECFS_EMBED_MODEL", "dunzhang/stella_en_1.5B_v5")
 QDRANT_URL = os.environ.get("ECFS_QDRANT_URL", "http://localhost:6333")
@@ -275,7 +283,7 @@ def test_enrichment_paths():
     assert config.ENRICH_ROOT.name == "enrichment"
     assert config.GOLD_ROOT.name == "gold"
     assert config.docket_collection("25-110") == "fcc_25_110_trx"
-    assert config.LLM_MODEL == "qwen4-35b-a3b-fp8"
+    assert config.LLM_MODEL == "qwen4-35b-a3b-fp8-abliterated"
 ```
 
 Run: `venv/bin/python -m pytest tests/test_config_enrichment.py -q` → `1 passed`.

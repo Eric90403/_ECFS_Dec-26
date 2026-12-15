@@ -1,8 +1,10 @@
 # Hermes Research Agent Contract
 
-Status: **active** (v1.3 — updated after D78 Brave/Firecrawl guardrails, D79
-full `25-110` standard-filing V2 enrichment, and D80 composite Petition+PN
-`:Issue` provenance `source_doc` / `anchor_ref` + `run_docket_pipeline.py`).
+Status: **active** (v1.4 — updated after D78 Brave/Firecrawl guardrails, D79
+full `25-110` standard-filing V2 enrichment, D80 composite Petition+PN
+`:Issue` provenance `source_doc` / `anchor_ref` + `run_docket_pipeline.py`,
+D82 `25-306` + map-reduce issue spine, and D83 `25-322` + bidirectional
+Stella re-index).
 
 This document is the read-only consumption contract for Hermes research agents
 and automated daily cron reports querying the ECFS warehouse. For schema and
@@ -25,7 +27,7 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | One-step Graph-Enhanced Vector Search (Qdrant ↔ Neo4j) | Research API (`:8005`) | `POST /search/graphrag` (`{query, collection, top_k, rerank}`) |
 | Ontology pre-check for ad-hoc read-only Cypher (OBQC) | Research API (`:8005`) | `POST /cypher/validate` (`{cypher}`) — always run before custom Cypher |
 | Active Regulatory-Radar daily/periodic digest | CLI (`P3.2`) | `venv/bin/python tools/radar_digest.py --days 7` |
-| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (e.g. `fcc_25_110_trx`, `fcc_26_263_trx`, `fcc_25_168_trx`, `fcc_docs_trx`) + TRX50 reranker (`:8004`) |
+| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (`fcc_docs_trx`, `fcc_25_110_trx`, `fcc_26_263_trx`, `fcc_25_168_trx`, `fcc_25_306_trx`, `fcc_25_322_trx`) + TRX50 reranker (`:8004`) |
 | Custom relational questions | Neo4j (`bolt://127.0.0.1:7687`) | Read-only sessions; validate via `/cypher/validate` first; start from `queries/*.cypher` |
 
 Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
@@ -52,7 +54,7 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 
 ## 3. Data coverage & known caveats
 
-- **V2 enrichment live for WT `25-110` (D79), MB `26-263` (D80), and MB `25-168` (D80/D81):**
+- **V2 enrichment live for WT `25-110` (D79), MB `26-263` (D80), MB `25-168` (D80/D81), SB `25-306` (D82), and MB `25-322` (D83):**
   - **`25-110` (*PNT*):** **38** Issues, **3,825** Positions, **9,077**
     verbatim-quoted Arguments, and **1,698** canonical Recommendations across
     **265/269** standard party filings (Qdrant `fcc_25_110_trx` = `7,875` points).
@@ -64,11 +66,23 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
     **24** Issues, **365** Positions (`99.2%` valid), **685** Arguments, and
     **126** Recommendations across **50/50** party filings (`3` OCR + `2` DOCX
     salvaged; Qdrant `fcc_25_168_trx` = `713` points).
-  - Cross-docket `/filer/{name}/trajectory` rollups span all three proceedings
-    (`HC2` `113` pos, `XGN GLOBAL` `112` pos, `NAB` `110` pos, `Sinclair` `49`
-    pos, `LPTVBA` `48` pos, `One Ministries` `42` pos, `5GBC` `38` pos). Other
-    dockets return empty on v2 endpoints until onboarded via
+  - **`25-306` (*Space Modernization*, `FCC-25-69` NPRM):** **35** map-reduce
+    Issues, **1,894** Positions (`95.3%` valid), **5,753** Arguments, and
+    **1,463** Recommendations across **252/252** party filings (Qdrant
+    `fcc_25_306_trx` = `8,437` points).
+  - **`25-322` (*Network/Affiliate Public Notice*, `DA-25-961`):** **23**
+    Issues, **471** Positions (`95.3%` valid), **1,226** Arguments, and **296**
+    Recommendations across **42/42** party filings (Qdrant `fcc_25_322_trx` =
+    `972` points).
+  - Cross-docket `/filer/{name}/trajectory` rollups span all onboarded
+    proceedings (`HC2` `113` pos, `XGN GLOBAL` `112` pos, `NAB` `110` pos,
+    `Sinclair` `49` pos, `LPTVBA` `48` pos, `One Ministries` `42` pos, `5GBC`
+    `38` pos). Other dockets return empty on v2 endpoints until onboarded via
     `tools/run_docket_pipeline.py`.
+  - **Retrieval vector space:** all `*_trx` collections were re-embedded on
+    2026-12-14 after the TRX50 `stella_server.py` bidirectional-attention fix
+    (see `docs/embedding.md` §3B) — dense retrieval and `/search/graphrag`
+    depend on that fixed server.
 - **Law-firm identity cleaned (P1.1/P1.2):** Blank/junk law-firm noise removed
   (W12), dotted legal suffixes + `PLLC` folded, and 73 verified duplicate/M&A
   firms merged into modern successors (e.g. Dow Lohnes → Cooley LLP), with
