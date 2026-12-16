@@ -111,6 +111,87 @@ def merge_extractions(window_extractions: list[dict], submission_id: str,
                 merged["arguments"].append(argument)
     conflicts = {issue_id for issue_id in issue_ids
                  if len({key[1] for key in order if key[0] == issue_id}) > 1}
+    full_source = "\n".join(c.get("text", "") for c in chunks)
+
+    def _prune_position(position: dict) -> dict:
+        """Drop only invalid individual spans/arguments from a merged position
+        when at least one valid argument survives (prevents 1 bad window span
+        from poisoning dozens of valid arguments merged across windows)."""
+        if not validate_position(position, issue_ids, full_source, chunks):
+            return position
+        raw_args = position.get("arguments")
+        if not isinstance(raw_args, list) or not raw_args:
+            return position
+        cand = dict(position)
+        pruned_rec = False
+        if cand.get("recommendation") is not None:
+            rec_probe = {
+                "issue_id": cand.get("issue_id"),
+                "stance": cand.get("stance"),
+                "recommendation": cand.get("recommendation"),
+                "arguments": [],
+            }
+            if validate_position(rec_probe, issue_ids, full_source, chunks):
+                cand["recommendation"] = None
+                pruned_rec = True
+        good_args = []
+        pruned_args = 0
+        pruned_ev = 0
+        for arg in raw_args:
+            if not isinstance(arg, dict):
+                pruned_args += 1
+                continue
+            probe = {
+                "issue_id": cand.get("issue_id"),
+                "stance": cand.get("stance"),
+                "recommendation": None,
+                "arguments": [arg],
+            }
+            if not validate_position(probe, issue_ids, full_source, chunks):
+                good_args.append(arg)
+                continue
+            ev_list = arg.get("evidence_spans")
+            if isinstance(ev_list, list) and ev_list:
+                good_ev = []
+                seen_ev = set()
+                for ev in ev_list:
+                    ev_probe = {
+                        "issue_id": cand.get("issue_id"),
+                        "stance": cand.get("stance"),
+                        "recommendation": None,
+                        "arguments": [dict(arg, evidence_spans=[ev])],
+                    }
+                    if not validate_position(ev_probe, issue_ids, full_source, chunks):
+                        ek = (ev.get("chunk_id"), ev.get("quote")) if isinstance(ev, dict) else (None, str(ev))
+                        if ek not in seen_ev:
+                            seen_ev.add(ek)
+                            good_ev.append(ev)
+                    else:
+                        pruned_ev += 1
+                arg2 = dict(arg, evidence_spans=good_ev)
+                probe2 = {
+                    "issue_id": cand.get("issue_id"),
+                    "stance": cand.get("stance"),
+                    "recommendation": None,
+                    "arguments": [arg2],
+                }
+                if not validate_position(probe2, issue_ids, full_source, chunks):
+                    good_args.append(arg2)
+                    continue
+            pruned_args += 1
+        if not good_args:
+            return position
+        cand["arguments"] = good_args
+        if validate_position(cand, issue_ids, full_source, chunks):
+            return position
+        if pruned_args or pruned_ev or pruned_rec:
+            cand["merge_pruned"] = {
+                "arguments": pruned_args,
+                "evidence_spans": pruned_ev,
+                "recommendation": pruned_rec,
+            }
+        return cand
+
     positions = []
     errors = []
     for index, key in enumerate(order):
@@ -128,13 +209,12 @@ def merge_extractions(window_extractions: list[dict], submission_id: str,
                 argument["evidence_spans"] = [
                     heal_span(span)
                     for span in argument["evidence_spans"]]
+        position = _prune_position(position)
         positions.append(position)
         errors.extend(
             f"positions[{index}]: {error}"
             for error in validate_position(position, issue_ids,
-                                           "\n".join(
-                                               c.get("text", "") for c in chunks),
-                                           chunks))
+                                           full_source, chunks))
     candidates = {}
     for extraction in window_extractions:
         for candidate in extraction.get("candidates", []):
@@ -153,8 +233,7 @@ def merge_extractions(window_extractions: list[dict], submission_id: str,
         "valid_position_indices": [
             index for index, position in enumerate(positions)
             if not validate_position(position, issue_ids,
-                                     "\n".join(c.get("text", "") for c in chunks),
-                                     chunks)],
+                                     full_source, chunks)],
         "candidates": list(candidates.values()),
         "windows": len(window_extractions),
         "stance_conflicts": sorted(conflicts),

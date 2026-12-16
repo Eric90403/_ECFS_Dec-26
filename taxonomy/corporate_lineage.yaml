@@ -6,7 +6,7 @@ version: "1.0"
 facet: corporate_lineage
 certification_status: certified
 owner: Eric
-last_updated: "2026-12-13"
+last_updated: "2026-12-15"
 
 edges:
   # ============================================================================
@@ -137,6 +137,20 @@ edges:
     notes: "Viacom Inc. re-merged with CBS Corporation to form ViacomCBS (later Paramount Global)."
 
   # ============================================================================
+  # LAW FIRM REBRANDS
+  # ============================================================================
+  - from_norm_key: "STEPTOE"
+    to_norm_key: "STEPTOE AND JOHNSON"
+    relation: "FORMERLY_KNOWN_AS"
+    event_type: "rebrand"
+    effective_date: "2024-01-01"
+    evidence_url: "https://en.wikipedia.org/wiki/Steptoe_LLP"
+    method: "web_registry"
+    confidence: 1.0
+    review_status: "certified"
+    notes: "Steptoe & Johnson LLP officially rebranded to Steptoe LLP effective January 1, 2024."
+
+  # ============================================================================
   # REBRANDS ALREADY MERGED INTO SINGLE NODE (stored as lineage_notes_json)
   # ============================================================================
 rebrand_notes:
@@ -167,4 +181,24 @@ joint_members:
       - "TYCHE MEDIA"
       - "XGN GLOBAL"
     provenance: "owner review (D80, MB 26-263 Petitioners)"
+
+  - coalition_norm_key: "TEGNA NEXSTAR"
+    member_norm_keys:
+      - "TEGNA"
+      - "NEXSTAR BROADCASTING"
+    provenance: "owner review (MB 25-331 Joint Applicants)"
+
+  - coalition_norm_key: "AMERICAN TELEVISION ALLIANCE AND NATIONAL CONTENT AND TECHNOLOGY COOPERATIVE"
+    member_norm_keys:
+      - "AMERICAN TELEVISION ALLIANCE"
+    provenance: "owner review (MB 25-331 Joint Petitioners)"
+
+  - coalition_norm_key: "FREE PRESS NATIONAL ASSOCIATION OF BROADCAST EMPLOYEES AND TECHNICIANS COMMUNICATIONS WORKERS OF AMERICA THE NEWSGUILD COMMUNICATIONS WORKERS OF AMERICA UNITED CHURCH OF CHRIST MEDIA JUSTICE MINISTRY PUBLIC KNOWLEDGE"
+    member_norm_keys:
+      - "FREE PRESS"
+      - "NABET CWA"
+      - "COMMUNICATIONS WORKERS OF AMERICA"
+      - "OFFICE OF COMMUNICATION FOR UNITED CHURCH OF CHRIST"
+      - "PUBLIC KNOWLEDGE"
+    provenance: "owner review (MB 25-331 Public Interest & Labor Coalition)"
 

@@ -31,3 +31,10 @@ dockets:
     bureau: MB
     title: 'Empowering Local Broadcast TV Stations to Meet Their Public Interest Obligations:  Exploring
       Market Dynamics Between National Programmers and Their Affiliates.'
+  25-331:
+    daily_sync: true
+    v2_enriched: true
+    bureau: MB
+    title: MEDIA BUREAU ESTABLISHES PLEADING CYCLE FOR APPLICATIONS TO TRANSFER CONTROL
+      OF TEGNA INC. TO NEXSTAR MEDIA INC. AND PERMIT-BUT-DISCLOSE EX PARTE STATUS
+      FOR THE PROCEEDING

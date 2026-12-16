@@ -83,3 +83,24 @@ def test_merge_heals_unique_miscited_chunk():
     assert claim["chunk_id"] == 2 and claim["page"] == 2
     assert merged["validation_errors"] == []
     assert merged["valid_position_indices"] == [0]
+
+
+def test_merge_prunes_invalid_argument_without_poisoning_valid_windows():
+    w0 = {"window_index": 0, "positions": [
+        {"issue_id": "I1", "stance": "oppose",
+         "arguments": [{"arg_type": "legal_challenge",
+                        "claim_span": {"quote": "Valid claim sentence.", "page": 1, "chunk_id": 1},
+                        "evidence_spans": []}]}]}
+    w1 = {"window_index": 1, "positions": [
+        {"issue_id": "I1", "stance": "oppose",
+         "arguments": [{"arg_type": "economic_impact",
+                        "claim_span": {"quote": "Hallucinated quote not in filing.", "page": 2, "chunk_id": 2},
+                        "evidence_spans": []}]}]}
+    chunks = [{"id": 1, "page": 1, "text": "Valid claim sentence."},
+              {"id": 2, "page": 2, "text": "This is a mid-sentence fragment inside text."}]
+    merged = merge_extractions([w0, w1], "S1", "25-331", chunks, [{"issue_id": "I1"}])
+    assert merged["validation_errors"] == []
+    assert merged["valid_position_indices"] == [0]
+    assert len(merged["positions"][0]["arguments"]) == 1
+    assert merged["positions"][0]["arguments"][0]["claim_span"]["quote"] == "Valid claim sentence."
+    assert merged["positions"][0]["merge_pruned"]["arguments"] == 1

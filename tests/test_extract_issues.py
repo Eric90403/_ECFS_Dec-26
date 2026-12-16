@@ -305,3 +305,9 @@ def test_map_chunk_failure_fails_loudly_instead_of_partial_spine(tmp_path, monke
     ])
     assert rc == 1
     assert not (tmp_path / "enrichment" / "25-306" / "issues.json").exists()
+
+
+def test_prompts_enforce_single_polarity_framing():
+    for prompt in (extract_issues.COMPOSITE_PROMPT, extract_issues.REDUCE_PROMPT):
+        assert "Single-polarity framing" in prompt
+        assert "(support = ...; oppose = ...)" in prompt

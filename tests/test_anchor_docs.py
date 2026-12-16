@@ -118,3 +118,31 @@ def test_materialize_anchors_falls_back_to_ocr_on_scanned_pdf(tmp_path, monkeypa
     doc = manifest["documents"][0]
     assert doc["salvage"] == "ocr"
     assert "5G Broadcast proposals" in Path(doc["text_path"]).read_text()
+
+
+def test_discover_flags_adversarial_petitions_but_not_pet_rm(tmp_path):
+    raw_dir = tmp_path / "raw" / "ecfs-filings" / "25-331"
+    raw_dir.mkdir(parents=True)
+    records = [
+        {
+            "id_submission": "1001",
+            "date_submission": "2025-12-01T17:00:00Z",
+            "delegated_authority_number": "DA-25-1000",
+            "submissiontype": {"short": "PUB NOTICE", "flag_public": "N"},
+            "filers": [{"name": "Media Bureau"}],
+            "documents": [{"filename": "DA-25-1000A1.pdf", "src": "https://docs.fcc.gov/public/attachments/DA-25-1000A1.pdf"}],
+        },
+        {
+            "id_submission": "1002",
+            "date_submission": "2025-12-31T12:00:00Z",
+            "submissiontype": {"short": "PETITION", "description": "PETITION"},
+            "filers": [{"name": "DIRECTV, LLC"}],
+            "documents": [{"filename": "DIRECTV_Petition_to_Deny.pdf", "src": "https://www.fcc.gov/ecfs/document/1002/1"}],
+        },
+    ]
+    (raw_dir / "2026-12-15.jsonl").write_text("\n".join(json.dumps(r) for r in records) + "\n")
+    plan = anchor_docs.discover_anchors("25-331", raw_root=tmp_path / "raw")
+    assert plan["mode"] == "petition_public_notice"
+    assert plan["has_adversarial_petitions"] is True
+    assert plan["documents"][1]["adversarial"] is True
+    assert anchor_docs.is_adversarial_petition("PET RM", "PETITION FOR RULEMAKING", filename="Petition_to_Deny_fake.pdf") is False

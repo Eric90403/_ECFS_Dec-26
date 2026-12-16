@@ -199,3 +199,50 @@ def test_stage_issue_spine_blocks_auto_when_truncated_until_owner_approves(tmp_p
     assert res2.metrics["truncated"] is True
     assert res2.metrics["coverage_ratio"] == 0.2067
 
+
+def test_stage_issue_spine_blocks_auto_on_adversarial_petitions(tmp_path, monkeypatch):
+    monkeypatch.setattr(rdp.config, "ENRICH_ROOT", tmp_path / "enrichment")
+    enrich = tmp_path / "enrichment" / "25-331"
+    anchors = enrich / "anchors"
+    anchors.mkdir(parents=True)
+    pn_txt = anchors / "01_public_notice.txt"
+    pn_txt.write_text("Public Notice establishing pleading cycle.")
+    manifest_path = anchors / "anchor_manifest.json"
+    manifest_path.write_text(json.dumps({
+        "docket": "25-331",
+        "mode": "petition_public_notice",
+        "has_adversarial_petitions": True,
+        "documents": [
+            {"role": "public_notice", "label": "DA-25-1000", "text_path": str(pn_txt)},
+            {"role": "petition", "label": "Petition (DIRECTV)", "adversarial": True, "text_path": str(pn_txt)},
+        ],
+    }))
+    (enrich / "issues.json").write_text(json.dumps([
+        {"issue_id": "25-331:I01", "name": "Approve merger", "category": "licensing"},
+    ]))
+    (enrich / "issues_meta.json").write_text(json.dumps({
+        "docket": "25-331",
+        "strategy": "map_reduce",
+        "source_chars": 100000,
+        "processed_chars": 100000,
+        "coverage_ratio": 1.0,
+        "truncated": False,
+        "chunks_total": 2,
+        "chunks_succeeded": 2,
+    }))
+    monkeypatch.setattr(rdp.anchor_docs, "materialize_anchors", lambda docket, overrides=None: manifest_path)
+
+    state = PipelineState.load("25-331", path=enrich / "pipeline_state.json")
+    state.approve_gate("issue_spine", approved_by="auto", note="--auto unattended run")
+    ctx = rdp.PipelineContext(docket="25-331", state=state)
+
+    res = rdp.stage_issue_spine(ctx)
+    assert res.paused_gate == "issue_spine"
+    assert state.is_gate_approved("issue_spine") is False
+    assert "ISSUE SPINE REVIEW REQUIRED" in state.data["stages"]["issue_spine"]["summary"]
+    assert "adversarial petition" in state.data["stages"]["issue_spine"]["summary"]
+
+    state.approve_gate("issue_spine", approved_by="owner", note="polarity verified")
+    res2 = rdp.stage_issue_spine(ctx)
+    assert res2.paused_gate is None
+

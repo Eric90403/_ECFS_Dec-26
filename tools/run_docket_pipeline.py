@@ -426,20 +426,29 @@ def stage_chunk_and_index(ctx: PipelineContext) -> StageResult:
     })
 
 
-def issue_spine_incomplete_reasons(meta: dict[str, Any] | None) -> list[str]:
+def issue_spine_incomplete_reasons(
+    meta: dict[str, Any] | None,
+    anchor_plan: dict[str, Any] | None = None,
+) -> list[str]:
     """Return reasons an issue_spine extraction must not auto-approve."""
-    if not isinstance(meta, dict) or not meta:
-        return []
     reasons: list[str] = []
-    if meta.get("truncated"):
-        reasons.append("anchor source was truncated")
-    cov = meta.get("coverage_ratio")
-    if isinstance(cov, (int, float)) and cov < 1.0:
-        reasons.append(f"anchor coverage {cov:.1%} < 100%")
-    chunks_total = meta.get("chunks_total")
-    chunks_ok = meta.get("chunks_succeeded")
-    if isinstance(chunks_total, int) and isinstance(chunks_ok, int) and chunks_ok < chunks_total:
-        reasons.append(f"only {chunks_ok}/{chunks_total} anchor chunks succeeded")
+    if isinstance(meta, dict) and meta:
+        if meta.get("truncated"):
+            reasons.append("anchor source was truncated")
+        cov = meta.get("coverage_ratio")
+        if isinstance(cov, (int, float)) and cov < 1.0:
+            reasons.append(f"anchor coverage {cov:.1%} < 100%")
+        chunks_total = meta.get("chunks_total")
+        chunks_ok = meta.get("chunks_succeeded")
+        if isinstance(chunks_total, int) and isinstance(chunks_ok, int) and chunks_ok < chunks_total:
+            reasons.append(f"only {chunks_ok}/{chunks_total} anchor chunks succeeded")
+    if isinstance(anchor_plan, dict):
+        adv_docs = [d for d in (anchor_plan.get("documents") or []) if d.get("adversarial")]
+        if anchor_plan.get("has_adversarial_petitions") or adv_docs:
+            reasons.append(
+                f"{len(adv_docs) or 'adversarial'} adversarial petition anchor(s) "
+                f"(e.g. Petition to Deny/Stay) — verify single-polarity issue framing"
+            )
     return reasons
 
 
@@ -468,7 +477,7 @@ def stage_issue_spine(ctx: PipelineContext) -> StageResult:
         raise RuntimeError(f"{issues_path} contains 0 issues")
 
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
-    incomplete_reasons = issue_spine_incomplete_reasons(meta)
+    incomplete_reasons = issue_spine_incomplete_reasons(meta, anchor_plan)
     anchor_files = [d.get("text_path") or d.get("url") or "" for d in anchor_plan.get("documents", [])]
     review_files = [str(issues_path)]
     if meta_path.exists():
@@ -489,7 +498,12 @@ def stage_issue_spine(ctx: PipelineContext) -> StageResult:
         if gate_info.get("approved_by") != "owner":
             ctx.state.data.setdefault("gates", {})["issue_spine"] = {"approved": False}
             ctx.state.save()
-        summary = f"INCOMPLETE ANCHOR COVERAGE ({'; '.join(incomplete_reasons)}) | {summary}"
+        banner = (
+            "INCOMPLETE ANCHOR COVERAGE"
+            if any("truncated" in r or "coverage" in r or "chunks" in r for r in incomplete_reasons)
+            else "ISSUE SPINE REVIEW REQUIRED"
+        )
+        summary = f"{banner} ({'; '.join(incomplete_reasons)}) | {summary}"
 
     if not ctx.state.is_gate_approved("issue_spine"):
         ctx.state.mark_waiting_gate(

@@ -32,9 +32,38 @@ RULEMAKING_TYPES = {
     "NOTICE OF INQUIRY": "noi",
 }
 PN_TYPES = {"PUB NOTICE", "PUBLIC NOTICE", "PN"}
-PETITION_TYPES = {"PET RM", "PETITION FOR RULEMAKING", "PETITION", "PET"}
+RULEMAKING_PETITION_TYPES = {"PET RM", "PETITION FOR RULEMAKING"}
+PETITION_TYPES = {*RULEMAKING_PETITION_TYPES, "PETITION", "PET"}
 
 _ECFS_DOC_RE = re.compile(r"/ecfs/document/(\d+)/(\d+)", re.I)
+_ADVERSARIAL_PETITION_RE = re.compile(
+    r"\b(?:petition\s+to\s+deny|petition\s+for\s+stay|emergency\s+petition"
+    r"|petition\s+for\s+reconsideration|application\s+for\s+review)\b",
+    re.I,
+)
+
+
+def is_adversarial_petition(
+    short: str,
+    desc: str,
+    *,
+    filename: str | None = None,
+    description: str | None = None,
+    local_text: Path | None = None,
+) -> bool:
+    """Return True for non-PET-RM petitions whose title/text indicates an
+    adversarial filing (e.g. Petition to Deny, Petition for Stay, Petition for
+    Reconsideration) that can invert issue-spine stance polarity if auto-approved."""
+    if short in RULEMAKING_PETITION_TYPES or desc in RULEMAKING_PETITION_TYPES:
+        return False
+    probe_parts = [filename or "", description or ""]
+    if local_text is not None and local_text.exists():
+        try:
+            probe_parts.append(local_text.read_text(errors="replace")[:1500])
+        except Exception:
+            pass
+    probe = re.sub(r"[_-]+", " ", " ".join(probe_parts))
+    return bool(_ADVERSARIAL_PETITION_RE.search(probe))
 
 
 def _raw_records(docket: str, raw_root: Path) -> list[dict]:
@@ -132,12 +161,21 @@ def discover_anchors(docket: str, *, raw_root: Path | None = None) -> dict[str, 
             txts = _local_filing_texts(docket, sid, raw_root)
             url, fname = _resolve_doc_url(rec)
             filer = ((rec.get("filers") or [{}])[0].get("name") or "Petitioner")
+            adversarial = is_adversarial_petition(
+                short,
+                desc,
+                filename=fname,
+                description=str(rec.get("description") or ""),
+                local_text=txts[0] if txts else None,
+            )
             entry: dict[str, Any] = {
                 "role": "petition",
                 "sid": sid,
                 "doc_number": f"sid:{sid}",
                 "label": f"Petition ({filer})",
                 "date": dt,
+                "submission_type": short or desc,
+                "adversarial": adversarial,
                 "local_text": str(txts[0]) if txts else None,
                 "all_local_texts": [str(p) for p in txts],
             }
@@ -150,27 +188,37 @@ def discover_anchors(docket: str, *, raw_root: Path | None = None) -> dict[str, 
         return {
             "docket": docket,
             "mode": "fcc_rulemaking",
+            "has_adversarial_petitions": False,
             "documents": [rulemaking_hits[-1]],
         }
     if petition_hits and pn_hits:
+        docs = [pn_hits[0], *petition_hits]
         return {
             "docket": docket,
             "mode": "petition_public_notice",
-            "documents": [pn_hits[0], *petition_hits],
+            "has_adversarial_petitions": any(d.get("adversarial") for d in docs),
+            "documents": docs,
         }
     if petition_hits:
         return {
             "docket": docket,
             "mode": "petition_only",
+            "has_adversarial_petitions": any(d.get("adversarial") for d in petition_hits),
             "documents": petition_hits,
         }
     if pn_hits:
         return {
             "docket": docket,
             "mode": "public_notice_only",
+            "has_adversarial_petitions": False,
             "documents": [pn_hits[0]],
         }
-    return {"docket": docket, "mode": "unresolved", "documents": []}
+    return {
+        "docket": docket,
+        "mode": "unresolved",
+        "has_adversarial_petitions": False,
+        "documents": [],
+    }
 
 
 def materialize_anchors(
