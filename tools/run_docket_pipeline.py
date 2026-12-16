@@ -69,10 +69,10 @@ class PipelineContext:
     require_entity_gate: bool = False
     skip_pilot: bool = False
     pilot_size: int = 15
-    workers: int = 20
-    max_inflight: int = 20
+    workers: int = 52
+    max_inflight: int = 52
     window_threshold: int = 20
-    window_concurrency: int = 4
+    window_concurrency: int = 6
     reasoning_effort: str = "xhigh"
     max_pos_error_rate: float = 0.15
     allow_high_errors: bool = False
@@ -794,13 +794,13 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Explicit ROLE:PATH_OR_URL anchor override (repeatable)")
     ap.add_argument("--pilot-size", type=int, default=15)
     ap.add_argument("--skip-pilot", action="store_true")
-    ap.add_argument("--workers", type=int, default=20,
-                    help="Filing worker threads (default 20 -> 8 running + 12 queued on TRX50 vLLM)")
-    ap.add_argument("--max-inflight", type=int, default=20,
-                    help="Global cap on concurrent LLM HTTP calls (default 20 = 8 running + 12 queued)")
+    ap.add_argument("--workers", type=int, default=52,
+                    help="Filing worker threads (default 52 -> 32 running + 20 queued on local vLLM)")
+    ap.add_argument("--max-inflight", type=int, default=52,
+                    help="Global cap on concurrent LLM HTTP calls (default 52 = 32 running + 20 queued)")
     ap.add_argument("--window-threshold", type=int, default=20,
                     help="Window filings exceeding N chunks (default 20, D79/D80 anti-bail setting)")
-    ap.add_argument("--window-concurrency", type=int, default=4)
+    ap.add_argument("--window-concurrency", type=int, default=6)
     ap.add_argument("--reasoning-effort", default="xhigh")
     ap.add_argument("--max-pos-error-rate", type=float, default=0.15)
     ap.add_argument("--allow-high-errors", action="store_true")

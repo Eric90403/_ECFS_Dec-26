@@ -294,7 +294,7 @@ def parse_args(argv=None):
     parser.add_argument("--window-threshold", type=int, default=50,
                         help="window filings with more than N chunks; "
                              "0 disables windowing")
-    parser.add_argument("--window-concurrency", type=int, default=8,
+    parser.add_argument("--window-concurrency", type=int, default=6,
                         help="windows extracted in parallel within a "
                              "filing (keep total requests <= endpoint cap)")
     parser.add_argument("--workers", type=int, default=1,

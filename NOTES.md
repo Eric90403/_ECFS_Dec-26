@@ -1814,6 +1814,19 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
   `0.7740`/`4.97`); `validate_graph.py` `20/20`; offline pytest `252 passed`;
   live `:8005` `7/7`.
 
+### D84 (2026-12-15) — Extraction concurrency defaults: 32 running + 20 queued inflight, 6 windows
+
+- **Model server concurrency raised to 32 active slots:** `PipelineContext`
+  and CLI defaults in `tools/run_docket_pipeline.py` moved from `--workers 20
+  --max-inflight 20` (8 running + 12 queued) to `--workers 52 --max-inflight
+  52` (32 running + 20 queued on vLLM); help text updated.
+- **Per-filing window concurrency:** default raised from `4` to `6` in
+  `tools/run_docket_pipeline.py` and from `8` to `6` in
+  `tools/extract_positions.py` (global cap remains governed by
+  `--max-inflight`). Tail-case behavior unchanged.
+- **Verified:** `tests/test_run_docket_pipeline.py` +
+  `tests/test_extract_positions.py` (`17 passed`).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim
