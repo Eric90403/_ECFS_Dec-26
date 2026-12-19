@@ -48,8 +48,8 @@ def load_all_facets(taxonomy_dir: Path = TAXONOMY_DIR) -> dict[str, dict[str, An
     facets: dict[str, dict[str, Any]] = {}
     for path in sorted(taxonomy_dir.glob("*.yaml")):
         data = load_yaml_file(path)
-        if "edges" in data and "terms" not in data:
-            continue  # corporate_lineage.yaml is validated separately
+        if "terms" not in data:
+            continue  # non-term artifacts (lineage edges, issue-topic map) validated separately
         facet = data.get("facet") or path.stem
         facets[facet] = data
     return facets

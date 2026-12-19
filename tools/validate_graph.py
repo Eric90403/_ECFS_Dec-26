@@ -159,9 +159,9 @@ def main() -> int:
     exp_n = run("MATCH (f:Filing {kind:'express'}) RETURN count(f) AS c")[0]["c"]
     check("W13 no-express-filings", exp_n == 0, f"{exp_n} express Filings remain")
 
-    # W14: certified taxonomy terms carry scope_note + does_not_include and depth <= 3 (D75)
+    # W14: certified taxonomy terms carry scope_note + does_not_include and depth <= 3 (D75/D86)
     tax_bad = run(
-        "MATCH (n) WHERE (n:SpectrumBand OR n:Technology OR n:LicensingPhilosophy) "
+        "MATCH (n) WHERE (n:SpectrumBand OR n:Technology OR n:LicensingPhilosophy OR n:Topic) "
         "AND (n.scope_note IS NULL OR trim(n.scope_note) = '' "
         "OR n.does_not_include IS NULL OR trim(n.does_not_include) = '' "
         "OR n.status <> 'certified') "
@@ -241,6 +241,32 @@ def main() -> int:
           not parity,
           "; ".join(parity) if parity else
           f"{len(issue_dockets)} enriched dockets match dockets.yaml")
+
+    # W21: curated Topic crosswalk provenance, uniqueness, primary count (D86)
+    topic_bad = run(
+        "MATCH (:Issue)-[r:MAPS_TO_TOPIC]->(:Topic) "
+        "WHERE r.method <> 'curated' OR r.review_status <> 'certified' "
+        "OR NOT r.match IN ['exact','narrower','broader','related'] "
+        "OR r.confidence IS NULL OR r.rationale IS NULL OR trim(r.rationale) = '' "
+        "OR r.primary IS NULL OR r.taxonomy_version IS NULL "
+        "OR r.reviewed_by IS NULL OR r.reviewed_at IS NULL "
+        "RETURN count(r) AS c"
+    )[0]["c"]
+    topic_dupes = run(
+        "MATCH (i:Issue)-[r:MAPS_TO_TOPIC]->(t:Topic) "
+        "WITH i.issue_id AS issue_id, t.topic_id AS topic_id, count(r) AS c "
+        "WHERE c > 1 RETURN count(*) AS c"
+    )[0]["c"]
+    topic_multi_primary = run(
+        "MATCH (i:Issue)-[r:MAPS_TO_TOPIC {primary:true}]->() "
+        "WITH i.issue_id AS issue_id, count(r) AS c WHERE c > 1 "
+        "RETURN count(*) AS c"
+    )[0]["c"]
+    topic_edges = run("MATCH ()-[r:MAPS_TO_TOPIC]->() RETURN count(r) AS c")[0]["c"]
+    check("W21 topic-crosswalk-integrity",
+          topic_bad == 0 and topic_dupes == 0 and topic_multi_primary == 0,
+          f"{topic_edges} MAPS_TO_TOPIC edges; {topic_bad} bad provenance, "
+          f"{topic_dupes} duplicate pairs, {topic_multi_primary} issues with >1 primary")
 
     print()
     if FAILURES:

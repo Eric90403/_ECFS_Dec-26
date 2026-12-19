@@ -22,6 +22,7 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | 47 CFR rule amendment chain + current text | Research API (`:8005`) | `GET /rule/{section}/history` (e.g. `73.3572`) |
 | Co-filing communities + shared counsel | Research API (`:8005`) | `GET /coalition/{seed}?community_size=40` |
 | Extracted stances, recommendations, quotes *(v2)* | Research API (`:8005`) | `GET /docket/{id}/positions`, `/filer/{name}/positions`, `/issue/{id}/landscape` |
+| Curated cross-docket Topic → mapped Issues/positions *(v2)* | Research API (`:8005`) | `GET /topic/{topic_id}/positions` (e.g. `affiliate-network-relationship`, `mvpd-bargaining-leverage`; includes descendant topics & mapping rationale) |
 | Longitudinal FCC band trajectory & § 2.106 allocations | Research API (`:8005`) | `GET /band/{band_id}/trajectory?since=2016-01-01` (e.g. `sub-1ghz`, `uhf-tv-470-608`) |
 | Longitudinal Filer stance & M&A lineage trajectory | Research API (`:8005`) | `GET /filer/{name}/trajectory` (follows `SUCCEEDED_BY` + `JOINT_MEMBER` + stance shifts) |
 | One-step Graph-Enhanced Vector Search (Qdrant ↔ Neo4j) | Research API (`:8005`) | `POST /search/graphrag` (`{query, collection, top_k, rerank}`) |
@@ -54,6 +55,7 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 
 ## 3. Data coverage & known caveats
 
+- **Curated Topic crosswalk (D86, 2026-12-19):** certified `policy_topics` vocabulary (4 topics under `video-market-structure`) and curated `MAPS_TO_TOPIC` edges (`match`, `primary`, `confidence`, `rationale`, `method='curated'`, `review_status='certified'`, reviewer/date/version) cover a priority-docket pilot (5 issues: `25-331:I07`, `25-168:I14`, `25-322:I02/I04/I11`); 247 of 252 pooled Issues remain explicitly unmapped. Use `GET /topic/{topic_id}/positions`; local `Issue` nodes remain docket-scoped evidence anchors and are never merged/deleted.
 - **V2 enrichment live for 9 dockets (D85 registry parity, 2026-12-19):** `16-142`, `22-459`, `25-110`, `25-168`, `25-306`, `25-322`, `25-331`, `26-263`, `26-54` — **252** Issues, **42,373** Positions, **83,233** Arguments, **9,777** Recommendations. Detailed per-docket onboarding notes below cover the original five; `docs/DATA_MODEL.md` holds the live counts snapshot and `dockets.yaml` mirrors the enriched set (`W20`).
   - **`25-110` (*PNT*):** **38** Issues, **3,825** Positions, **9,077**
     verbatim-quoted Arguments, and **1,698** canonical Recommendations across

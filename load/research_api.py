@@ -9,6 +9,7 @@ Endpoints:
   GET /docket/{bureau_id}/positions issue/stance inventory for a docket
   GET /filer/{name}/positions       extracted positions for a filer
   GET /issue/{issue_id}/landscape   issue -> positions/recs/arguments
+  GET /topic/{topic_id}/positions   curated Topic -> issues/dockets -> positions
   GET /band/{band_id}/trajectory    longitudinal FCC band policy & § 2.106 allocations
   GET /filer/{name}/trajectory      longitudinal Filer stance & M&A lineage trajectory
   POST /cypher/validate             OBQC ontology pre-validator for read-only Cypher
@@ -234,6 +235,109 @@ def issue_landscape(issue_id: str):
     return {"issue": issue[0], "stances": stances,
             "recommendations": recommendations, "argument_types": arguments,
             "provenance": "all Argument nodes carry doc_id/page/chunk_id/quote"}
+
+
+@app.get("/topic/{topic_id}/positions")
+def topic_positions(topic_id: str):
+    topics = q(
+        "MATCH (root:Topic {topic_id:$id}) "
+        "OPTIONAL MATCH (root)-[:BROADER_THAN*1..2]->(child:Topic) "
+        "WITH root, collect(DISTINCT child.topic_id) AS descendant_ids "
+        "RETURN root.topic_id AS topic_id, root.preferred_label AS preferred_label, "
+        "root.scope_note AS scope_note, root.does_not_include AS does_not_include, "
+        "root.taxonomy_version AS taxonomy_version, "
+        "descendant_ids AS descendant_topic_ids",
+        id=topic_id,
+    )
+    if not topics:
+        raise HTTPException(404, f"topic {topic_id} not found")
+    topic = dict(topics[0])
+    expanded = [topic_id] + sorted(
+        t for t in (topic.pop("descendant_topic_ids", None) or []) if t and t != topic_id
+    )
+    issue_rows = q(
+        "MATCH (i:Issue)-[m:MAPS_TO_TOPIC]->(t:Topic) "
+        "WHERE t.topic_id IN $topic_ids "
+        "RETURN i.issue_id AS issue_id, i.name AS name, i.category AS category, "
+        "i.docket AS docket, i.description AS description, i.quote AS quote, "
+        "t.topic_id AS matched_topic_id, t.preferred_label AS matched_topic, "
+        "m.match AS match, m.primary AS primary, m.confidence AS confidence, "
+        "m.rationale AS rationale, m.review_status AS review_status, "
+        "m.taxonomy_version AS taxonomy_version, m.reviewed_by AS reviewed_by, "
+        "m.reviewed_at AS reviewed_at "
+        "ORDER BY i.docket, i.issue_id, t.topic_id",
+        topic_ids=expanded,
+    )
+    issue_ids = sorted({r["issue_id"] for r in issue_rows})
+    position_rows = []
+    if issue_ids:
+        position_rows = q(
+            "MATCH (p:Position)-[:ON_ISSUE]->(i:Issue) "
+            "WHERE i.issue_id IN $issue_ids "
+            "OPTIONAL MATCH (f:Filing)-[:HAS_POSITION]->(p) "
+            "OPTIONAL MATCH (f)-[:FILED_BY]->(x:Filer) "
+            "WITH i, p, f, collect(DISTINCT x.canonical_name) AS filers "
+            "RETURN i.issue_id AS issue_id, p.position_id AS position_id, "
+            "p.stance AS stance, p.recommendation_text AS recommendation, "
+            "p.confidence AS confidence, f.submission_id AS submission_id, "
+            "f.date_received AS date_received, f.type AS filing_type, filers "
+            "ORDER BY i.issue_id, f.date_received, p.position_id",
+            issue_ids=issue_ids,
+        )
+    positions_by_issue: dict[str, list[dict]] = {}
+    for row in position_rows:
+        positions_by_issue.setdefault(row["issue_id"], []).append({
+            "position_id": row["position_id"],
+            "stance": row["stance"],
+            "recommendation": row["recommendation"],
+            "confidence": row["confidence"],
+            "submission_id": row["submission_id"],
+            "date_received": row["date_received"],
+            "filing_type": row["filing_type"],
+            "filers": row["filers"],
+        })
+    issues_by_id: dict[str, dict] = {}
+    for row in issue_rows:
+        iid = row["issue_id"]
+        issue = issues_by_id.get(iid)
+        if issue is None:
+            issue = {
+                "issue_id": iid,
+                "name": row["name"],
+                "category": row["category"],
+                "docket": row["docket"],
+                "description": row["description"],
+                "quote": row["quote"],
+                "mappings": [],
+                "positions": positions_by_issue.get(iid, []),
+            }
+            issues_by_id[iid] = issue
+        issue["mappings"].append({
+            "topic_id": row["matched_topic_id"],
+            "preferred_label": row["matched_topic"],
+            "match": row["match"],
+            "primary": row["primary"],
+            "confidence": row["confidence"],
+            "rationale": row["rationale"],
+            "review_status": row["review_status"],
+            "taxonomy_version": row["taxonomy_version"],
+            "reviewed_by": row["reviewed_by"],
+            "reviewed_at": row["reviewed_at"],
+        })
+    issues = list(issues_by_id.values())
+    positions_total = sum(len(i["positions"]) for i in issues)
+    return {
+        "topic": topic,
+        "expanded_topic_ids": expanded,
+        "issues": issues,
+        "summary": {
+            "issues": len(issues),
+            "positions": positions_total,
+            "dockets": sorted({i["docket"] for i in issues if i.get("docket")}),
+        },
+        "provenance": "Issue nodes remain docket-scoped evidence anchors; "
+                      "MAPS_TO_TOPIC edges are curated (method='curated') with mapping rationale",
+    }
 
 
 @app.get("/rule/{section}/history")

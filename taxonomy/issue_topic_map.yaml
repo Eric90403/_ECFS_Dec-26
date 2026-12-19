@@ -1,0 +1,70 @@
+# Curated Issue -> Topic crosswalk (D86 / GitHub Issue #1).
+# Explicit owner-certified mappings only; no fuzzy auto-assignment.
+# Local Issue nodes remain the evidence-bearing anchors with docket-scoped IDs.
+version: "1.0"
+facet: issue_topic_map
+certification_status: certified
+taxonomy_version: "1.0"
+owner: Eric
+last_updated: "2026-12-19"
+
+mappings:
+  - issue_id: "25-331:I07"
+    topic_id: "mvpd-bargaining-leverage"
+    match: exact
+    primary: true
+    confidence: 1.0
+    rationale: "Issue asks approval conditioned on retransmission-consent pricing and MVPD bargaining leverage."
+    status: certified
+    reviewed_by: eric
+    reviewed_at: "2026-12-16"
+
+  - issue_id: "25-168:I14"
+    topic_id: "mvpd-carriage-requirements"
+    match: narrower
+    primary: true
+    confidence: 0.95
+    rationale: "Specific infrastructure/receiver mandate, not general bargaining leverage."
+    status: certified
+    reviewed_by: eric
+    reviewed_at: "2026-12-16"
+
+  - issue_id: "25-322:I04"
+    topic_id: "affiliate-network-relationship"
+    match: exact
+    primary: true
+    confidence: 1.0
+    rationale: "Issue is explicitly the baseline inquiry into the current state of the network/affiliate relationship and relative bargaining power."
+    status: certified
+    reviewed_by: eric
+    reviewed_at: "2026-12-16"
+
+  - issue_id: "25-322:I02"
+    topic_id: "affiliate-network-relationship"
+    match: narrower
+    primary: true
+    confidence: 0.95
+    rationale: "Specific undue-influence/control question within the broader affiliate-network relationship."
+    status: certified
+    reviewed_by: eric
+    reviewed_at: "2026-12-16"
+
+  - issue_id: "25-322:I11"
+    topic_id: "affiliate-network-relationship"
+    match: narrower
+    primary: true
+    confidence: 0.95
+    rationale: "Affiliate provisions limiting direct negotiation with VPDs sit within the network/affiliate relationship question."
+    status: certified
+    reviewed_by: eric
+    reviewed_at: "2026-12-16"
+
+  - issue_id: "25-322:I11"
+    topic_id: "mvpd-bargaining-leverage"
+    match: related
+    primary: false
+    confidence: 0.9
+    rationale: "Cross-topic intersection: affiliation terms limiting direct VPD negotiation also affect MVPD bargaining; retained as a secondary mapping without collapsing the concepts."
+    status: certified
+    reviewed_by: eric
+    reviewed_at: "2026-12-16"

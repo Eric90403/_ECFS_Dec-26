@@ -53,6 +53,10 @@ VALID_LABELS: dict[str, set[str]] = {
         "issue_id", "name", "category", "description", "docket",
         "noi_para", "quote", "source", "source_doc", "anchor_ref",
     },
+    "Topic": {
+        "topic_id", "preferred_label", "parent", "synonyms", "scope_note",
+        "does_not_include", "status", "taxonomy_version",
+    },
     "Position": {
         "position_id", "docket", "stance", "recommendation_text", "confidence",
         "duplicate_of", "extractor", "model", "extractor_version", "timestamp",
@@ -100,6 +104,7 @@ VALID_RELATIONS: dict[str, set[tuple[str, str]]] = {
     "HAS_POSITION": {("Filing", "Position")},
     "TAKES_POSITION": {("Filer", "Position")},
     "ON_ISSUE": {("Position", "Issue"), ("Recommendation", "Issue")},
+    "MAPS_TO_TOPIC": {("Issue", "Topic")},
     "HAS_ARGUMENT": {("Position", "Argument")},
     "PROPOSES": {("Position", "Recommendation")},
     "DISCUSSES": {("Filing", "Issue")},
@@ -108,6 +113,7 @@ VALID_RELATIONS: dict[str, set[tuple[str, str]]] = {
         ("SpectrumBand", "SpectrumBand"),
         ("Technology", "Technology"),
         ("LicensingPhilosophy", "LicensingPhilosophy"),
+        ("Topic", "Topic"),
     },
     "HAS_SLICE": {("SpectrumBand", "AllocationSlice")},
     "ALLOCATED_TO": {("AllocationSlice", "RadioService")},
