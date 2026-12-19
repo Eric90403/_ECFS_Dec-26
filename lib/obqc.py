@@ -131,6 +131,7 @@ VALID_RELATIONS: dict[str, set[tuple[str, str]]] = {
     "FORMERLY_KNOWN_AS": {("Filer", "Filer")},
     "AMENDS_ALLOCATION_FOOTNOTE": {("Document", "AllocationFootnote")},
     "TOUCHES_BAND": {("Document", "SpectrumBand")},
+    "MENTIONS_SPECTRUM_TERM": {("Filing", "SpectrumBand")},
     "SIGNALS_PHILOSOPHY": {("Document", "LicensingPhilosophy")},
 }
 

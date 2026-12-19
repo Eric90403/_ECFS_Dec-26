@@ -1854,6 +1854,40 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
 - **Deferred:** SQL read-model/semantic-layer (PostgreSQL or SQLite only if
   revived) and unmapped non-priority dockets for the Topic crosswalk.
 
+### D88 (2026-12-19) — Phase 3: shared deterministic spectrum matcher + `MENTIONS_SPECTRUM_TERM` evidence
+
+- **Shared matcher (`lib/spectrum_match.py`):** loads certified `SpectrumBand`
+  terms (Level 2+), matches certified synonyms/channel aliases by literal
+  normalized find with word boundaries, single channel numbers via certified
+  channel ranges, and numeric MHz/GHz/kHz ranges (en/em dash, `to`, unit
+  conversion). Numeric resolution picks most-specific containing term(s), with
+  a conservative overlap fallback (>=40% coverage) so broad sweeps like
+  `0-100 GHz` do not spray all bands. Ambiguous aliases (`UHF`, `S-band`,
+  `2.3 GHz`) are explicitly guarded. Returns canonical `term_id`, matched
+  text/span, method (`numeric_range`/`channel_alias`/`synonym_alias`),
+  confidence, and deterministic `mention_id` (docket-scoped).
+- **Extraction (`tools/extract_band_mentions.py` + `load/load_band_mentions.py`):**
+  backfills and incrementally scans processed docket chunks
+  (`chunks/<docket>/chunks.jsonl`); staff/FCC releases included, express
+  excluded; writes `enrichment/<docket>/band_mentions.jsonl`. Metadata channel
+  (`method='metadata_mention'` from cached raw filing/document descriptions) is
+  separate/togglable via `--include-metadata`, default off. One evidence edge
+  type: `(:Filing)-[:MENTIONS_SPECTRUM_TERM {mention_id, docket, method,
+  matched_text, evidence_span, chunk_id, page, confidence, review_status,
+  extractor_version}]->(:SpectrumBand)`; idempotent docket-scoped MERGE/reconcile;
+  no ULS/holder fields. Hooked into `tools/run_docket_pipeline.py`
+  `stage_load_and_verify` after enrichment load.
+- **OBQC/validation:** OBQC allows `Filing -> SpectrumBand`
+  `MENTIONS_SPECTRUM_TERM`; `tools/validate_graph.py` **W22** checks mention
+  provenance/trust/method/chunk/page/docket, certified targets, standard-only.
+- **Live backfill:** `tools/extract_band_mentions.py --all --load` over 9
+  processed dockets (`314k` chunks, 220 MB) -> **47,830** edges across 1,617
+  filings; 26-54: 2,426 edges across 90 filings / 33 terms (SDARS 284 mentions
+  across 33 filings, WCS parent 265, WCS C 18, WCS D 34, WCS A 5, WCS B 4).
+  `validate_graph.py` 23/23 (W1–W22); offline tests tracked `281 passed`.
+- **Next:** Phase 4 `GET /spectrum/term/{term_id}/filings` using the shared
+  matcher resolver + saved Cypher/OBQC/tests.
+
 ### D87 (2026-12-19) — Phase 2: certified spectrum band/block taxonomy (inline Level-3 children)
 
 - **One taxonomic layer, no ULS/band-plan layer:** `taxonomy/spectrum_bands.yaml`

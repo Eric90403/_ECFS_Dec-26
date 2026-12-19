@@ -109,6 +109,14 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
   `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,318` `TOUCHES_BAND` and
   `733` `SIGNALS_PHILOSOPHY` edges carrying verbatim `evidence_span` and
   explicit `review_status` (`certified` vs. `heuristic`).
+- **Filing spectrum mention evidence (D88):** `47,830`
+  `(:Filing)-[:MENTIONS_SPECTRUM_TERM]->(:SpectrumBand)` edges over 1,617
+  filings in all 9 processed dockets (deterministic certified matcher over
+  chunks; `numeric_range` / `channel_alias` / `synonym_alias`). Edges carry
+  `matched_text`, verbatim `evidence_span`, `chunk_id`, `page`, `confidence`,
+  `review_status='heuristic'`, `extractor_version`, and `docket`; the separate
+  `metadata_mention` channel (filing/document descriptions) is off by default
+  and currently produces no live hits. No ULS/holder data.
 - **Rule-amendment join trust metadata (W5 resolved D76):** All `438`
   `RuleSection-[:AMENDED_BY]->Document` edges carry `confidence=0.9`,
   `method='ecfr_part_date_exact'`, and `review_status='heuristic'`; all `109`
