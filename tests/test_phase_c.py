@@ -72,6 +72,20 @@ def test_obqc_catches_unknown_label_reversed_edge_and_bad_property():
     assert any(w["code"] == "UNKNOWN_PROPERTY" and "date_received" in w["hint"] for w in r_dir["warnings"])
 
 
+def test_obqc_allows_spectrum_mention_edge_and_catches_reverse():
+    res = validate_cypher(
+        "MATCH (f:Filing)-[r:MENTIONS_SPECTRUM_TERM]->(b:SpectrumBand) "
+        "RETURN f.submission_id, r.method, r.matched_text, b.band_id LIMIT 10"
+    )
+    assert res["valid"] is True
+    assert res["warnings"] == []
+    bad = validate_cypher(
+        "MATCH (b:SpectrumBand)-[:MENTIONS_SPECTRUM_TERM]->(f:Filing) RETURN f"
+    )
+    assert bad["valid"] is False
+    assert any(e["code"] == "INVALID_EDGE_DIRECTION" for e in bad["errors"])
+
+
 def test_filer_trajectory_requires_distinct_filings_for_stance_shift():
     def fake_q(cypher, **params):
         if "RETURN f.norm_key AS norm_key" in cypher:

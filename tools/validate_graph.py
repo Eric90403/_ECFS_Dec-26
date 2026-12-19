@@ -268,6 +268,29 @@ def main() -> int:
           f"{topic_edges} MAPS_TO_TOPIC edges; {topic_bad} bad provenance, "
           f"{topic_dupes} duplicate pairs, {topic_multi_primary} issues with >1 primary")
 
+    # W22: Filing -> SpectrumBand mention evidence provenance (D88)
+    mention_bad = run(
+        "MATCH (:Filing)-[r:MENTIONS_SPECTRUM_TERM]->(b:SpectrumBand) "
+        "WHERE r.mention_id IS NULL OR r.method IS NULL "
+        "OR NOT r.method IN ['numeric_range','channel_alias','synonym_alias','metadata_mention'] "
+        "OR r.matched_text IS NULL OR trim(r.matched_text) = '' "
+        "OR r.evidence_span IS NULL OR trim(r.evidence_span) = '' "
+        "OR r.confidence IS NULL OR r.review_status IS NULL "
+        "OR r.extractor_version IS NULL OR r.docket IS NULL "
+        "OR (r.method <> 'metadata_mention' AND (r.chunk_id IS NULL OR r.page IS NULL)) "
+        "OR b.status <> 'certified' "
+        "RETURN count(r) AS c"
+    )[0]["c"]
+    mention_express = run(
+        "MATCH (f:Filing)-[r:MENTIONS_SPECTRUM_TERM]->() "
+        "WHERE f.kind <> 'standard' RETURN count(r) AS c"
+    )[0]["c"]
+    mention_edges = run("MATCH ()-[r:MENTIONS_SPECTRUM_TERM]->() RETURN count(r) AS c")[0]["c"]
+    check("W22 spectrum-mention-provenance",
+          mention_bad == 0 and mention_express == 0,
+          f"{mention_edges} MENTIONS_SPECTRUM_TERM edges; {mention_bad} bad provenance, "
+          f"{mention_express} on non-standard filings")
+
     print()
     if FAILURES:
         print(f"VALIDATION FAILED: {', '.join(FAILURES)}")

@@ -99,7 +99,7 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
   onboarded `MB 25-322` (`DA-25-961` public notice → `23` Issues, `42/42`
   filings, `471` Positions, `1,226` Arguments, `296` Recommendations, `972`
   Qdrant points). See `docs/embedding.md` §3B.
-- Next: finish locked plan `docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md` (D85–D87) — Phase 0–2 done (registry parity, Topic crosswalk, certified Level-3 spectrum sub-bands/blocks); next Phase 3–4 shared deterministic matcher, `MENTIONS_SPECTRUM_TERM` evidence extraction, and `GET /spectrum/term/{term_id}/filings`. Live graph now has Issue spines for 9 enriched dockets (`16-142`, `22-459`, `25-110`, `25-168`, `25-306`, `25-322`, `25-331`, `26-263`, `26-54`; 252 Issues, 42,373 Positions).
+- Next: finish locked plan `docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md` (D85–D88) — Phase 0–3 done (registry parity, Topic crosswalk, certified Level-3 spectrum sub-bands/blocks, deterministic `MENTIONS_SPECTRUM_TERM` evidence); next Phase 4 term-generic API `GET /spectrum/term/{term_id}/filings` + saved Cypher/OBQC/tests. Live graph now has Issue spines for 9 enriched dockets (`16-142`, `22-459`, `25-110`, `25-168`, `25-306`, `25-322`, `25-331`, `26-263`, `26-54`; 252 Issues, 42,373 Positions).
 
 ## P3 — North Star Active Regulatory Radar (Axes 1–3) & Daily Reports
 

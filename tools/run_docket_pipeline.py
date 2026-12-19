@@ -666,6 +666,10 @@ def stage_load_and_verify(ctx: PipelineContext) -> StageResult:
     if not ctx.incremental:
         load_cmd.append("--replace-docket")
     _run_cmd(load_cmd, dry_run=ctx.dry_run)
+    _run_cmd(
+        _py("tools/extract_band_mentions.py", ctx.docket, "--load"),
+        dry_run=ctx.dry_run,
+    )
     _run_cmd(_py("tools/validate_graph.py"), dry_run=ctx.dry_run)
     if ctx.dry_run:
         return StageResult(metrics={"dry_run": True})

@@ -1,8 +1,8 @@
 # Plan — Curated Topic Crosswalk (Issue #1) & Spectrum Band/Block Mention Evidence
 
 **Status:** Locked design (2026-12-19). Phase 0 shipped in PR #3; **Phase 1
-implemented (D86)**; **Phase 2 implemented (D87)** — remaining phases ship as
-separate PRs.
+implemented (D86)**; **Phase 2 implemented (D87)**; **Phase 3 implemented
+(D88)** — Phase 4 API ships as a separate PR.
 
 **Related:** GitHub Issue
 [#1 — Design: curated cross-docket Topic crosswalk for Issue nodes](https://github.com/Eric90403/_ECFS_Dec-26/issues/1)
@@ -116,7 +116,7 @@ separate PRs.
   separate band-plan layer; TV channel boundaries verified against **47 CFR
   § 73.603**.
 
-## Phase 3 — Shared deterministic matcher + one evidence edge
+## Phase 3 — Shared deterministic matcher + one evidence edge — IMPLEMENTED D88
 
 - Shared helper (e.g. `lib/spectrum_match.py`):
   - Loads certified taxonomy terms; builds deterministic matchers for certified
@@ -134,7 +134,7 @@ separate PRs.
   - Metadata mentions (title/description) are a separate togglable channel
     (`method='metadata_mention'`), default off.
 - **One new evidence edge type:**
-  `(:Filing)-[:MENTIONS_SPECTRUM_TERM {mention_id, method, matched_text,
+  `(:Filing)-[:MENTIONS_SPECTRUM_TERM {mention_id, docket, method, matched_text,
   evidence_span, chunk_id, page, confidence, review_status, extractor_version}]->(:SpectrumBand)`.
   - All taxonomy terms (band, block, sub-range) are `SpectrumBand` nodes, so
     one edge type covers every match.
