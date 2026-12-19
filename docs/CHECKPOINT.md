@@ -1,7 +1,7 @@
 # CHECKPOINT — start here
 
-**Written:** 2026-12-15 (UTC) / 2026-12-14 (PST). **Repo:** `/home/eric/_ECFS_`.
-**Active branch:** `master` (North Star Phases A–C + D78 Brave/Firecrawl guardrails + D79 `25-110` + D80/D81 `run_docket_pipeline.py`, `26-263`, `25-168`, `25-306`, & `25-322` V2 enrichment + map-reduce issue extraction + LLM startup ramp + Stella bidirectional-attention fix/re-index + daily radar timer complete).
+**Written:** 2026-12-19 (UTC). **Repo:** `/home/eric/_ECFS_`.
+**Active branch:** `docs/plan-topic-band-crosswalk` (PR: locked Topic/spectrum plan + Phase 0 registry parity; master at `23189ab`).
 **Background jobs:** none running.
 
 This file is the "start here" handoff for a fresh session. It is overwritten at
@@ -32,22 +32,22 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 | P2 — Map-Reduce Issue Extraction, Truncation Guard, LLM Startup Ramp & Full `SB 25-306` V2 Enrichment | `5a35568` | Replaced silent 180k-char truncation in `tools/extract_issues.py` with full-coverage structural-boundary map-reduce + stanceability-based reduce synthesis + `issues_meta.json`/`issue_candidates_map.json`, added `--auto` incomplete-coverage gate pause in `tools/run_docket_pipeline.py`, updated default LLM to `qwen4-35b-a3b-fp8-abliterated` in `lib/config.py`, and added 8-call / 1s process-wide startup ramp in `lib/llm.py`. Onboarded **`SB 25-306`** (Space Modernization, 210-page `FCC-25-69` NPRM = `870,896` chars → `35` Issues [`100%` coverage, `0` warnings], `252/252` party filings [`1` OCR + `3` DOCX salvaged, `1` quarantined; `fcc_25_306_trx` = `8,437` pts], **1,894** Positions [`95.3%` valid, `0` parse errors], **5,753** Arguments, **1,463** Recommendations; `35/35` issues hit; `7` deferred ER candidates). |
 | P2/P3 — Full `MB 25-322` V2 Enrichment & `stella-embeddings` Bidirectional-Attention Fix + `_trx` Re-index | `5a35568` | Patched TRX50 `~/Documents/vllm/stella_server.py` (backup `.bak-20261214`) to restore bidirectional `Qwen2Model` attention (`layer.self_attn.is_causal = False` + `create_bidirectional_mask`; stock `transformers 5.13` causal masks had collapsed `S2P`-prefixed queries to ~0.99 cosine) and restarted `stella-embeddings.service`. Onboarded **`MB 25-322`** (`public_notice_only`, `DA-25-961` = `26,450` chars → `23` Issues [`100%` coverage], `42/42` party filings [`2` DOCX salvaged, `0` quarantined; `fcc_25_322_trx` = `972` pts], **471** Positions [`95.3%` valid, `0` parse errors, `11` repairs improved `9`], **1,226** Arguments, **296** Recommendations; `23/23` issues hit; `1` deferred law-firm candidate). Re-embedded all 6 `_trx` collections (`21,700` points) + refreshed all 5 `issue_vectors.json` caches in the bidirectional vector space. |
 
-## 3. Verified system baseline (2026-12-15)
+## 3. Verified system baseline (2026-12-19)
 
 | Check | Value |
 |---|---|
-| Neo4j v1 core (`tools/sync_doc_counts.py`) | **20,506** Proceedings · **74,948** Standard Filings · **33,263** Filers · **21,577** Documents · **7,807** Rulemakings · **29** Bureaus · **0** Express Filings |
-| Neo4j v2 enrichment (`25-110` + `26-263` + `25-168` + `25-306` + `25-322`) | **143** Issues (`38` + `23` + `24` + `35` + `23`) · **6,880** Positions (`3,825` + `325` + `365` + `1,894` + `471`) · **17,349** Arguments (`9,077` + `608` + `685` + `5,753` + `1,226`) · **3,715** Recommendations (`1,698` + `132` + `126` + `1,463` + `296`) |
+| Neo4j v1 core (`tools/sync_doc_counts.py`) | **20,508** Proceedings · **75,448** Standard Filings · **33,305** Filers · **21,586** Documents · **7,807** Rulemakings · **29** Bureaus · **0** Express Filings |
+| Neo4j v2 enrichment (`16-142`, `22-459`, `25-110`, `25-168`, `25-306`, `25-322`, `25-331`, `26-263`, `26-54`) | **252** Issues · **42,373** Positions · **83,233** Arguments · **9,777** Recommendations (9 enriched dockets) |
 | Qdrant `_trx` collections (bidirectional stella vectors) | `fcc_docs_trx` **3,230** · `fcc_25_110_trx` **7,875** · `fcc_26_263_trx` **473** · `fcc_25_168_trx` **713** · `fcc_25_306_trx` **8,437** · `fcc_25_322_trx` **972** |
 | Neo4j taxonomy & § 2.106 (`P3.A–B`) | **43** SpectrumBands · **1,039** AllocationSlices · **29** RadioServices · **955** AllocationFootnotes (`946` eCFR + `9` FAHF) · **77** RuleParts · **15** Technologies · **11** LicensingPhilosophies · **11** `SUCCEEDED_BY` · **42** `JOINT_MEMBER` · **1,318** `TOUCHES_BAND` · **733** `SIGNALS_PHILOSOPHY` |
-| `tools/validate_graph.py` | **VALIDATION PASSED** (**20/20** invariants green: W1–W3, schema, reconcile, hash, W9–W19) |
-| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **252 passed, 0 failed** |
+| `tools/validate_graph.py` | **VALIDATION PASSED** (**21/21** invariants green: W1–W3, schema, reconcile, hash, W9–W20) |
+| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **254 passed, 0 failed** |
 | Live Research API smoke tests (`tests/test_service.py` on `:8005`) | **7 passed, 0 failed** |
 
 ## 4. Next actions (see `docs/ROADMAP.md` for full details)
 
 1. ~~**Wire daily cron for `tools/radar_digest.py`~~ — DONE (D81, 2026-12-13):** `ecfs-radar-daily.timer` (systemd --user, 06:30 daily, after the 05:30 ETL) runs `tools/radar_daily.sh` → `/mnt/data/_ECFS_/reports/radar-<UTC-date>.md` with a new Priority Docket Watch section covering owner-designated MB 26-263 + 25-168.
-2. **Expand v2 structured policy enrichment (`P2`):** `25-110`, `26-263`, `25-168`, `25-306`, and `25-322` are **LIVE** (`6,880` Positions total); onboard the next priority docket (e.g., `16-142` ATSC 3.0 / `22-459` QRR / `23-65` SCS) via `venv/bin/python tools/run_docket_pipeline.py <docket> --enroll` (human-gated) or `--enroll --auto` (single-command unattended).
+2. **Topic crosswalk + spectrum band/block mentions (D85, locked plan):** see `docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md` — Phase 0 registry parity landed; Phase 1 Topic crosswalk (priority dockets only) and Phases 2–4 certified spectrum vocabulary / deterministic mention evidence / `GET /spectrum/term/{term_id}/filings` follow as separate PRs. Live graph already has Issue spines for 9 enriched dockets (`16-142`, `22-459`, `25-110`, `25-168`, `25-306`, `25-322`, `25-331`, `26-263`, `26-54`; 252 Issues, 42,373 Positions).
 3. **P1.3 rescoped (D78):** bulk Tier 2 scrapes and Tier 3 single-filing individuals cancelled; any future org-only identity top-off uses Brave Search (`--provider brave`) scoped to represented/org filers + `docs/DISPLAY_NAME_CANDIDATES.csv`, preserving the Dec 20 Firecrawl quota for Hermes research.
 4. **P4 — Surgical v3 revival (later):** selectively revive `archive/v3/` resolving directly into v1 `:Filer`.
 

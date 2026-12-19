@@ -39,6 +39,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System map, fetch/ETL discipline, services & timers, validation gates, recovery |
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Node/edge ontology, keying & normalization specs, live counts snapshot, known caveats |
 | [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, temporal lineage (§5.4) |
+| [`docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md`](docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md) | Locked plan (D85) — curated Topic crosswalk (Issue #1) + certified spectrum band/block mention evidence |
 | [`docs/embedding.md`](docs/embedding.md) | Qdrant collections, TRX50 GPU embedding/reranking topology & bidirectional-attention fix (§3B) |
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + D1–D83 milestones) |
 | [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D83`) |

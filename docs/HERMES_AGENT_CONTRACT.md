@@ -54,7 +54,7 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 
 ## 3. Data coverage & known caveats
 
-- **V2 enrichment live for WT `25-110` (D79), MB `26-263` (D80), MB `25-168` (D80/D81), SB `25-306` (D82), and MB `25-322` (D83):**
+- **V2 enrichment live for 9 dockets (D85 registry parity, 2026-12-19):** `16-142`, `22-459`, `25-110`, `25-168`, `25-306`, `25-322`, `25-331`, `26-263`, `26-54` — **252** Issues, **42,373** Positions, **83,233** Arguments, **9,777** Recommendations. Detailed per-docket onboarding notes below cover the original five; `docs/DATA_MODEL.md` holds the live counts snapshot and `dockets.yaml` mirrors the enriched set (`W20`).
   - **`25-110` (*PNT*):** **38** Issues, **3,825** Positions, **9,077**
     verbatim-quoted Arguments, and **1,698** canonical Recommendations across
     **265/269** standard party filings (Qdrant `fcc_25_110_trx` = `7,875` points).

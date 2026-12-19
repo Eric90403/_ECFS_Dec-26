@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import driver, run
 from lib.normalize import is_junk_lawfirm
+from lib.registry import v2_parity_mismatches
 from lib.text_hash import text_hash
 
 FAILURES: list[str] = []
@@ -228,6 +229,18 @@ def main() -> int:
     check("W19 agency-signal-provenance",
           sig_bad == 0,
           f"{sig_bad} TOUCHES_BAND/SIGNALS_PHILOSOPHY edges missing evidence_span or trust metadata")
+
+    # W20: dockets.yaml v2_enriched matches live Issue spines (D85)
+    issue_dockets = {
+        str(r["docket"])
+        for r in run("MATCH (i:Issue) WHERE i.docket IS NOT NULL "
+                     "RETURN DISTINCT i.docket AS docket")
+    }
+    parity = v2_parity_mismatches(issue_dockets)
+    check("W20 v2-enrichment-registry-parity",
+          not parity,
+          "; ".join(parity) if parity else
+          f"{len(issue_dockets)} enriched dockets match dockets.yaml")
 
     print()
     if FAILURES:
