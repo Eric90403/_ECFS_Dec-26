@@ -29,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
 from lib.graph import driver, run
-from lib.taxonomy import band_overlaps_slice, load_all_facets
+from lib.taxonomy import band_overlaps_slice, load_all_facets, term_levels
 from tools.parse_allocation_docs import to_mhz
 
 SUBSTANTIVE_FCC_TYPES = ("R&O", "NPRM", "FNPRM", "NOI", "MO&O / Recon", "PN")
@@ -518,7 +518,9 @@ def load_fr_document_signals(l2_bands: list[dict], abstracts: dict[str, str]) ->
 
 def main() -> int:
     facets = load_all_facets()
-    l2_bands = [t for t in facets["spectrum_bands"]["terms"] if t.get("parent") is not None]
+    terms = facets["spectrum_bands"]["terms"]
+    levels = term_levels(terms)
+    l2_bands = [t for t in terms if levels.get(t.get("id")) == 2]
     fahf_path = config.RAW_ROOT / "allocations" / "parsed" / "allocation_history.jsonl"
     abstracts = _load_fr_abstracts()
 

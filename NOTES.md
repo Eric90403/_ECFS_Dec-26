@@ -1854,6 +1854,39 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
 - **Deferred:** SQL read-model/semantic-layer (PostgreSQL or SQLite only if
   revived) and unmapped non-priority dockets for the Topic crosswalk.
 
+### D87 (2026-12-19) — Phase 2: certified spectrum band/block taxonomy (inline Level-3 children)
+
+- **One taxonomic layer, no ULS/band-plan layer:** `taxonomy/spectrum_bands.yaml`
+  bumped to v1.1 with inline child entries under existing parent bands;
+  `SpectrumBand` node layer extended with `level` (1/2/3), `term_kind`
+  (`macro_range`/`band`/`sub_band`/`block`), `block_label`,
+  `allocations_2_106_slices`, `us_table_footnotes`, `review_notes`,
+  `taxonomy_version`. No licenses/call signs/auctions/ownership/lease/holder
+  fields; no new fetch path.
+- **TV 470–608 MHz sub-bands:** `uhf-tv-tband-470-512` (T-Band; synonyms incl.
+  Channels 14–20; NG66/NG149) and `uhf-tv-broadcast-512-608` (Channels 21–36;
+  NG5/NG14/NG115/NG149) under `uhf-tv-470-608`; channel boundaries verified
+  against 47 CFR § 73.603. Ch 37 (`608–614`) and 600 MHz (`614–698`) stay
+  outside the parent.
+- **Docket 26-54 terms:** `band-sdars-2320-2345` (non-Federal Broadcasting-
+  Satellite slice, US327) and `band-wcs-2305-2360` parent with WCS blocks
+  `wcs-a-block-2305-2310-2350-2355`,
+  `wcs-b-block-2310-2315-2355-2360`, `wcs-c-block-2315-2320`,
+  `wcs-d-block-2345-2350`. Paired A/B sub-ranges and unpaired C/D ranges
+  verified against 47 CFR § 27.5(a) (A: 2305–2310 / 2350–2355; B: 2310–2315 /
+  2355–2360; C: 2315–2320; D: 2345–2350); US97/US100 footnotes from cached
+  § 2.106 slices.
+- **Validator/loader:** `lib/taxonomy.py` supports depth ≤ 3 (`term_levels`),
+  validates block metadata and source-list fields, checks zero pairwise
+  overlap only at Level 2, child containment in parent ranges, and sibling
+  non-overlap. `load/load_taxonomy.py` computes levels, stores block/source
+  fields, links `HAS_SLICE` for all non-root terms (Level-2+). `load_agency_signals`
+  continues to match Level-2 bands only.
+- **Live load:** `load/load_taxonomy.py` → 51 `SpectrumBand` (5 macro + 40
+  Level-2 + 6 Level-3), 1,039 slices, 342 `HAS_SLICE`, 57 `BROADER_THAN`.
+  `tools/validate_graph.py` 22/22 (W15 now checks Level-2+ bounds/slices);
+  offline tests `266 passed` (tracked).
+
 ### D86 (2026-12-19) — Phase 1: curated cross-docket Topic crosswalk for Issue nodes (Issue #1)
 
 - **Artifacts:** `taxonomy/policy_topics.yaml` — certified vocabulary (4

@@ -96,11 +96,14 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
   SBC/AT&T, NTCA, Scripps, CTA/CEA). Prolific individual commenters (e.g.
   RF-health filers) still appear in raw filing counts — weight multi-docket
   organizations and represented parties (`REPRESENTED_BY`) accordingly.
-- **Certified taxonomy & 47 CFR § 2.106 allocations (P3.A / D75):** `43`
-  `SpectrumBand`, `1,039` Federal/Non-Federal `AllocationSlice`, `29`
+- **Certified taxonomy & 47 CFR § 2.106 allocations (P3.A / D75, D87): `51`
+  `SpectrumBand`** (`5` macro, `40` Level-2, `6` Level-3 sub-bands/blocks),
+  `1,039` Federal/Non-Federal `AllocationSlice`, `29`
   `RadioService`, `955` `AllocationFootnote` (`946` current eCFR + `9` historical
   `fahf.docx`), `77` `RulePart`, `15` `Technology`, and `11`
-  `LicensingPhilosophy` nodes are live and pinned by `W14–W16`.
+  `LicensingPhilosophy` nodes are live and pinned by `W14–W16`. Level-3 inline
+  children include 470–608 MHz `T-Band`/`512–608` TV sub-bands and Docket
+  26-54 SDARS/WCS blocks (`band-sdars-2320-2345`, WCS A/B/C/D blocks).
 - **Temporal corporate lineage & FCC agency signals (P3.B / D76):** `11`
   certified `SUCCEEDED_BY` M&A edges (`Sprint→T-Mobile`, `Tribune→Nexstar`,
   `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,318` `TOUCHES_BAND` and

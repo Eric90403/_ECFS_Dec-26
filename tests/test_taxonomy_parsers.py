@@ -9,6 +9,7 @@ from lib.taxonomy import (
     FRDocTypeCrosswalk,
     band_overlaps_slice,
     load_all_facets,
+    term_levels,
     validate_taxonomy,
 )
 from fetch.fetch_ecfr_allocations import (
@@ -192,7 +193,9 @@ def test_live_fcctable_and_fahf_docx_spotchecks():
     assert ("MOBILE-SATELLITE", "secondary") in svcs_600
 
     # Every certified Level-2 SpectrumBand must match >=1 parsed § 2.106 slice
-    l2_bands = [b for b in load_all_facets()["spectrum_bands"]["terms"] if b.get("parent") is not None]
+    terms = load_all_facets()["spectrum_bands"]["terms"]
+    levels = term_levels(terms)
+    l2_bands = [b for b in terms if levels.get(b.get("id")) == 2]
     for b in l2_bands:
         hits = [s for s in slices if s["min_mhz"] is not None and band_overlaps_slice(b, s["min_mhz"], s["max_mhz"])]
         assert hits, f"Level-2 band {b['id']} matched 0 § 2.106 slices"

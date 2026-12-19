@@ -67,9 +67,11 @@ VALID_LABELS: dict[str, set[str]] = {
         "chunk_id", "extractor", "model", "extractor_version", "timestamp",
     },
     "SpectrumBand": {
-        "band_id", "preferred_label", "level", "min_mhz", "max_mhz",
-        "sub_ranges_json", "synonyms", "scope_note", "does_not_include",
-        "status", "priority", "ntia_review", "cfr_parts", "taxonomy_version",
+        "band_id", "preferred_label", "level", "term_kind", "block_label",
+        "min_mhz", "max_mhz", "sub_ranges_json", "synonyms", "scope_note",
+        "does_not_include", "status", "priority", "ntia_review", "cfr_parts",
+        "allocations_2_106_slices", "us_table_footnotes", "review_notes",
+        "taxonomy_version",
     },
     "AllocationSlice": {
         "slice_id", "table", "shared_us_cell", "band_label", "min_mhz",

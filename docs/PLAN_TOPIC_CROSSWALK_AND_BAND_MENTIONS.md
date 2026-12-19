@@ -1,7 +1,8 @@
 # Plan — Curated Topic Crosswalk (Issue #1) & Spectrum Band/Block Mention Evidence
 
 **Status:** Locked design (2026-12-19). Phase 0 shipped in PR #3; **Phase 1
-implemented (D86)** — remaining phases ship as separate PRs.
+implemented (D86)**; **Phase 2 implemented (D87)** — remaining phases ship as
+separate PRs.
 
 **Related:** GitHub Issue
 [#1 — Design: curated cross-docket Topic crosswalk for Issue nodes](https://github.com/Eric90403/_ECFS_Dec-26/issues/1)
@@ -82,7 +83,7 @@ implemented (D86)** — remaining phases ship as separate PRs.
 - Saved Cypher template + OBQC allowlist entry + tests + docs
   (`DATA_MODEL.md`, `HERMES_AGENT_CONTRACT.md`).
 
-## Phase 2 — Spectrum band/block taxonomy (bands + blocks inline)
+## Phase 2 — Spectrum band/block taxonomy (bands + blocks inline) — IMPLEMENTED D87
 
 - **Single file / single validated load path:** extend
   `taxonomy/spectrum_bands.yaml` with inline child entries for bands, blocks,
@@ -105,11 +106,15 @@ implemented (D86)** — remaining phases ship as separate PRs.
     Ch 37) and `band-600mhz` (614–698 / 600 MHz).
 - **Docket 26-54 example terms:**
   - `band-sdars-2320-2345` (SDARS 2320–2345 MHz).
-  - `wcs-a-block-2305-2315`, `wcs-c-block-2315-2320`,
-    `wcs-d-block-2345-2350`, `wcs-b-block-2350-2360` as certified blocks
-    grounded in § 2.106 / Part 27 definitions.
+  - `band-wcs-2305-2360` parent + `wcs-a-block-2305-2310-2350-2355`,
+    `wcs-b-block-2310-2315-2355-2360`, `wcs-c-block-2315-2320`,
+    `wcs-d-block-2345-2350` as certified blocks grounded in § 2.106 / Part 27
+    definitions. Exact paired ranges verified against **47 CFR § 27.5(a)**:
+    Block A `2305–2310 / 2350–2355 MHz`, Block B `2310–2315 / 2355–2360 MHz`,
+    Block C `2315–2320 MHz`, Block D `2345–2350 MHz`.
 - Channel references (`Ch 14–20`, `Ch 21–36`) are certified aliases only — no
-  separate band-plan layer.
+  separate band-plan layer; TV channel boundaries verified against **47 CFR
+  § 73.603**.
 
 ## Phase 3 — Shared deterministic matcher + one evidence edge
 
@@ -158,6 +163,7 @@ implemented (D86)** — remaining phases ship as separate PRs.
   - `/spectrum/term/uhf-tv-470-608/filings?since=2025-12-19`
   - `/spectrum/term/uhf-tv-tband-470-512/filings?since=2025-12-19`
   - `/spectrum/term/wcs-c-block-2315-2320/filings?since=2025-12-19&until=2026-12-19`
+  - `/spectrum/term/wcs-a-block-2305-2310-2350-2355/filings?since=2025-12-19`
   - `/spectrum/term/band-sdars-2320-2345/filings?since=2025-12-19`
   - `/spectrum/term/uhf-tv-470-608/filings?since=2025-12-19&include_metadata=true`
 - Saved Cypher template + OBQC allowlist + tests + docs.
