@@ -1827,6 +1827,33 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
 - **Verified:** `tests/test_run_docket_pipeline.py` +
   `tests/test_extract_positions.py` (`17 passed`).
 
+### D85 (2026-12-19) — Locked Topic crosswalk + spectrum band/block mention plan; registry `v2_enriched` parity (W20)
+
+- **Locked design:** `docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md`
+  (GitHub Issue #1). Two orthogonal axes: curated `Topic` over local `Issue`
+  nodes (priority/enriched dockets only) and certified `SpectrumBand` terms
+  with deterministic `Filing` mention evidence (processed dockets).
+- **Scope guardrails:** bands and blocks are one taxonomy layer with inline
+  child entries in `taxonomy/spectrum_bands.yaml` (no separate band-plan
+  layer); **no ULS data** (no licenses, call signs, auctions, ownership/lease/
+  block-holder data); § 2.106 U.S. Table definitions sourced only from cached
+  eCFR/fcctable artifacts (no new fetch path).
+- **Deterministic mention path:** one shared matching helper (aliases + numeric
+  MHz/GHz ranges + certified channel aliases, ambiguity guards) used by both
+  extraction (`tools/extract_band_mentions.py`, backfill + incremental hook) and
+  the term-generic API `GET /spectrum/term/{term_id}/filings` (no separate
+  `/band/{band_id}/filings`; metadata mentions separate/togglable; one evidence
+  edge type `MENTIONS_SPECTRUM_TERM` with method/span/provenance/confidence).
+- **Phase 0 shipped with the plan PR:** `dockets.yaml` registry aligned to live
+  `Issue` spines (`25-306` and pending live additions `16-142`, `22-459`,
+  `26-54`); `lib/registry.py` + `tools/validate_graph.py` **W20**
+  `v2-enrichment-registry-parity` (`v2_enriched: true` iff docket has `Issue`
+  nodes); offline tests `tests/test_registry_parity.py`; stale counts refreshed
+  in docs (live: 9 enriched dockets, `252` Issues, `42,373` Positions,
+  `83,233` Arguments, `9,777` Recommendations).
+- **Deferred:** SQL read-model/semantic-layer (PostgreSQL or SQLite only if
+  revived) and unmapped non-priority dockets for the Topic crosswalk.
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

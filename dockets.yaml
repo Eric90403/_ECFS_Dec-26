@@ -8,7 +8,7 @@ dockets:
     bureau: MB
     title: 2022 Quadrennial Regulatory Review
     daily_sync: true
-    v2_enriched: false
+    v2_enriched: true
   26-263:
     bureau: MB
     title: 5G Broadcast Television
@@ -22,7 +22,7 @@ dockets:
       Low Power Television Stations
   25-306:
     daily_sync: true
-    v2_enriched: false
+    v2_enriched: true
     bureau: SB
     title: Space Modernization for the 21st Century
   25-322:
@@ -38,3 +38,15 @@ dockets:
     title: MEDIA BUREAU ESTABLISHES PLEADING CYCLE FOR APPLICATIONS TO TRANSFER CONTROL
       OF TEGNA INC. TO NEXSTAR MEDIA INC. AND PERMIT-BUT-DISCLOSE EX PARTE STATUS
       FOR THE PROCEEDING
+  16-142:
+    daily_sync: true
+    v2_enriched: true
+    bureau: GN
+    title: Media Bureau Seeks Comment on Joint Petition for Rulemaking of APTS, AWARN
+      Alliance, CTA, and NAB Seeking to Authorize Permissive Use of The ?Next Generation
+      TV? Broadcast Television Standard
+  26-54:
+    daily_sync: true
+    v2_enriched: true
+    bureau: SB
+    title: Spectrum Abundance for Weird Space Stuff
