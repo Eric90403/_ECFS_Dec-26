@@ -45,7 +45,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D83`) |
 | [`dockets.yaml`](dockets.yaml) | Declarative registry of daily-synced and V2-enriched dockets (`D80`) |
 | [`taxonomy/`](taxonomy/) | Certified v1.0 cross-docket YAML taxonomy (`fr_doc_types`, `spectrum_bands`, `services_technologies`, `licensing_philosophy`, `corporate_lineage`) |
-| [`queries/`](queries/) | 18 saved Cypher queries (v1 metadata, v2 positions/issues, longitudinal Filer & FCC band trajectories) |
+| [`queries/`](queries/) | 19 saved Cypher queries (v1 metadata, v2 positions/issues/Topic crosswalk, longitudinal Filer & FCC band trajectories) |
 | [`archive/v3/README.md`](archive/v3/README.md) | Archived v3 deep-graph pipeline, `sandbox/`, and revival notes |
 
 ## Repository & storage layout
@@ -55,7 +55,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed`, `taxonomy`, `obqc`, `brave_search`, `anchor_docs`, `manifest`, `pipeline_state` |
 | `taxonomy/` | Human- & Hermes-governed certified YAML vocabularies + `REVIEW_PROTOCOL.md` |
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
-| `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
+| `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_topics.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
 | `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
 | `tests/` | Automated test suite (`252` offline unit/regression tests + live `:8005` & loader suites) |
 | `archive/v3/` | Quarantined v3 deep-graph pipeline, early `load_doc_graph.py`, `sandbox/`, and triage reports |

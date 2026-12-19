@@ -1854,6 +1854,32 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
 - **Deferred:** SQL read-model/semantic-layer (PostgreSQL or SQLite only if
   revived) and unmapped non-priority dockets for the Topic crosswalk.
 
+### D86 (2026-12-19) — Phase 1: curated cross-docket Topic crosswalk for Issue nodes (Issue #1)
+
+- **Artifacts:** `taxonomy/policy_topics.yaml` — certified vocabulary (4
+  topics: `video-market-structure` parent of `mvpd-bargaining-leverage`,
+  `mvpd-carriage-requirements`, `affiliate-network-relationship`, max depth 2);
+  `taxonomy/issue_topic_map.yaml` — 6 owner-certified mappings over 5
+  priority-docket Issues (`25-331:I07`, `25-168:I14`, `25-322:I02/I04/I11`,
+  incl. dual-topic `25-322:I11` intersection), no fuzzy auto-assignment.
+- **Validation/loader:** `lib/topics.py` validates map shape (required fields,
+  topic refs, fixed `match` enum, confidence bounds, duplicate pairs, ≤1
+  primary per Issue, reviewer/date), optional issue-id check, and coverage
+  report; `load/load_topics.py` creates `:Topic` + `BROADER_THAN` and
+  `(:Issue)-[:MAPS_TO_TOPIC {match,primary,confidence,rationale,method:'curated',
+  review_status,taxonomy_version,reviewed_by,reviewed_at}]->(:Topic)`,
+  refuses uncertified artifacts unless `--allow-draft`, fails loud on unknown
+  issue IDs, and reconciles stale curated edges. Local Issue/Position/evidence
+  links untouched.
+- **API/query/validation:** `GET /topic/{topic_id}/positions` (expands
+  descendant topics, groups issues by docket with mapping rationale and nested
+  positions/filings/filers), `queries/17-topic-crosswalk.cypher`, OBQC
+  `Topic`/`MAPS_TO_TOPIC`/`BROADER_THAN`, `tools/validate_graph.py` W21
+  (provenance/duplicate/single-primary; W14 now includes Topic).
+- **Live load:** 4 `Topic` nodes, 6 `MAPS_TO_TOPIC` edges, 5/252 Issues mapped
+  (247 explicitly unmapped; non-priority dockets deferred). Offline tests
+  `261 passed`; `validate_graph.py` `22/22` (W1–W21).
+
 ## Probe raw cache
 
 `/mnt/data/_ECFS_/raw/probe/2026-11-28/` — every probe response saved verbatim

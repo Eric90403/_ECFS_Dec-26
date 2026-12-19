@@ -1,7 +1,7 @@
 # Plan — Curated Topic Crosswalk (Issue #1) & Spectrum Band/Block Mention Evidence
 
-**Status:** Locked design (2026-12-19). Implementation phases below are separate PRs
-unless noted; this document plus Phase 0 ship in the first PR.
+**Status:** Locked design (2026-12-19). Phase 0 shipped in PR #3; **Phase 1
+implemented (D86)** — remaining phases ship as separate PRs.
 
 **Related:** GitHub Issue
 [#1 — Design: curated cross-docket Topic crosswalk for Issue nodes](https://github.com/Eric90403/_ECFS_Dec-26/issues/1)
@@ -47,7 +47,7 @@ unless noted; this document plus Phase 0 ship in the first PR.
   dockets, 252 Issues, 42,373 Positions, 83,233 Arguments, 9,777
   Recommendations) and record the decision in `NOTES.md`.
 
-## Phase 1 — Issue #1 Topic crosswalk (priority dockets only)
+## Phase 1 — Issue #1 Topic crosswalk (priority dockets only) — IMPLEMENTED D86
 
 ### Artifacts
 - `taxonomy/policy_topics.yaml` — certified controlled vocabulary with the

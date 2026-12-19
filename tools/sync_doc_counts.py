@@ -20,14 +20,14 @@ END = "<!--END:COUNTS-->"
 
 LABELS = ["Proceeding", "Filing", "Filer", "Document", "Rulemaking",
           "RuleSection", "RulePart", "Statute", "Campaign", "Bureau", "Issue",
-          "Position", "Recommendation", "Argument", "SpectrumBand",
+          "Topic", "Position", "Recommendation", "Argument", "SpectrumBand",
           "AllocationSlice", "RadioService", "AllocationFootnote",
           "Technology", "LicensingPhilosophy", "Experiment"]
 EDGES = ["FILED_IN", "FILED_BY", "REPRESENTED_BY", "SUBMITTED_IN",
          "ADMINISTERED_BY", "JOINT_MEMBER",
          "COMPRISES", "IN_PROCEEDING", "CITES", "AMENDED_BY", "REVIEW_PAIR",
          "ESTABLISHED_BY", "HAS_POSITION", "TAKES_POSITION", "ON_ISSUE",
-         "HAS_ARGUMENT", "PROPOSES", "DISCUSSES", "DUPLICATE_OF",
+         "MAPS_TO_TOPIC", "HAS_ARGUMENT", "PROPOSES", "DISCUSSES", "DUPLICATE_OF",
          "BROADER_THAN", "HAS_SLICE", "ALLOCATED_TO", "HAS_FOOTNOTE",
          "GOVERNED_BY_PART", "MAPS_TO_SERVICE", "IN_PART",
          "SUCCEEDED_BY", "AMENDS_ALLOCATION_FOOTNOTE",

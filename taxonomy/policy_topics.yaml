@@ -1,0 +1,64 @@
+# Curated cross-docket Policy Topic vocabulary (D86 / GitHub Issue #1).
+# Same governance contract as other taxonomy facets: id, preferred_label,
+# parent, synonyms, scope_note, does_not_include, status; max depth <= 3.
+# Topic nodes are curated concepts over docket-local Issue nodes; they never
+# replace or merge local Issues (evidence anchors remain intact).
+version: "1.0"
+facet: policy_topics
+certification_status: certified
+owner: Eric
+last_updated: "2026-12-19"
+
+terms:
+  - id: video-market-structure
+    preferred_label: "Video Market Structure & Distribution"
+    parent: null
+    synonyms:
+      - "MVPD market"
+      - "video programming distribution"
+      - "program carriage"
+      - "video marketplace competition"
+    scope_note: "Bargaining, carriage, distribution, and market-power questions involving broadcasters, programmers, and MVPDs."
+    does_not_include: "Spectrum allocation or technical transmission standards."
+    status: certified
+    review_notes: "Top-level Topic for video distribution, MVPD, and network-affiliate crosswalk questions. Certified 2026-12-16."
+
+  - id: mvpd-bargaining-leverage
+    preferred_label: "MVPD Bargaining Leverage & Retransmission Consent"
+    parent: video-market-structure
+    synonyms:
+      - "MVPD bargaining"
+      - "retransmission consent pricing"
+      - "carriage negotiating leverage"
+      - "retransmission consent leverage"
+    scope_note: "Questions about whether a transaction, rule, or conduct changes MVPD/programmer bargaining power or retransmission-consent outcomes."
+    does_not_include: "Engineering mandates on MVPD infrastructure or broadcast carriage eligibility."
+    status: certified
+    review_notes: "Mapped to MVPD bargaining/retransmission-consent issues (e.g., 25-331:I07). Certified 2026-12-16."
+
+  - id: mvpd-carriage-requirements
+    preferred_label: "MVPD Carriage Requirements & Infrastructure Mandates"
+    parent: video-market-structure
+    synonyms:
+      - "MVPD infrastructure mandates"
+      - "MVPD carriage obligations"
+      - "receiver mandates"
+      - "MVPD technical requirements"
+    scope_note: "Regulatory, technical, or operational requirements affecting how MVPDs receive, carry, or deliver broadcast signals, including infrastructure and receiver obligations."
+    does_not_include: "Bargaining power or retransmission-consent pricing questions, except where a carriage mandate directly changes negotiating leverage."
+    status: certified
+    review_notes: "Mapped to specific MVPD infrastructure/receiver mandate issues (e.g., 25-168:I14). Certified 2026-12-16."
+
+  - id: affiliate-network-relationship
+    preferred_label: "Affiliate-Network Relationship"
+    parent: video-market-structure
+    synonyms:
+      - "network/affiliate relationship"
+      - "affiliate-network relationship"
+      - "affiliation agreements"
+      - "network-affiliate bargaining"
+      - "affiliate independence"
+    scope_note: "The contractual and bargaining relationship between national broadcast networks and their local affiliates, including affiliation agreements, control over programming decisions, and relative negotiating power."
+    does_not_include: "MVPD retransmission-consent bargaining with broadcasters, except where affiliation terms restrict an affiliate's direct negotiation with MVPDs/VPDs."
+    status: certified
+    review_notes: "Mapped to 25-322 network/affiliate relationship issues. Certified 2026-12-16."

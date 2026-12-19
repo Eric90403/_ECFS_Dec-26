@@ -45,6 +45,13 @@ def test_coalition():
     assert d["seed"] == "MICROSOFT"
     assert any("GOOGLE" in str(m) for m in d["community"] + [str(x) for x in d.get("pagerank", [])]) or d["community"]
 
+def test_topic_positions():
+    d = get("/topic/affiliate-network-relationship/positions")
+    assert d["topic"]["topic_id"] == "affiliate-network-relationship"
+    issue_ids = {i["issue_id"] for i in d["issues"]}
+    assert {"25-322:I02", "25-322:I04", "25-322:I11"} <= issue_ids
+    assert d["summary"]["issues"] == 3
+
 def test_404s():
     for path in ["/docket/99-999/dossier", "/filer/ZZZZNOPE/profile", "/rule/99.9999/history"]:
         try:
