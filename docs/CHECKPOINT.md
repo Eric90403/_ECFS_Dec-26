@@ -1,7 +1,7 @@
 # CHECKPOINT — start here
 
 **Written:** 2026-12-19 (UTC). **Repo:** `/home/eric/_ECFS_`.
-**Active branch:** `feat/p1-topic-crosswalk` (Phase 1 Topic crosswalk, D86; master at `4053b60`).
+**Active branch:** `feat/p2-spectrum-bands-blocks` (Phase 2 spectrum band/block taxonomy, D87; master at `5a70869`).
 **Background jobs:** none running.
 
 This file is the "start here" handoff for a fresh session. It is overwritten at
@@ -39,15 +39,15 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 | Neo4j v1 core (`tools/sync_doc_counts.py`) | **20,508** Proceedings · **75,448** Standard Filings · **33,305** Filers · **21,586** Documents · **7,807** Rulemakings · **29** Bureaus · **0** Express Filings |
 | Neo4j v2 enrichment (`16-142`, `22-459`, `25-110`, `25-168`, `25-306`, `25-322`, `25-331`, `26-263`, `26-54`) | **252** Issues · **42,373** Positions · **83,233** Arguments · **9,777** Recommendations (9 enriched dockets) |
 | Qdrant `_trx` collections (bidirectional stella vectors) | `fcc_docs_trx` **3,230** · `fcc_25_110_trx` **7,875** · `fcc_26_263_trx` **473** · `fcc_25_168_trx` **713** · `fcc_25_306_trx` **8,437** · `fcc_25_322_trx` **972** |
-| Neo4j taxonomy & § 2.106 (`P3.A–B`) | **43** SpectrumBands · **1,039** AllocationSlices · **29** RadioServices · **955** AllocationFootnotes (`946` eCFR + `9` FAHF) · **77** RuleParts · **15** Technologies · **11** LicensingPhilosophies · **11** `SUCCEEDED_BY` · **42** `JOINT_MEMBER` · **1,318** `TOUCHES_BAND` · **733** `SIGNALS_PHILOSOPHY` |
+| Neo4j taxonomy & § 2.106 (`P3.A–B`, D87) | **51** SpectrumBands (`5` macro + `40` Level-2 + `6` Level-3 sub-bands/blocks) · **1,039** AllocationSlices · **29** RadioServices · **955** AllocationFootnotes (`946` eCFR + `9` FAHF) · **77** RuleParts · **15** Technologies · **11** LicensingPhilosophies · **342** `HAS_SLICE` · **11** `SUCCEEDED_BY` · **42** `JOINT_MEMBER` · **1,318** `TOUCHES_BAND` · **733** `SIGNALS_PHILOSOPHY` |
 | `tools/validate_graph.py` | **VALIDATION PASSED** (**22/22** invariants green: W1–W3, schema, reconcile, hash, W9–W21) |
-| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **261 passed, 0 failed** |
+| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **266 passed, 0 failed** |
 | Live Research API smoke tests (`tests/test_service.py` on `:8005`) | **8 passed, 0 failed** |
 
 ## 4. Next actions (see `docs/ROADMAP.md` for full details)
 
 1. ~~**Wire daily cron for `tools/radar_digest.py`~~ — DONE (D81, 2026-12-13):** `ecfs-radar-daily.timer` (systemd --user, 06:30 daily, after the 05:30 ETL) runs `tools/radar_daily.sh` → `/mnt/data/_ECFS_/reports/radar-<UTC-date>.md` with a new Priority Docket Watch section covering owner-designated MB 26-263 + 25-168.
-2. **Topic crosswalk + spectrum band/block mentions (D85/D86):** see `docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md`. Phase 0 registry parity landed (PR #3); **Phase 1 Topic crosswalk landed** (`taxonomy/policy_topics.yaml` 4 topics + `taxonomy/issue_topic_map.yaml` 6 curated mappings over 5 priority-docket issues; `load/load_topics.py`; `GET /topic/{topic_id}/positions`; `queries/17-topic-crosswalk.cypher`; W21). Next: Phases 2–4 certified spectrum bands/blocks vocabulary, deterministic `MENTIONS_SPECTRUM_TERM` evidence, and `GET /spectrum/term/{term_id}/filings`.
+2. **Topic crosswalk + spectrum band/block mentions (D85/D86/D87):** see `docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md`. Phase 0 registry parity landed (PR #3); Phase 1 Topic crosswalk landed (PR #4); **Phase 2 spectrum taxonomy landed** — `taxonomy/spectrum_bands.yaml` v1.1 adds Level-3 inline sub-bands/blocks (`uhf-tv-tband-470-512`, `uhf-tv-broadcast-512-608`, `band-sdars-2320-2345`, `band-wcs-2305-2360` + WCS A/B/C/D blocks), loader/validator depth-3 + block metadata + all-level slice coverage (W15), live graph 51 SpectrumBands / 342 `HAS_SLICE`. Next: Phase 3 shared deterministic matcher + `MENTIONS_SPECTRUM_TERM` evidence extraction.
 3. **P1.3 rescoped (D78):** bulk Tier 2 scrapes and Tier 3 single-filing individuals cancelled; any future org-only identity top-off uses Brave Search (`--provider brave`) scoped to represented/org filers + `docs/DISPLAY_NAME_CANDIDATES.csv`, preserving the Dec 20 Firecrawl quota for Hermes research.
 4. **P4 — Surgical v3 revival (later):** selectively revive `archive/v3/` resolving directly into v1 `:Filer`.
 

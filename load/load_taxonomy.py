@@ -2,7 +2,7 @@
 
 Loads:
   1. Certified YAML taxonomy facets (`taxonomy/*.yaml`):
-     - :SpectrumBand (Level 1 macro ranges + Level 2 commercial/broadcast/NTIA bands)
+     - :SpectrumBand (Level 1 macro ranges + Level 2 bands + Level 3 sub-bands/blocks)
      - :Technology (Services & Technologies + MAPS_TO_SERVICE -> :RadioService)
      - :LicensingPhilosophy (policy-shift tags)
      - W6 FR crosswalk dual properties on :Document {doc_source:'fr'} (raw doc_type untouched)
@@ -12,7 +12,7 @@ Loads:
   3. FCC OET § 2.106 Table (`us_allocations_2_106.jsonl`):
      - :AllocationSlice (1,039 Federal & Non-Federal band slices)
      - :RadioService (29 canonical ITU/FCC § 2.106 services)
-     - (:SpectrumBand {level:2})-[:HAS_SLICE]->(:AllocationSlice) via sub_ranges-aware overlap
+     - (:SpectrumBand {level:>=2})-[:HAS_SLICE]->(:AllocationSlice) via sub_ranges-aware overlap
      - (:AllocationSlice)-[:ALLOCATED_TO {status, qualifier, footnotes}]->(:RadioService)
      - (:AllocationSlice)-[:HAS_FOOTNOTE]->(:AllocationFootnote)
      - (:AllocationSlice)-[:GOVERNED_BY_PART]->(:RulePart)
@@ -34,6 +34,7 @@ from lib.taxonomy import (
     TAXONOMY_DIR,
     band_overlaps_slice,
     load_all_facets,
+    term_levels,
     validate_taxonomy,
 )
 
@@ -118,18 +119,21 @@ def load_footnotes(ecfr_dir: Path) -> int:
     return len(rows)
 
 
-def load_spectrum_bands(facet_data: dict) -> int:
+def spectrum_band_rows(facet_data: dict) -> list[dict]:
+    """Build normalized SpectrumBand rows (including inline level-3 children)."""
     ver = str(facet_data.get("version", "1.0"))
     terms = facet_data["terms"]
+    levels = term_levels(terms)
     rows = []
-    parent_edges = []
-    part_edges = []
     for t in terms:
-        level = 1 if t.get("parent") is None else 2
+        level = levels.get(t["id"], 1)
+        default_kind = "macro_range" if level == 1 else ("band" if level == 2 else "sub_band")
         rows.append({
             "band_id": t["id"],
             "preferred_label": t["preferred_label"],
             "level": level,
+            "term_kind": t.get("term_kind") or default_kind,
+            "block_label": t.get("block_label"),
             "min_mhz": float(t["min_mhz"]),
             "max_mhz": float(t["max_mhz"]) if t.get("max_mhz") is not None else None,
             "sub_ranges_json": json.dumps(t["sub_ranges"]) if t.get("sub_ranges") else None,
@@ -140,8 +144,24 @@ def load_spectrum_bands(facet_data: dict) -> int:
             "priority": t.get("priority"),
             "ntia_review": bool(t.get("ntia_review", False)),
             "cfr_parts": [str(p) for p in (t.get("cfr_parts") or [])],
+            "allocations_2_106_slices": [
+                str(x) for x in (t.get("allocations_2_106_slices") or [])
+            ],
+            "us_table_footnotes": [
+                str(x) for x in (t.get("us_table_footnotes") or [])
+            ],
+            "review_notes": t.get("review_notes"),
             "taxonomy_version": ver,
         })
+    return rows
+
+
+def load_spectrum_bands(facet_data: dict) -> int:
+    terms = facet_data["terms"]
+    rows = spectrum_band_rows(facet_data)
+    parent_edges = []
+    part_edges = []
+    for t in terms:
         if t.get("parent"):
             parent_edges.append({"parent": t["parent"], "child": t["id"]})
         for p in t.get("cfr_parts") or []:
@@ -155,6 +175,8 @@ def load_spectrum_bands(facet_data: dict) -> int:
                 MERGE (b:SpectrumBand {band_id: row.band_id})
                 SET b.preferred_label = row.preferred_label,
                     b.level = row.level,
+                    b.term_kind = row.term_kind,
+                    b.block_label = row.block_label,
                     b.min_mhz = row.min_mhz,
                     b.max_mhz = row.max_mhz,
                     b.sub_ranges_json = row.sub_ranges_json,
@@ -165,6 +187,9 @@ def load_spectrum_bands(facet_data: dict) -> int:
                     b.priority = row.priority,
                     b.ntia_review = row.ntia_review,
                     b.cfr_parts = row.cfr_parts,
+                    b.allocations_2_106_slices = row.allocations_2_106_slices,
+                    b.us_table_footnotes = row.us_table_footnotes,
+                    b.review_notes = row.review_notes,
                     b.taxonomy_version = row.taxonomy_version
                 """,
                 rows=rows,
@@ -195,7 +220,7 @@ def load_spectrum_bands(facet_data: dict) -> int:
 
 def load_allocation_slices(slices_path: Path, band_terms: list[dict]) -> tuple[int, int]:
     slices = [json.loads(l) for l in slices_path.open(encoding="utf-8")]
-    l2_bands = [t for t in band_terms if t.get("parent") is not None]
+    linked_bands = [t for t in band_terms if t.get("parent") is not None]
 
     # Deduplicate slice_id deterministically (append page if duplicate boundary appears)
     seen_ids: dict[str, int] = {}
@@ -241,7 +266,7 @@ def load_allocation_slices(slices_path: Path, band_terms: list[dict]) -> tuple[i
                 "label": rp.get("label"),
             })
         if s["min_mhz"] is not None:
-            for b in l2_bands:
+            for b in linked_bands:
                 if band_overlaps_slice(b, s["min_mhz"], s["max_mhz"]):
                     band_slice_edges.append({"band_id": b["id"], "slice_id": sid})
 
@@ -524,7 +549,7 @@ def main() -> int:
         f"  RulePart            : {n_rp}\n"
         f"  AllocationFootnote  : {n_fn}\n"
         f"  SpectrumBand        : {n_sb}\n"
-        f"  AllocationSlice     : {n_sl} ({n_bs} HAS_SLICE links to Level-2 bands)\n"
+        f"  AllocationSlice     : {n_sl} ({n_bs} HAS_SLICE links to Level-2+ bands/blocks)\n"
         f"  Technology          : {n_te}\n"
         f"  LicensingPhilosophy : {n_lp}\n"
         f"  W6 FR Documents     : {n_w6} tagged with fcc_doc_type"

@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 import yaml
 
-from lib.taxonomy import load_all_facets
+from lib.taxonomy import load_all_facets, term_levels
 from load.load_agency_signals import extract_band_matches, extract_philosophy_signals
 
 
@@ -24,7 +24,9 @@ def test_corporate_lineage_yaml_is_valid():
 
 
 def test_extract_band_matches_respects_sub_ranges():
-    l2 = [t for t in load_all_facets()["spectrum_bands"]["terms"] if t.get("parent") is not None]
+    terms = load_all_facets()["spectrum_bands"]["terms"]
+    levels = term_levels(terms)
+    l2 = [t for t in terms if levels.get(t.get("id")) == 2]
 
     # UHF TV 470-608 MHz
     uhf = {m["band_id"] for m in extract_band_matches("Preservation of One Vacant Channel in the 470-608 MHz UHF Television Band", l2)}

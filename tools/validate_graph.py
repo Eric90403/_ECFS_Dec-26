@@ -174,9 +174,9 @@ def main() -> int:
           tax_bad == 0 and deep_tax == 0,
           f"{tax_bad} uncertified/incomplete taxonomy nodes, {deep_tax} chains >3 levels")
 
-    # W15: every Level-2 SpectrumBand has valid MHz bounds and >=1 AllocationSlice (D75)
+    # W15: every Level-2+ SpectrumBand (bands + inline sub-bands/blocks) has valid MHz bounds and >=1 AllocationSlice (D75/D87)
     sb_bad = run(
-        "MATCH (b:SpectrumBand {level: 2}) "
+        "MATCH (b:SpectrumBand) WHERE b.level >= 2 "
         "OPTIONAL MATCH (b)-[:HAS_SLICE]->(s:AllocationSlice) "
         "WITH b, count(s) AS slices "
         "WHERE b.min_mhz IS NULL OR (b.max_mhz IS NOT NULL AND b.max_mhz <= b.min_mhz) "
@@ -185,7 +185,7 @@ def main() -> int:
     )[0]["c"]
     check("W15 spectrum-band-slice-coverage",
           sb_bad == 0,
-          f"{sb_bad} Level-2 SpectrumBands lack valid MHz bounds or AllocationSlices")
+          f"{sb_bad} Level-2+ SpectrumBands lack valid MHz bounds or AllocationSlices")
 
     # W16: W6 FR doc_type crosswalk populated on every FR Document without blanking raw doc_type
     w6_bad = run(

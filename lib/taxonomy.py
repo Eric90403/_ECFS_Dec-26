@@ -33,6 +33,7 @@ REQUIRED_TERM_FIELDS = (
     "status",
 )
 MAX_DEPTH = 3
+TERM_KINDS = {"macro_range", "band", "sub_band", "block"}
 
 
 def load_yaml_file(path: Path) -> dict[str, Any]:
@@ -66,6 +67,16 @@ def _term_depth(term_id: str, parents: dict[str, str | None]) -> int:
         depth += 1
         cur = parents.get(cur)
     return depth
+
+
+def term_levels(terms: list[dict[str, Any]]) -> dict[str, int]:
+    """Return {term_id: hierarchy depth} for a facet's terms."""
+    parents = {
+        str(t["id"]): t.get("parent")
+        for t in terms
+        if isinstance(t, dict) and t.get("id")
+    }
+    return {tid: _term_depth(tid, parents) for tid in parents}
 
 
 def band_ranges(term: dict[str, Any]) -> list[tuple[float, float | None]]:
@@ -111,7 +122,8 @@ def validate_taxonomy(taxonomy_dir: Path = TAXONOMY_DIR) -> list[str]:
 
         ids: set[str] = set()
         parents: dict[str, str | None] = {}
-        valid_bands_l2: list[dict[str, Any]] = []
+        valid_band_terms: list[dict[str, Any]] = []
+        terms_by_id: dict[str, dict[str, Any]] = {}
         for idx, t in enumerate(terms):
             if not isinstance(t, dict):
                 errors.append(f"[{facet}] term #{idx} is not a mapping")
@@ -124,6 +136,7 @@ def validate_taxonomy(taxonomy_dir: Path = TAXONOMY_DIR) -> list[str]:
                 errors.append(f"[{facet}] duplicate term id: {tid}")
             ids.add(tid)
             parents[tid] = t.get("parent")
+            terms_by_id[tid] = t
 
             for req in REQUIRED_TERM_FIELDS:
                 if req not in t:
@@ -171,21 +184,44 @@ def validate_taxonomy(taxonomy_dir: Path = TAXONOMY_DIR) -> list[str]:
                                     )
                                     bad_mhz = True
                 if not bad_mhz and t.get("parent") is not None:
-                    valid_bands_l2.append(t)
+                    valid_band_terms.append(t)
+                if "term_kind" in t and t.get("term_kind") not in TERM_KINDS:
+                    errors.append(
+                        f"[{facet}:{tid}] invalid term_kind {t.get('term_kind')!r}; "
+                        f"expected one of {sorted(TERM_KINDS)}"
+                    )
+                if t.get("term_kind") == "block" and not (
+                    isinstance(t.get("block_label"), str) and t.get("block_label").strip()
+                ):
+                    errors.append(f"[{facet}:{tid}] term_kind 'block' requires non-empty block_label")
+                for list_field in ("allocations_2_106_slices", "us_table_footnotes"):
+                    if list_field in t:
+                        val = t.get(list_field)
+                        if (
+                            not isinstance(val, list)
+                            or not val
+                            or not all(isinstance(x, str) and x.strip() for x in val)
+                        ):
+                            errors.append(
+                                f"[{facet}:{tid}] '{list_field}' must be a non-empty list of strings"
+                            )
 
         # Validate parent links and depth <= MAX_DEPTH
+        depths: dict[str, int] = {}
         for tid, pid in parents.items():
             if pid is not None and pid not in ids:
                 errors.append(f"[{facet}:{tid}] dangling parent reference: {pid!r}")
                 continue
             try:
                 depth = _term_depth(tid, parents)
+                depths[tid] = depth
                 if depth > MAX_DEPTH:
                     errors.append(f"[{facet}:{tid}] hierarchy depth {depth} exceeds max {MAX_DEPTH}")
             except ValueError as exc:
                 errors.append(f"[{facet}:{tid}] {exc}")
 
         # Validate zero pairwise overlap among Level-2 spectrum bands
+        valid_bands_l2 = [t for t in valid_band_terms if depths.get(t["id"]) == 2]
         if facet == "spectrum_bands" and valid_bands_l2:
             for i in range(len(valid_bands_l2)):
                 a = valid_bands_l2[i]
@@ -198,6 +234,46 @@ def validate_taxonomy(taxonomy_dir: Path = TAXONOMY_DIR) -> list[str]:
                                     f"[spectrum_bands] Level-2 overlap between "
                                     f"{a['id']} [{alo}-{ahi}] and {b['id']} [{blo}-{bhi}]"
                                 )
+
+        if facet == "spectrum_bands":
+            # Child sub-bands/blocks must be contained in their parent band ranges.
+            for t in valid_band_terms:
+                depth = depths.get(t["id"], 0)
+                if depth < 2:
+                    continue
+                p = terms_by_id.get(str(t.get("parent")))
+                if not p or any(field not in p for field in ("min_mhz", "max_mhz")):
+                    continue
+                try:
+                    parent_ranges = band_ranges(p)
+                except (TypeError, ValueError):
+                    continue
+                for clo, chi in band_ranges(t):
+                    if not any(
+                        plo <= clo and (phi is None or (chi is not None and chi <= phi))
+                        for plo, phi in parent_ranges
+                    ):
+                        errors.append(
+                            f"[spectrum_bands] {t['id']} range [{clo}-{chi}] not contained "
+                            f"in parent {p['id']} ranges {parent_ranges}"
+                        )
+            # Sibling sub-bands/blocks must not overlap one another.
+            children_by_parent: dict[str, list[dict[str, Any]]] = {}
+            for t in valid_band_terms:
+                if depths.get(t["id"], 0) >= 2:
+                    children_by_parent.setdefault(str(t.get("parent")), []).append(t)
+            for parent_id, children in children_by_parent.items():
+                for i in range(len(children)):
+                    a = children[i]
+                    for j in range(i + 1, len(children)):
+                        b = children[j]
+                        for alo, ahi in band_ranges(a):
+                            for blo, bhi in band_ranges(b):
+                                if _intervals_overlap(alo, ahi, blo, bhi):
+                                    errors.append(
+                                        f"[spectrum_bands] sibling overlap under {parent_id} between "
+                                        f"{a['id']} [{alo}-{ahi}] and {b['id']} [{blo}-{bhi}]"
+                                    )
 
         # Validate crosswalk rules if present
         if "crosswalk_rules" in data:
