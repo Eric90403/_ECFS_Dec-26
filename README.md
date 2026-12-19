@@ -45,7 +45,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D83`) |
 | [`dockets.yaml`](dockets.yaml) | Declarative registry of daily-synced and V2-enriched dockets (`D80`) |
 | [`taxonomy/`](taxonomy/) | Certified v1.0 cross-docket YAML taxonomy (`fr_doc_types`, `spectrum_bands`, `services_technologies`, `licensing_philosophy`, `corporate_lineage`) |
-| [`queries/`](queries/) | 19 saved Cypher queries (v1 metadata, v2 positions/issues/Topic crosswalk, longitudinal Filer & FCC band trajectories) |
+| [`queries/`](queries/) | 20 saved Cypher queries (v1 metadata, v2 positions/issues/Topic crosswalk, spectrum term filings, longitudinal Filer & FCC band trajectories) |
 | [`archive/v3/README.md`](archive/v3/README.md) | Archived v3 deep-graph pipeline, `sandbox/`, and revival notes |
 
 ## Repository & storage layout

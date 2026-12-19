@@ -72,6 +72,13 @@ def test_obqc_catches_unknown_label_reversed_edge_and_bad_property():
     assert any(w["code"] == "UNKNOWN_PROPERTY" and "date_received" in w["hint"] for w in r_dir["warnings"])
 
 
+def test_obqc_validates_saved_spectrum_term_filings_query():
+    qpath = Path(__file__).resolve().parents[1] / "queries" / "18-spectrum-term-filings.cypher"
+    res = validate_cypher(qpath.read_text(encoding="utf-8"))
+    assert res["valid"] is True
+    assert res["warnings"] == []
+
+
 def test_obqc_allows_spectrum_mention_edge_and_catches_reverse():
     res = validate_cypher(
         "MATCH (f:Filing)-[r:MENTIONS_SPECTRUM_TERM]->(b:SpectrumBand) "

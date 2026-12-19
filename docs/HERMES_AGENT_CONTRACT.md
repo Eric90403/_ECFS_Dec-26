@@ -23,6 +23,7 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | Co-filing communities + shared counsel | Research API (`:8005`) | `GET /coalition/{seed}?community_size=40` |
 | Extracted stances, recommendations, quotes *(v2)* | Research API (`:8005`) | `GET /docket/{id}/positions`, `/filer/{name}/positions`, `/issue/{id}/landscape` |
 | Curated cross-docket Topic → mapped Issues/positions *(v2)* | Research API (`:8005`) | `GET /topic/{topic_id}/positions` (e.g. `affiliate-network-relationship`, `mvpd-bargaining-leverage`; includes descendant topics & mapping rationale) |
+| Certified spectrum term → filing mention evidence *(v2)* | Research API (`:8005`) | `GET /spectrum/term/{term_id}/filings?since=YYYY-MM-DD&until=YYYY-MM-DD&include_metadata=false` (term-generic; expands descendant terms; grouped by docket with verbatim evidence; e.g. `uhf-tv-470-608`, `band-sdars-2320-2345`, `wcs-c-block-2315-2320`) |
 | Longitudinal FCC band trajectory & § 2.106 allocations | Research API (`:8005`) | `GET /band/{band_id}/trajectory?since=2016-01-01` (e.g. `sub-1ghz`, `uhf-tv-470-608`) |
 | Longitudinal Filer stance & M&A lineage trajectory | Research API (`:8005`) | `GET /filer/{name}/trajectory` (follows `SUCCEEDED_BY` + `JOINT_MEMBER` + stance shifts) |
 | One-step Graph-Enhanced Vector Search (Qdrant ↔ Neo4j) | Research API (`:8005`) | `POST /search/graphrag` (`{query, collection, top_k, rerank}`) |
@@ -109,14 +110,18 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
   `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,318` `TOUCHES_BAND` and
   `733` `SIGNALS_PHILOSOPHY` edges carrying verbatim `evidence_span` and
   explicit `review_status` (`certified` vs. `heuristic`).
-- **Filing spectrum mention evidence (D88):** `47,830`
+- **Filing spectrum mention evidence (D88/D89):** `47,830`
   `(:Filing)-[:MENTIONS_SPECTRUM_TERM]->(:SpectrumBand)` edges over 1,617
   filings in all 9 processed dockets (deterministic certified matcher over
   chunks; `numeric_range` / `channel_alias` / `synonym_alias`). Edges carry
   `matched_text`, verbatim `evidence_span`, `chunk_id`, `page`, `confidence`,
   `review_status='heuristic'`, `extractor_version`, and `docket`; the separate
   `metadata_mention` channel (filing/document descriptions) is off by default
-  and currently produces no live hits. No ULS/holder data.
+  and currently produces no live hits. Query via
+  `GET /spectrum/term/{term_id}/filings` (term-generic, expands descendant
+  terms, filters `Filing.date_received`, returns filing/evidence grouped by
+  docket with coverage notes; unknown term 404). No ULS/holder data and no
+  cross-table relative findings.
 - **Rule-amendment join trust metadata (W5 resolved D76):** All `438`
   `RuleSection-[:AMENDED_BY]->Document` edges carry `confidence=0.9`,
   `method='ecfr_part_date_exact'`, and `review_status='heuristic'`; all `109`

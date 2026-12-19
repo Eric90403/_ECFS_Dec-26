@@ -52,8 +52,25 @@ def test_topic_positions():
     assert {"25-322:I02", "25-322:I04", "25-322:I11"} <= issue_ids
     assert d["summary"]["issues"] == 3
 
+def test_spectrum_term_filings():
+    d = get("/spectrum/term/band-sdars-2320-2345/filings?since=2025-12-19")
+    assert d["term"]["term_id"] == "band-sdars-2320-2345"
+    assert d["filters"]["since"] == "2025-12-19"
+    assert d["summary"]["filings"] > 0
+    assert any(g["docket"] == "26-54" for g in d["dockets"])
+    sample = next(f for g in d["dockets"] for f in g["filings"])
+    ev = sample["evidence"][0]
+    assert ev["evidence_span"] and ev["matched_text"]
+    assert ev["method"] in ("numeric_range", "channel_alias", "synonym_alias")
+    d_parent = get("/spectrum/term/uhf-tv-470-608/filings?since=2025-12-19")
+    assert "uhf-tv-tband-470-512" in d_parent["resolved_term_ids"]
+    assert "uhf-tv-broadcast-512-608" in d_parent["resolved_term_ids"]
+
 def test_404s():
-    for path in ["/docket/99-999/dossier", "/filer/ZZZZNOPE/profile", "/rule/99.9999/history"]:
+    for path in [
+        "/docket/99-999/dossier", "/filer/ZZZZNOPE/profile",
+        "/rule/99.9999/history", "/spectrum/term/no-such-term/filings",
+    ]:
         try:
             get(path)
             raise AssertionError(f"{path} should 404")

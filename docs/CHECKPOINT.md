@@ -1,7 +1,7 @@
 # CHECKPOINT — start here
 
 **Written:** 2026-12-19 (UTC). **Repo:** `/home/eric/_ECFS_`.
-**Active branch:** `feat/p3-spectrum-mentions` (Phase 3 spectrum mention evidence, D88; master at `d474c43`).
+**Active branch:** `feat/p4-spectrum-api` (Phase 4 spectrum term filings API, D89; master at `6e7c683`).
 **Background jobs:** none running.
 
 This file is the "start here" handoff for a fresh session. It is overwritten at
@@ -42,13 +42,13 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 | Neo4j taxonomy & § 2.106 (`P3.A–B`, D87) | **51** SpectrumBands (`5` macro + `40` Level-2 + `6` Level-3 sub-bands/blocks) · **1,039** AllocationSlices · **29** RadioServices · **955** AllocationFootnotes (`946` eCFR + `9` FAHF) · **77** RuleParts · **15** Technologies · **11** LicensingPhilosophies · **342** `HAS_SLICE` · **11** `SUCCEEDED_BY` · **42** `JOINT_MEMBER` · **1,318** `TOUCHES_BAND` · **733** `SIGNALS_PHILOSOPHY` |
 | Filing spectrum mentions (D88) | **47,830** `MENTIONS_SPECTRUM_TERM` edges · **1,617** filings · **9** processed dockets · metadata channel off (0 live hits) |
 | `tools/validate_graph.py` | **VALIDATION PASSED** (**23/23** invariants green: W1–W3, schema, reconcile, hash, W9–W22) |
-| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **281 passed, 0 failed** |
-| Live Research API smoke tests (`tests/test_service.py` on `:8005`) | **8 passed, 0 failed** |
+| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **284 passed, 0 failed** |
+| Live Research API smoke tests (`tests/test_service.py` on `:8005`) | **9 passed, 0 failed** |
 
 ## 4. Next actions (see `docs/ROADMAP.md` for full details)
 
 1. ~~**Wire daily cron for `tools/radar_digest.py`~~ — DONE (D81, 2026-12-13):** `ecfs-radar-daily.timer` (systemd --user, 06:30 daily, after the 05:30 ETL) runs `tools/radar_daily.sh` → `/mnt/data/_ECFS_/reports/radar-<UTC-date>.md` with a new Priority Docket Watch section covering owner-designated MB 26-263 + 25-168.
-2. **Topic crosswalk + spectrum band/block mentions (D85–D88):** see `docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md`. Phase 0 registry parity (PR #3), Phase 1 Topic crosswalk (PR #4), Phase 2 spectrum taxonomy (PR #6), and **Phase 3 mention evidence landed** — `lib/spectrum_match.py` shared deterministic matcher, `tools/extract_band_mentions.py` backfill + `run_docket_pipeline.py` hook, `load/load_band_mentions.py` idempotent docket-scoped loader, one `MENTIONS_SPECTRUM_TERM` edge type, W22 provenance invariant; 47,830 edges over 1,617 filings / 9 processed dockets. Next: **Phase 4** term-generic API `GET /spectrum/term/{term_id}/filings` + saved Cypher/OBQC/tests.
+2. **Topic crosswalk + spectrum band/block mentions (D85–D89): COMPLETE.** Locked plan `docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md` fully implemented: Phase 0 registry parity (PR #3), Phase 1 Topic crosswalk (PR #4), Phase 2 certified Level-3 spectrum taxonomy (PR #6), Phase 3 deterministic `MENTIONS_SPECTRUM_TERM` evidence (PR #7; 47,830 edges / 1,617 filings / 9 dockets), **Phase 4 term-generic API landed** — `GET /spectrum/term/{term_id}/filings` (descendant expansion, date filter, metadata toggle default off, grouped by docket with evidence/coverage), `queries/18-spectrum-term-filings.cypher`, OBQC/tests/docs. Future ideas captured in Issue #5 (advisory candidate-generation helper for Topic vocabulary/mappings).
 3. **P1.3 rescoped (D78):** bulk Tier 2 scrapes and Tier 3 single-filing individuals cancelled; any future org-only identity top-off uses Brave Search (`--provider brave`) scoped to represented/org filers + `docs/DISPLAY_NAME_CANDIDATES.csv`, preserving the Dec 20 Firecrawl quota for Hermes research.
 4. **P4 — Surgical v3 revival (later):** selectively revive `archive/v3/` resolving directly into v1 `:Filer`.
 

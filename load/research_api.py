@@ -10,6 +10,7 @@ Endpoints:
   GET /filer/{name}/positions       extracted positions for a filer
   GET /issue/{issue_id}/landscape   issue -> positions/recs/arguments
   GET /topic/{topic_id}/positions   curated Topic -> issues/dockets -> positions
+  GET /spectrum/term/{term_id}/filings certified spectrum term -> filing mentions
   GET /band/{band_id}/trajectory    longitudinal FCC band policy & § 2.106 allocations
   GET /filer/{name}/trajectory      longitudinal Filer stance & M&A lineage trajectory
   POST /cypher/validate             OBQC ontology pre-validator for read-only Cypher
@@ -25,6 +26,7 @@ import os
 import sys
 import urllib.request
 import uuid
+from datetime import date
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -38,6 +40,7 @@ from lib.llm import embed as embed_texts
 from lib.normalize import normalize_name
 from lib.obqc import validate_cypher
 from lib.secrets import load as load_secrets
+from lib.spectrum_match import SpectrumMatcher
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 load_secrets({"NEO4J_PASSWORD": "ecfs/neo4j_password"})
@@ -51,6 +54,15 @@ _d = GraphDatabase.driver(os.environ.get("NEO4J_URI", "bolt://localhost:7687"),
 def q(cypher: str, **params) -> list[dict]:
     with _d.session(default_access_mode="READ") as s:
         return [r.data() for r in s.run(cypher, **params)]
+
+_spectrum_matcher = None
+
+
+def _get_spectrum_matcher() -> SpectrumMatcher:
+    global _spectrum_matcher
+    if _spectrum_matcher is None:
+        _spectrum_matcher = SpectrumMatcher()
+    return _spectrum_matcher
 
 @app.get("/health")
 def health():
@@ -337,6 +349,153 @@ def topic_positions(topic_id: str):
         },
         "provenance": "Issue nodes remain docket-scoped evidence anchors; "
                       "MAPS_TO_TOPIC edges are curated (method='curated') with mapping rationale",
+    }
+
+
+@app.get("/spectrum/term/{term_id}/filings")
+def spectrum_term_filings(
+    term_id: str,
+    since: str | None = None,
+    until: str | None = None,
+    include_metadata: bool = False,
+):
+    """Deterministic certified spectrum term -> processed filing mention evidence."""
+    matcher = _get_spectrum_matcher()
+    resolved = matcher.resolve_term_ids(term_id)
+    if not resolved:
+        raise HTTPException(404, f"spectrum term {term_id} not found")
+
+    def _parse_date(value: str | None, name: str) -> str | None:
+        if value is None:
+            return None
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            raise HTTPException(
+                400, f"invalid {name} date {value!r}; expected YYYY-MM-DD"
+            )
+
+    since_d = _parse_date(since, "since")
+    until_d = _parse_date(until, "until")
+    if since_d and until_d and since_d > until_d:
+        raise HTTPException(400, "since must be on or before until")
+
+    terms = q(
+        "MATCH (b:SpectrumBand {band_id:$id}) "
+        "RETURN b.band_id AS term_id, b.preferred_label AS preferred_label, "
+        "b.level AS level, b.term_kind AS term_kind, b.block_label AS block_label, "
+        "b.parent AS parent, b.min_mhz AS min_mhz, b.max_mhz AS max_mhz, "
+        "b.status AS status, b.taxonomy_version AS taxonomy_version",
+        id=term_id,
+    )
+    if not terms:
+        raise HTTPException(404, f"spectrum term {term_id} not found")
+
+    rows = q(
+        "MATCH (f:Filing)-[r:MENTIONS_SPECTRUM_TERM]->(b:SpectrumBand) "
+        "WHERE b.band_id IN $term_ids "
+        "AND ($include_metadata OR r.method <> 'metadata_mention') "
+        "AND f.kind = 'standard' AND f.date_received IS NOT NULL "
+        "AND substring(f.date_received, 0, 10) >= $since "
+        "AND substring(f.date_received, 0, 10) <= $until "
+        "OPTIONAL MATCH (f)-[:FILED_IN]->(p:Proceeding) "
+        "OPTIONAL MATCH (f)-[:FILED_BY]->(x:Filer) "
+        "WITH f, r, b, collect(DISTINCT p.bureau_id) AS dockets, "
+        "     collect(DISTINCT x.canonical_name) AS filers "
+        "RETURN f.submission_id AS submission_id, f.type AS filing_type, "
+        "f.date_received AS date_received, f.is_staff_upload AS is_staff_upload, "
+        "f.description AS description, dockets, filers, "
+        "r.mention_id AS mention_id, r.docket AS source_docket, "
+        "b.band_id AS term_id, b.preferred_label AS preferred_label, "
+        "r.method AS method, r.matched_text AS matched_text, "
+        "r.evidence_span AS evidence_span, r.chunk_id AS chunk_id, "
+        "r.page AS page, r.confidence AS confidence, "
+        "r.review_status AS review_status, r.extractor_version AS extractor_version "
+        "ORDER BY date_received, submission_id, term_id, chunk_id, mention_id",
+        term_ids=resolved,
+        include_metadata=bool(include_metadata),
+        since=since_d or "0000-01-01",
+        until=until_d or "9999-12-31",
+    )
+
+    filings_by_id: dict[str, dict] = {}
+    dockets_map: dict[str, list[dict]] = {}
+    method_counts: dict[str, int] = {}
+    evidence_ids: set[str] = set()
+    for row in rows:
+        sid = row["submission_id"]
+        dockets = [d for d in (row.get("dockets") or []) if d]
+        if not dockets and row.get("source_docket"):
+            dockets = [row["source_docket"]]
+        filing = filings_by_id.get(sid)
+        if filing is None:
+            filing = {
+                "submission_id": sid,
+                "date_received": row["date_received"],
+                "filing_type": row["filing_type"],
+                "is_staff_upload": row["is_staff_upload"],
+                "description": row["description"],
+                "filers": row.get("filers") or [],
+                "dockets": dockets,
+                "evidence": [],
+            }
+            filings_by_id[sid] = filing
+            for docket in dockets:
+                dockets_map.setdefault(docket, []).append(filing)
+        filing["evidence"].append({
+            "mention_id": row["mention_id"],
+            "term_id": row["term_id"],
+            "preferred_label": row["preferred_label"],
+            "method": row["method"],
+            "matched_text": row["matched_text"],
+            "evidence_span": row["evidence_span"],
+            "chunk_id": row["chunk_id"],
+            "page": row["page"],
+            "confidence": row["confidence"],
+            "review_status": row["review_status"],
+            "extractor_version": row["extractor_version"],
+            "source_docket": row["source_docket"],
+        })
+        evidence_ids.add(row["mention_id"])
+        method_counts[row["method"]] = method_counts.get(row["method"], 0) + 1
+
+    dockets_out = []
+    for docket in sorted(dockets_map):
+        filings = sorted(
+            dockets_map[docket],
+            key=lambda f: (f["date_received"] or "", f["submission_id"]),
+        )
+        dockets_out.append({
+            "docket": docket,
+            "filing_count": len(filings),
+            "evidence_count": sum(len(f["evidence"]) for f in filings),
+            "filings": filings,
+        })
+
+    return {
+        "term": terms[0],
+        "resolved_term_ids": resolved,
+        "filters": {
+            "since": since_d,
+            "until": until_d,
+            "date_field": "Filing.date_received",
+            "include_metadata": bool(include_metadata),
+        },
+        "dockets": dockets_out,
+        "summary": {
+            "dockets": len(dockets_out),
+            "filings": len(filings_by_id),
+            "evidence": len(evidence_ids),
+            "methods": method_counts,
+        },
+        "coverage": {
+            "scope": "processed dockets only (chunks/enrichment present)",
+            "express_excluded": True,
+            "metadata_included": bool(include_metadata),
+            "metadata_method": "metadata_mention",
+            "full_text_methods": ["numeric_range", "channel_alias", "synonym_alias"],
+            "note": "Certified taxonomy term mentions in filing text; no ULS/license/holder data and no cross-table relative findings.",
+        },
     }
 
 
