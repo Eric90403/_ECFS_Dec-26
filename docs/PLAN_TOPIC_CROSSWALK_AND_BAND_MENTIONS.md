@@ -2,7 +2,7 @@
 
 **Status:** Locked design (2026-12-19). Phase 0 shipped in PR #3; **Phase 1
 implemented (D86)**; **Phase 2 implemented (D87)**; **Phase 3 implemented
-(D88)** — Phase 4 API ships as a separate PR.
+(D88)**; **Phase 4 implemented (D89)** — plan complete.
 
 **Related:** GitHub Issue
 [#1 — Design: curated cross-docket Topic crosswalk for Issue nodes](https://github.com/Eric90403/_ECFS_Dec-26/issues/1)
@@ -144,7 +144,7 @@ implemented (D86)**; **Phase 2 implemented (D87)**; **Phase 3 implemented
 - Validation invariants: mention edges carry evidence/method/confidence/trust
   metadata; endpoints exist; terms certified; express excluded.
 
-## Phase 4 — Deterministic API query path
+## Phase 4 — Deterministic API query path — IMPLEMENTED D89
 
 - Single term-generic route:
   `GET /spectrum/term/{term_id}/filings?since=YYYY-MM-DD&until=YYYY-MM-DD&include_metadata=false`.

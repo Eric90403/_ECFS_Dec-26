@@ -1854,6 +1854,32 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
 - **Deferred:** SQL read-model/semantic-layer (PostgreSQL or SQLite only if
   revived) and unmapped non-priority dockets for the Topic crosswalk.
 
+### D89 (2026-12-19) — Phase 4: term-generic spectrum filings API (`GET /spectrum/term/{term_id}/filings`)
+
+- **Endpoint (`load/research_api.py`):** `GET /spectrum/term/{term_id}/filings`
+  with `since`, `until` (`YYYY-MM-DD`, filters `Filing.date_received`), and
+  `include_metadata` (default `false` excludes `method='metadata_mention'`).
+  Uses shared `SpectrumMatcher.resolve_term_ids()` for canonical term
+  resolution and deterministic descendant expansion; unknown term -> `404`;
+  invalid date/range -> `400`. Returns term metadata, resolved IDs, filters,
+  dockets grouped with deduped filing+evidence records (filing metadata,
+  filers, dockets, matched text/verbatim evidence span/chunk/page/method/
+  confidence/trust/extractor version/source docket), summary counts/method mix,
+  and coverage notes (processed dockets only, express excluded, metadata
+  toggle; no ULS/holder data or cross-table relative findings). No separate
+  `/band/{band_id}/filings`.
+- **Query/OBQC/docs/tests:** saved `queries/18-spectrum-term-filings.cypher`
+  (OBQC-validated); offline tests in `tests/test_research_api.py` +
+  `tests/test_phase_c.py`; live smoke test in `tests/test_service.py`; docs
+  updated (`HERMES_AGENT_CONTRACT.md`, `DATA_MODEL.md`, `CHECKPOINT.md`,
+  `ROADMAP.md`, `README.md`, plan marked complete). Service restarted.
+- **Live verification:** `/spectrum/term/band-sdars-2320-2345/filings?since=2025-12-19`
+  -> 2 dockets (25-306: 5, 26-54: 33), 38 filings, 396 evidence mentions;
+  `/spectrum/term/uhf-tv-470-608/filings?since=2025-12-19` expands to T-Band +
+  512–608 sub-bands (4 dockets, 8 filings, 15 evidence); unknown term 404.
+  `validate_graph.py` 23/23; offline tests tracked `284 passed`; live `:8005`
+  smoke tests `9 passed`.
+
 ### D88 (2026-12-19) — Phase 3: shared deterministic spectrum matcher + `MENTIONS_SPECTRUM_TERM` evidence
 
 - **Shared matcher (`lib/spectrum_match.py`):** loads certified `SpectrumBand`

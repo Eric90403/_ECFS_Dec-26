@@ -132,6 +132,97 @@ def test_coalition_shared_counsel_uses_filed_by_for_clients():
     assert "<-[:FILED_BY]-(:Filing {kind:'standard'})-[:REPRESENTED_BY]->(lf:Filer {kind:'law_firm'})<-[:REPRESENTED_BY]-(:Filing {kind:'standard'})-[:FILED_BY]->(b:Filer)" in sc_q
 
 
+def test_spectrum_term_filings_groups_by_docket_and_resolves_descendants():
+    calls = []
+
+    def fake_q(cypher, **params):
+        calls.append((cypher, params))
+        if "MATCH (b:SpectrumBand {band_id:$id})" in cypher:
+            return [{
+                "term_id": params["id"],
+                "preferred_label": "UHF Television Band (470–608 MHz)",
+                "level": 2, "term_kind": "band", "block_label": None,
+                "parent": "sub-1ghz", "min_mhz": 470.0, "max_mhz": 608.0,
+                "status": "certified", "taxonomy_version": "1.1",
+            }]
+        if "MENTIONS_SPECTRUM_TERM" in cypher:
+            base = {
+                "filing_type": "COMMENT", "is_staff_upload": 0,
+                "description": None, "dockets": ["25-322"], "filers": ["Acme"],
+                "source_docket": "25-322", "preferred_label": "T-Band",
+                "matched_text": "470-512 MHz", "evidence_span": "quote",
+                "confidence": 0.95, "review_status": "heuristic",
+                "extractor_version": "spectrum-mention-v1",
+            }
+            return [
+                {**base, "submission_id": "S1", "date_received": "2026-12-01T00:00:00.000Z",
+                 "mention_id": "spec:1", "term_id": "uhf-tv-tband-470-512",
+                 "method": "numeric_range", "chunk_id": 1, "page": 2},
+                {**base, "submission_id": "S1", "date_received": "2026-12-01T00:00:00.000Z",
+                 "mention_id": "spec:2", "term_id": "uhf-tv-broadcast-512-608",
+                 "method": "numeric_range", "chunk_id": 3, "page": 4},
+                {**base, "submission_id": "S2", "date_received": "2026-11-01T00:00:00.000Z",
+                 "dockets": ["25-168", "25-322"], "mention_id": "spec:3",
+                 "term_id": "uhf-tv-470-608", "method": "synonym_alias",
+                 "chunk_id": 5, "page": 6},
+            ]
+        return []
+
+    with patch.object(research_api, "q", side_effect=fake_q):
+        out = research_api.spectrum_term_filings(
+            "uhf-tv-470-608", since="2025-12-19", until="2026-12-19")
+
+    assert out["term"]["term_id"] == "uhf-tv-470-608"
+    assert set(out["resolved_term_ids"]) == {
+        "uhf-tv-470-608", "uhf-tv-tband-470-512", "uhf-tv-broadcast-512-608",
+    }
+    mention_call = [c for c in calls if "MENTIONS_SPECTRUM_TERM" in c[0]][0]
+    assert set(mention_call[1]["term_ids"]) == set(out["resolved_term_ids"])
+    assert mention_call[1]["since"] == "2025-12-19"
+    assert mention_call[1]["until"] == "2026-12-19"
+    assert mention_call[1]["include_metadata"] is False
+    assert out["summary"] == {
+        "dockets": 2, "filings": 2, "evidence": 3,
+        "methods": {"numeric_range": 2, "synonym_alias": 1},
+    }
+    by_docket = {d["docket"]: d for d in out["dockets"]}
+    assert set(by_docket) == {"25-168", "25-322"}
+    assert by_docket["25-322"]["filing_count"] == 2
+    assert by_docket["25-168"]["filing_count"] == 1
+    s1 = next(f for f in by_docket["25-322"]["filings"] if f["submission_id"] == "S1")
+    assert len(s1["evidence"]) == 2
+    assert s1["evidence"][0]["evidence_span"] == "quote"
+    assert out["coverage"]["express_excluded"] is True
+    assert out["coverage"]["metadata_included"] is False
+
+
+def test_spectrum_term_filings_validation_errors_and_metadata_flag():
+    calls = []
+
+    def fake_q(cypher, **params):
+        calls.append(params)
+        if "MATCH (b:SpectrumBand {band_id:$id})" in cypher:
+            return [{"term_id": params["id"], "preferred_label": "SDARS"}]
+        return []
+
+    with patch.object(research_api, "q", side_effect=fake_q):
+        with pytest.raises(HTTPException) as exc:
+            research_api.spectrum_term_filings("no-such-term")
+        assert exc.value.status_code == 404
+        with pytest.raises(HTTPException) as exc:
+            research_api.spectrum_term_filings("band-sdars-2320-2345", since="2026-99-99")
+        assert exc.value.status_code == 400
+        with pytest.raises(HTTPException) as exc:
+            research_api.spectrum_term_filings(
+                "band-sdars-2320-2345", since="2026-12-19", until="2026-01-01")
+        assert exc.value.status_code == 400
+        out = research_api.spectrum_term_filings(
+            "band-sdars-2320-2345", include_metadata=True)
+    assert out["filters"]["include_metadata"] is True
+    assert out["summary"] == {"dockets": 0, "filings": 0, "evidence": 0, "methods": {}}
+    assert calls[-1]["include_metadata"] is True
+
+
 def test_issue_landscape_exposes_composite_anchor_provenance():
     queries = []
 
