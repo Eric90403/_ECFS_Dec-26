@@ -162,7 +162,10 @@ def test_all_4_resources_registered_and_readable(tmp_path: Path):
         r_dockets = _parse_mcp_response(
             _rpc(client, "resources/read", {"uri": "ecfs://dockets"}, token=raw_token)
         )
-        assert "25-110" in r_dockets["result"]["contents"][0]["text"]
+        dockets_text = r_dockets["result"]["contents"][0]["text"]
+        assert "25-110" in dockets_text
+        assert "qdrant_collection: fcc_25_110_trx" in dockets_text
+        assert "docs_collection: fcc_docs_trx" in dockets_text
 
         r_spec = _parse_mcp_response(
             _rpc(client, "resources/read", {"uri": "ecfs://taxonomy/spectrum"}, token=raw_token)

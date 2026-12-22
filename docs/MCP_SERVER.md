@@ -72,7 +72,7 @@ ECFS Research API (load/research_api.py — ecfs-research.service, :8005)
 | URI | Source | Purpose |
 |---|---|---|
 | `ecfs://contract` | `docs/HERMES_AGENT_CONTRACT.md` | Citation rules, coverage caveats, and read-only guardrails |
-| `ecfs://dockets` | `dockets.yaml` | Enriched dockets and Qdrant collection names |
+| `ecfs://dockets` | `dockets.yaml` (enriched at read time) | Enriched dockets with computed `qdrant_collection` names and `docs_collection` |
 | `ecfs://taxonomy/spectrum` | `taxonomy/spectrum_bands.yaml` | Compact list of certified `band_id` terms and MHz bounds |
 | `ecfs://taxonomy/topics` | `taxonomy/policy_topics.yaml` | Compact list of certified `topic_id` terms and scope notes |
 

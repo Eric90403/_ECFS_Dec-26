@@ -297,6 +297,25 @@ def _build_transport_security(
     )
 
 
+def _load_dockets_resource(code_root: Path) -> str:
+    path = code_root / "dockets.yaml"
+    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw_dockets = doc.get("dockets") or {}
+    enriched: dict[str, dict[str, Any]] = {}
+    for docket_id, meta in raw_dockets.items():
+        entry = dict(meta) if isinstance(meta, dict) else {}
+        entry["qdrant_collection"] = config.docket_collection(str(docket_id))
+        enriched[str(docket_id)] = entry
+    return yaml.safe_dump(
+        {
+            "docs_collection": config.DOCS_COLLECTION,
+            "dockets": enriched,
+        },
+        sort_keys=False,
+        allow_unicode=True,
+    )
+
+
 def _load_compact_spectrum_taxonomy(code_root: Path) -> str:
     path = code_root / "taxonomy" / "spectrum_bands.yaml"
     doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -698,7 +717,7 @@ def create_mcp_server(
         mime_type="text/yaml",
     )
     def read_dockets() -> str:
-        return (root / "dockets.yaml").read_text(encoding="utf-8")
+        return _load_dockets_resource(root)
 
     @server.resource(
         "ecfs://taxonomy/spectrum",
