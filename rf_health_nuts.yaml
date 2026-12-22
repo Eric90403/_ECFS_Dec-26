@@ -1,0 +1,60 @@
+version: 1
+updated_at: '2026-12-17T03:59:30Z'
+description: Confirmed serial RF-health document dumpers excluded before PDF/text/markdown
+  conversion. Versioned global retention policy; separate from entity aliases.
+clusters:
+- id: kevin-mottus
+  canonical_name: KEVIN MOTTUS
+  status: confirmed
+  normalized_keys:
+  - KEIVN MOTTUS
+  - KEVIN MOTTUS
+  - KEVIN MOTTUS OUTREACH DIRECTOR CA BRAIN TUMOR ASSOCIATION
+  - OUTREACH DIRECTOR AT CA BRAIN TUMOR ASSOCIATION
+  - OUTREACH DIRECTOR AT CALIFORNIA BRAIN TUMOR ASSOCIATION
+  raw_variants:
+  - KEIVN MOTTUS
+  - KEVIN MOTTUS
+  - KEVIN MOTTUS .
+  - Kevin Mottus
+  - Kevin Mottus, Outreach Director CA Brain Tumor Assn.
+  - Outreach Director at CA Brain Tumor Assn.
+  - Outreach Director at California Brain Tumor Association
+  evidence: "2521 filings / 142468 pages across 4 docket(s); 5129 RF-health filename\
+    \ hit(s); LLM: rf_health_nut conf=0.97 (Kevin Mottus is a prolific serial dumper\
+    \ whose filings are overwhelmingly dominated by radiofrequency/EMF health material\
+    \ \u2014 injury affidavits, carcinogen studies, exposure-limit critiques \u2014\
+    \ across multiple dockets, fitting the rf_health_nut profile precisely.)"
+  contains_norms:
+  - KEVIN MOTTUS
+  - MOTTUS
+  - BRAIN TUMOR ASSOCIATION
+- id: environmental-health-trust
+  canonical_name: Environmental Health Trust
+  status: confirmed
+  normalized_keys:
+  - ENVIRONMENTAL HEALTH TRUST
+  raw_variants:
+  - Environmental Health Trust
+  evidence: '4 filings / 662 pages across 1 docket(s); 6 RF-health filename hit(s);
+    LLM: rf_health_nut conf=0.95 (Environmental Health Trust is a serial dumper whose
+    every filing is dominated by RF/EMF health-effect studies and safety claims, fitting
+    the rf_health_nut profile precisely.)'
+  contains_norms:
+  - ENVIRONMENTAL HEALTH TRUST
+- id: theodora-scarato
+  canonical_name: Theodora Scarato
+  status: confirmed
+  normalized_keys:
+  - THEODORA SCARATO
+  raw_variants:
+  - Theodora Scarato
+  evidence: '2 filings / 0 pages across 2 docket(s); 29 RF-health filename hit(s);
+    LLM: rf_health_nut conf=0.95 (Theodora Scarato is a serial dumper whose every
+    filing consists of large batches of RF/EMF health-effect studies, fitting the
+    rf_health_nut profile precisely.)'
+  contains_norms:
+  - THEODORA SCARATO
+  - SCARATO
+  - SCARATTO
+  - SCARRATO

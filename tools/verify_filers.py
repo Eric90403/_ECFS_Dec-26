@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import os
 import re
 import subprocess
 import sys
@@ -49,7 +50,7 @@ from lib import brave_search, config  # noqa: E402
 from lib.graph import run  # noqa: E402
 
 OUT = config.DATA_ROOT / "identity" / "filers"
-FC = Path("/home/eric/.hermes/skills/firecrawl/scripts/fc.py")
+FC = Path(os.environ.get("ECFS_FC_CLI", Path.home() / ".hermes" / "skills" / "firecrawl" / "scripts" / "fc.py")).expanduser()
 
 ORG_RE = re.compile(
     r"(?:\b(?:INC|INCORPORATED|LLC|LLP|PLLC|CORP|CORPORATION|COMPANY|COMPANIES|CO|LTD|"

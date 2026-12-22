@@ -38,6 +38,8 @@ from lib import config
 from lib.fetch import fetch_json, save, FetchError
 from lib.manifest import load_ok_manifest_rows
 from lib.normalize import is_commission_document
+from lib.rf_health_filter import (load_filter, match_record,
+                                   record_filer_names, write_excluded_audit)
 
 TEXT_ROOT = config.RAW_ROOT / "ecfs-filing-text"
 MAX_BYTES = 50 * 1024 * 1024        # oversize guard -> quarantine
@@ -59,9 +61,13 @@ def att_number(doc: dict) -> str | None:
     return m.group(1) if m else None
 
 
-def standard_sids(docket: str) -> list[dict]:
-    """Standard filings only (D52): walk raw records, skip express."""
+def standard_sids(docket: str, *, collection=None,
+                  excluded_out: list[dict] | None = None) -> list[dict]:
+    """Standard filings only (D52): walk raw records, skip express and
+    confirmed RF-health-nut exclusions before any attachment conversion."""
+    collection = collection or load_filter()
     seen: dict[str, dict] = {}
+    excluded_seen: set[str] = set()
     root = config.RAW_ROOT / "ecfs-filings" / docket
     for f in sorted(root.glob("*.jsonl")):
         for line in f.open():
@@ -70,11 +76,37 @@ def standard_sids(docket: str) -> list[dict]:
             except json.JSONDecodeError:
                 continue
             sid = str(r.get("id_submission") or "")
-            if not sid or sid in seen:
+            if not sid or sid in seen or sid in excluded_seen:
                 continue
             if r.get("express_comment") == 1:
                 continue
             if is_commission_document(r):
+                continue
+            cluster = match_record(r, collection)
+            if cluster is not None:
+                excluded_seen.add(sid)
+                if excluded_out is not None:
+                    names = record_filer_names(r)
+                    matched_name = next(
+                        (n for n in names if cluster.matches_name(n)), names[0] if names else None)
+                    docs = r.get("documents") or []
+                    excluded_out.append({
+                        "sid": sid,
+                        "docket": docket,
+                        "cluster_id": cluster.id,
+                        "canonical_name": cluster.canonical_name,
+                        "matched_name": matched_name,
+                        "filer_names": names,
+                        "type": (r.get("submissiontype") or {}).get("short"),
+                        "date_received": r.get("date_received"),
+                        "pages": r.get("total_page_count"),
+                        "filenames": [
+                            d.get("filename") or d.get("description")
+                            for d in docs if isinstance(d, dict)
+                        ][:20],
+                        "reason": "rf_health_nut_preconversion",
+                        "ts": now(),
+                    })
                 continue
             seen[sid] = {
                 "sid": sid,
@@ -127,7 +159,8 @@ def main() -> int:
     limit = int(flags.get("limit", 0) or 0)
     dry = "dry-run" in flags
 
-    filings = standard_sids(docket)
+    excluded_rows: list[dict] = []
+    filings = standard_sids(docket, excluded_out=excluded_rows)
     if limit:
         filings = filings[:limit]
     out_dir = TEXT_ROOT / docket
@@ -137,6 +170,7 @@ def main() -> int:
 
     todo = [f for f in filings if state.get(f["sid"], {}).get("status") != "done"]
     print(f"{docket}: {len(filings)} standard filings in raw, "
+          f"{len(excluded_rows)} excluded (RF-health), "
           f"{len(state)} already done, {len(todo)} to fetch"
           + (" [DRY-RUN]" if dry else ""))
     if dry:
@@ -144,6 +178,8 @@ def main() -> int:
             print(f"  would fetch {f['sid']} [{f['type']}] {f['filer_raw']!r}")
         return 0
     out_dir.mkdir(parents=True, exist_ok=True)
+    if excluded_rows:
+        write_excluded_audit(out_dir / "manifest_excluded.jsonl", excluded_rows)
     existing_ok = {
         (str(r.get("sid")), str(r.get("n")))
         for r in load_ok_manifest_rows(manifest_path)

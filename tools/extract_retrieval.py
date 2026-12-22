@@ -115,7 +115,7 @@ def parse_args(argv=None):
     parser.add_argument("--k", type=int, default=6)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--max-tokens", type=int, default=32768)
-    parser.add_argument("--reasoning-effort", default="xhigh")
+    parser.add_argument("--reasoning-effort", default="high")
     parser.add_argument("--fresh", action="store_true")
     return parser.parse_args(argv)
 

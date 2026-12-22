@@ -1,4 +1,4 @@
-"""OpenAI-compatible clients for the V2 pipeline (LLM :8009, embed :8003)."""
+"""OpenAI-compatible clients for the V2 pipeline (LLM :8011, embed :8003)."""
 from __future__ import annotations
 
 import json
@@ -142,6 +142,23 @@ def _bedrock_chat(messages, *, max_tokens, temperature, timeout, attempts):
     raise RuntimeError(f"bedrock chat failed after {attempts}: {last}")
 
 
+_REASONING_EFFORT_ALIASES = {
+    "minimal": "low",
+    "medium": "high",
+    "xhigh": "max",
+}
+
+
+def _normalize_reasoning_effort(value):
+    """Map legacy effort names onto :8011 model-supported low/high/max."""
+    if not value:
+        return None
+    effort = str(value).lower()
+    if effort in {"off", "none", "false", "0"}:
+        return None
+    return _REASONING_EFFORT_ALIASES.get(effort, effort)
+
+
 def chat(messages, *, max_tokens=8192, temperature=0.0, thinking=True,
          reasoning_effort=None, thinking_token_budget=None, timeout=600,
          attempts=4):
@@ -150,20 +167,31 @@ def chat(messages, *, max_tokens=8192, temperature=0.0, thinking=True,
         return _bedrock_chat(messages, max_tokens=max_tokens,
                              temperature=temperature, timeout=timeout,
                              attempts=attempts)
+    # :8011 nemochonk-nano-95b uses a Mistral tokenizer and rejects
+    # chat_template/chat_template_kwargs (HTTP 400). The legacy `thinking`
+    # argument is retained for call-site compatibility; reasoning is controlled
+    # via reasoning_effort (low/high/max).
+    # Old :8009 qwen4 body:
+    # body = {"model": config.LLM_MODEL, "messages": messages,
+    #         "max_tokens": max_tokens, "temperature": temperature,
+    #         "chat_template_kwargs": {"enable_thinking": bool(thinking)}}
     body = {"model": config.LLM_MODEL, "messages": messages,
-            "max_tokens": max_tokens, "temperature": temperature,
-            "chat_template_kwargs": {"enable_thinking": bool(thinking)}}
-    if reasoning_effort:
-        body["reasoning_effort"] = reasoning_effort
+            "max_tokens": max_tokens, "temperature": temperature}
+    effort = _normalize_reasoning_effort(reasoning_effort)
+    if effort:
+        body["reasoning_effort"] = effort
     if thinking_token_budget is not None:
         body["thinking_token_budget"] = thinking_token_budget
     data = json.dumps(body).encode()
+    request_headers = {"Content-Type": "application/json"}
+    if config.LLM_API_KEY:
+        request_headers["Authorization"] = f"Bearer {config.LLM_API_KEY}"
     last = None
     for attempt in range(attempts):
         try:
             request = urllib.request.Request(
                 config.LLM_URL, data=data,
-                headers={"Content-Type": "application/json"})
+                headers=request_headers)
             response = json.load(urllib.request.urlopen(request, timeout=timeout))
             message = response["choices"][0]["message"]
             return {"content": message.get("content") or "",

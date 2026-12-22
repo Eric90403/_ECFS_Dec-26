@@ -4,7 +4,7 @@ Project: local Neo4j knowledge graph of the FCC policy universe (proceedings,
 filings, filers, rulemakings, rule sections, statutes, bureaus) with a
 Federal Register / eCFR truth spine, daily ETL, read-only research API.
 
-Plan: `/home/eric/.local/share/kilo/plans/1795807766453-ecfs-graph-v1-plan.md` (source of truth).
+Plan: `<plan-path>` (source of truth).
 Code: `~/_ECFS_/` (this dir). Raw cache + Neo4j DB + backups: `/mnt/data/_ECFS_/`.
 Raw caches are append-only and never re-fetched by any loader step.
 
@@ -12,7 +12,7 @@ Every decision gets a number. New decisions append; do not rewrite history.
 
 ---
 
-## Task-0 empirical probe (2026-11-28, from ers76)
+## Task-0 empirical probe (2026-11-28, from client host)
 
 All findings below were verified live from this host with curl, responses saved
 under `raw/probe/2026-11-28/`. **D1**–**D13**.
@@ -38,7 +38,7 @@ older scrapers is gone). `Reid-n0rc/fcc-ecfs-mcp` dist confirms
 returns 200. Rate-limited (api.data.gov DEMO defaults: 30 req/h / 1000/day).
 Good for schema pinning; production still uses Eric's registered key
 (fcc.gov/ecfs/help/public_api → api.data.gov). Fallback ladder in the plan
-simplifies: keyless ecfsapi works today from ers76, so even a missing key does
+simplifies: keyless ecfsapi works today from client host, so even a missing key does
 not block ingestion (but keyless has slightly throttled/limited filters — see
 D5).
 
@@ -141,7 +141,7 @@ documents themselves (`is_staff_upload=1` + `id_edocs` + docs.fcc.gov URLs)
 (R&O/PN/NOTICE/…), with EDOCS HTML as cross-check only. No official EDOCS API
 exists (plan statement verified empirically).
 
-**D13 — FR + eCFR truth spine (live from ers76).**
+**D13 — FR + eCFR truth spine (live from client host).**
 - FR API fully open: `https://www.federalregister.gov/api/v1/documents.json?conditions[agencies][]=federal-communications-commission&conditions[term]="Quadrennial Regulatory Review"` → 70 hits. Per-doc record carries `docket_ids` as TEXT STRINGS (`"MB Docket No. 22-459"`, `"FCC 25-64"`, `"FR ID 317689"`) — needs parsing; `cfr_references` [{title:47, part:"73"}]; `regulation_id_numbers` often EMPTY for FCC docs (verified on the 2022 QRR NPRM). Consequence (decision): Rulemaking nodes key on RIN when present, else on the FR doc-cluster (use the FR `docket_ids` group + FCC doc number); never fabricate a RIN. `search_after_cursor` paging in responses.
 - eCFR API: `GET /api/versioner/v1/titles.json` (title 47 latest_issue_date), `GET /api/versioner/v1/full/{date}/title-47.xml?section=73.3572` (requires Accept-Encoding compression header; returns DIV8 section XML), `GET /api/versioner/v1/versions/title-47.json?section=73.3572` (per-section amendment history: date, amendment_date, issue_date, removed, part, name — the AMENDED_BY chain source). The `/ams/{date}/...` endpoint 404s — do not use. Amendment events join to FR docs by amendment_date ↔ FR publication_date + CFR part.
 - QRR empirically resolved (first component): FCC 25-64 NPRM, FR 2025-11-17
@@ -720,7 +720,7 @@ SpectrumBand / Issue / Experiment nodes; MENTIONS / POSITIONS /
 EXPERIMENT_ON / USES_BAND / INTERFERES_WITH edges; provenance triples;
 W9/W10 invariants) in `docs/V2_TEXT_ENRICHMENT_SCOPE.md` — awaiting owner
 sign-off. NPRM at OMB since 2026-03-02 (RIN 3060-AM01). Endpoint
-migration: qwen4-35b-a3b-fp8 @ TRX50:8009 (1M ctx, TP2; thinking on by
+migration: qwen4-35b-a3b-fp8 @ GPU host:8009 (1M ctx, TP2; thinking on by
 default, reasoning in separate field; xhigh-reasoning directive for
 reasoning-heavy calls) — smoke-tested 2026-12-04.
 
@@ -841,14 +841,14 @@ path. Fix: `elif start < 0: start = 0`. Also added: embed retry/backoff
 `HTTPError` string was hiding `{"error":"Empty input"}`; the body capture is
 what finally surfaced the real cause.
 
-**TRX50 embedding probe (owner authorized 2026-12-05).** TRX50 `:8003` serves
+**GPU host embedding probe (owner authorized 2026-12-05).** GPU host `:8003` serves
 the same `stella_en_1.5B_v5` (the only responder among ports 8001–8008) and is
 ~2× faster (1.34 vs 0.67 ch/s). But same-text vectors are **incompatible** with
 the proven local stella (cosine min 0.60 / mean 0.77 / max 0.92); local
 reproduces the stored `fcc_docs` vector at cosine 1.0 while TRX gives only
 0.904. Mixing vector spaces would corrupt retrieval against the existing
-collections → **index on local stella**; the TRX50 speed is not worth the
-incompatibility. (TRX50 stella remains unpatched/broken for vector work — see
+collections → **index on local stella**; the GPU host speed is not worth the
+incompatibility. (GPU host stella remains unpatched/broken for vector work — see
 memory.)
 
 **D52 addendum 7 — chunker attachment bug found by eval sampling; fixed +
@@ -925,7 +925,7 @@ has completed.
 **D54 — GPU embedding endpoint migration for production corpora
 (2026-12-05).**
 
-TRX50's stella service is now GPU0/bf16 and the reranker is GPU1/bf16. Both
+GPU host's stella service is now GPU0/bf16 and the reranker is GPU1/bf16. Both
 remain bound to the Tailscale IP only. Measured client-side GPU embedding
 throughput for 64/128/256/512 FCC texts: 1.95s/1.68s/3.26s/6.05s; reranker:
 50 docs 0.35s, 200 docs 1.03s, while 500 docs OOM on the shared GPU. The
@@ -949,29 +949,29 @@ cosine rather than exact vector equality. Post-rebuild checks: counts/status
 green, source/target ID sets equal, eval_samples on `fcc_25_110_trx`
 completed with the GPU embedder + GPU reranker.
 
-Config defaults now use `http://100.80.65.112:8003/v1/embeddings` and
+Config defaults now use `http://<GPU_HOST>:8003/v1/embeddings` and
 `:8004/v1/rerank`; `docket_collection()` adds `_trx` by default
 (`ECFS_COLLECTION_SUFFIX` overrides; `ECFS_DOCS_COLLECTION` names the
 production docs collection). Existing pilot extraction outputs were produced
 with the pre-migration local candidate collection and should be regenerated
 on `fcc_25_110_trx` when Phase C resumes.
 
-**D55 — TRX50-only inference topology; ers76 local services retired
+**D55 — GPU host-only inference topology; client host local services retired
 (2026-12-05).**
 
-For current operations, ers76 is a client and data host only. Embedding and
-reranking run on TRX50 (`100.80.65.112:8003` and `:8004`). The legacy
-`stella-embeddings.service` and `bge-reranker.service` user units on ers76
+For current operations, client host is a client and data host only. Embedding and
+reranking run on GPU host (`<GPU_HOST>:8003` and `:8004`). The legacy
+`stella-embeddings.service` and `bge-reranker.service` user units on client host
 are stopped, disabled, and have no listeners. Kilo's codebase indexing uses
-the TRX50 embedder; ECFS tools use TRX50 for embeddings and reranking. The
+the GPU host embedder; ECFS tools use GPU host for embeddings and reranking. The
 Kilo workspace index is `ws-b8326ca7ee123120` (1,174 points, 77/77 files,
-complete). The Qdrant server on ers76:6333 is vector storage only, not
+complete). The Qdrant server on client host:6333 is vector storage only, not
 inference.
 
 Active ECFS collections are `fcc_docs_trx` and `fcc_25_110_trx`; the CPU
 collections `fcc_docs` and `fcc_25_110` are retained as inert A/B baselines
 with no active inference path. `fcc_docs_4k` is a separate 4096-dim
-experiment. D52-D54 references to local ers76 endpoints describe the
+experiment. D52-D54 references to local client host endpoints describe the
 historical pre-migration setup and are superseded by this note.
 
 **D56 — CPU baseline `fcc_25_110` purged (owner order, 2026-12-05).**
@@ -1185,7 +1185,7 @@ in gold), ~41 boundary (snapped where mechanically possible). Tests
 106/106.
 
 **D65 — Reasoning-effort A/B for extraction (owner directive, 2026-12-05).**
-The TRX50 vLLM endpoint accepts `reasoning_effort` ∈ {off, low, high,
+The GPU host vLLM endpoint accepts `reasoning_effort` ∈ {off, low, high,
 xhigh} ("medium" → HTTP 400). Measured on the 3-filing test set
 (1030622877502 / 100100979276 / 104280476117508): low collapses recall
 (NTIA 1 position); no-thinking (D64 default) is fast but under-extracts on
@@ -1250,7 +1250,7 @@ worksheets).
 
 **D67 — qwen38-flashnext-nvfp4 A/B on :8007 (owner request,
 2026-12-06; not adopted).** Tested `qwen38-flashnext-nvfp4` (vLLM,
-TRX50:8007, 256k ctx, 4-way concurrent request capacity) on the same
+GPU host:8007, 256k ctx, 4-way concurrent request capacity) on the same
 3-filing set with full-coverage prompts and xhigh reasoning. Wiring:
 `ECFS_LLM_URL=:8007`, `ECFS_LLM_MODEL=qwen38-flashnext-nvfp4`,
 `ECFS_NO_VECTOR_CALLS=1` + `--cached-vectors-only` (no :8003/:8004 calls
@@ -1442,9 +1442,10 @@ rewritten (`tools/chunk_filing_texts.py`):
 - **v3 archived (not deleted):** moved v3 `lib/{entity_registry,roles,web_verify}.py`,
   `load/{load_v3_graph,load_doc_graph}.py`, 15 v3 `tools/*.py`, `sandbox/`,
   `fcc_doc_graph_triage/`, `test_mention_provenance.py`, and 3 v3 docs into
-  `archive/v3/` via `git mv` (`610b036` + docs commit). `lib/normalize.py`
+  the private v3 archive (later removed from the public repo) via `git mv`
+  (`610b036` + docs commit). `lib/normalize.py`
   (`identity_key`) and `tools/verify_lawfirms.py` remain in production. Known
-  v3 defects documented in `archive/v3/README.md` for future surgical revival.
+  v3 defects are documented in that private archive README for future surgical revival.
 - **Production bugfixes (`load/research_api.py`, `queries/10-shared-counsel.cypher`):**
   fixed 3 broken `REPRESENTED_BY` Cypher queries (`/rulemaking/{key}/dossier`,
   `/filer/{name}/profile`, `/coalition/{seed}`), removed dead placeholder query,
@@ -1591,7 +1592,7 @@ rewritten (`tools/chunk_filing_texts.py`):
 - **vLLM queue saturation (`tools/extract_positions.py`):** added dynamic
   filing-level `--workers` thread pool + deadlock-free global `--max-inflight`
   `BoundedSemaphore` (plus atomic state/JSON writes and thread-local Qdrant
-  clients) so TRX50 `:8009` (`max_num_seqs=8`) stays continuously saturated
+  clients) so GPU host `:8009` (`max_num_seqs=8`) stays continuously saturated
   without static-shard tail lag.
 - **Full `25-110` extraction & load (`enrichment/25-110-paragraph/`):**
   completed all `269/269` party filings, then ran a 42-filing targeted retry
@@ -1666,7 +1667,7 @@ rewritten (`tools/chunk_filing_texts.py`):
   9-stage state machine supporting human-gated initial onboarding (exit `10` at
   `issue_spine` / `pilot_eval`, defer-by-default `entity_hygiene`), D79
   single-process dynamic vLLM queueing (`--workers 20 --max-inflight 20` → `8`
-  running + `12` queued on TRX50 across both pilot and full stages),
+  running + `12` queued on GPU host across both pilot and full stages),
   automatic Qdrant `--reuse-vectors` + exact `prepare_chunks` point checks,
   position-level error guards, pre-replace Neo4j backups, `:8005` + GraphRAG
   verification, and zero-blocking `--incremental` delta runs for ECFS monitor
@@ -1772,7 +1773,7 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
   prefix cache warm; `reset_startup_ramp()` for tests.
 - **Model default (`lib/config.py`):** `LLM_MODEL` default changed from
   `qwen4-35b-a3b-fp8` to `qwen4-35b-a3b-fp8-abliterated`, confirmed from
-  `GET http://100.80.65.112:8009/v1/models` (`max_model_len 1,048,576`).
+  `GET http://<GPU_HOST>:8009/v1/models` (`max_model_len 1,048,576`).
 - **Onboarded `SB 25-306`** (`fcc_rulemaking`, `FCC-25-69` 210-page NPRM,
   `870,896` chars → 8 chunks → `35` Issues [`100%` coverage, `0` warnings]),
   `252/252` party filings (`1` OCR + `3` DOCX salvaged, `1` quarantined),
@@ -1785,12 +1786,12 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
 
 - **Root cause of dense-retrieval noise:** `dunzhang/stella_en_1.5B_v5` is a
   bidirectional Qwen2 encoder, but its bundled `modeling_qwen.py` crashes on
-  `transformers 5.13.0`, so TRX50 `stella_server.py` loaded stock causal
+  `transformers 5.13.0`, so GPU host `stella_server.py` loaded stock causal
   `Qwen2Model`. Under causal attention + mean pooling the 19-token `S2P`
   prefix dominated short queries (`cos(FCC_law, cookies) = 0.9904` with S2P;
   `cos(FCC_law, "* * *") = 0.9325`), collapsing `/search/graphrag` to the same
   few short/footnote chunks across unrelated queries.
-- **Fix on `ers-trx50-aero-d`:** patched `~/Documents/vllm/stella_server.py`
+- **Fix on `gpu-host`:** patched `~/Documents/vllm/stella_server.py`
   (backup `.bak-20261214`) to set `layer.self_attn.is_causal = False` on all
   28 layers and replace `create_causal_mask` / `create_sliding_window_causal_mask`
   with `create_bidirectional_mask`; restarted `stella-embeddings.service`.

@@ -9,8 +9,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+# Load non-secret local overrides (e.g. ECFS_LLM_URL) for every importer.
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
 # --- layout ---
-CODE_ROOT = Path(os.environ.get("ECFS_CODE_ROOT", "/home/eric/_ECFS_"))
+CODE_ROOT = Path(os.environ.get("ECFS_CODE_ROOT", Path(__file__).resolve().parents[1]))
 DATA_ROOT = Path(os.environ.get("ECFS_DATA_ROOT", "/mnt/data/_ECFS_"))
 RAW_ROOT = DATA_ROOT / "raw"          # append-only date/source partitioned
 NEO4J_ROOT = DATA_ROOT / "neo4j"
@@ -78,8 +83,12 @@ EXCLUDE_FILING_CAP = 1_000_000  # >~1M-filing monsters excluded until campaign p
 # --- V2 graph enrichment (D53) ---
 ENRICH_ROOT = DATA_ROOT / "enrichment"
 GOLD_ROOT = DATA_ROOT / "gold"
-LLM_URL = os.environ.get("ECFS_LLM_URL", "http://100.80.65.112:8009/v1/chat/completions")
-LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "qwen4-35b-a3b-fp8-abliterated")
+RF_HEALTH_EXCLUSIONS_PATH = CODE_ROOT / "rf_health_nuts.yaml"
+# Old :8009 model (qwen4-35b-a3b-fp8-abliterated) decommissioned 2026-12-20.
+# LLM_URL = os.environ.get("ECFS_LLM_URL", "http://localhost:8009/v1/chat/completions")
+# LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "qwen4-35b-a3b-fp8-abliterated")
+LLM_URL = os.environ.get("ECFS_LLM_URL", "http://localhost:8011/v1/chat/completions")
+LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "nemochonk-nano-95b")
 LLM_PROVIDER = os.environ.get("ECFS_LLM_PROVIDER", "openai").lower()
 LLM_API_KEY = os.environ.get("ECFS_LLM_API_KEY", "")
 BEDROCK_MODEL_ID = os.environ.get("ECFS_BEDROCK_MODEL_ID", "us.amazon.ergo-1.0")
@@ -89,10 +98,10 @@ BEDROCK_REGION = (os.environ.get("ECFS_BEDROCK_REGION")
                   or "us-east-2")
 BEDROCK_API_KEY = os.environ.get("BEDROCK_API_KEY", "")
 LLM_LABEL = BEDROCK_MODEL_ID if LLM_PROVIDER == "bedrock" else LLM_MODEL
-EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://100.80.65.112:8003/v1/embeddings")
+EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://localhost:8003/v1/embeddings")
 EMBED_MODEL = os.environ.get("ECFS_EMBED_MODEL", "dunzhang/stella_en_1.5B_v5")
 QDRANT_URL = os.environ.get("ECFS_QDRANT_URL", "http://localhost:6333")
-RERANK_URL = os.environ.get("ECFS_RERANK_URL", "http://100.80.65.112:8004/v1/rerank")
+RERANK_URL = os.environ.get("ECFS_RERANK_URL", "http://localhost:8004/v1/rerank")
 RERANK_MODEL = os.environ.get("ECFS_RERANK_MODEL", "bge-reranker-large")
 DOCS_COLLECTION = os.environ.get("ECFS_DOCS_COLLECTION", "fcc_docs_trx")
 COLLECTION_SUFFIX = os.environ.get("ECFS_COLLECTION_SUFFIX", "_trx")

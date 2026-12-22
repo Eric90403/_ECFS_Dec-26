@@ -42,7 +42,7 @@ from lib.normalize import is_junk_lawfirm as is_junk  # noqa: E402
 
 RAW = Path("/mnt/data/_ECFS_/raw/ecfs-filings")
 OUT = Path("/mnt/data/_ECFS_/identity/lawfirms")
-FC = Path("/home/eric/.hermes/skills/firecrawl/scripts/fc.py")
+FC = Path(os.environ.get("ECFS_FC_CLI", Path.home() / ".hermes" / "skills" / "firecrawl" / "scripts" / "fc.py")).expanduser()
 
 # Identity evidence ranks in this order. Wikipedia carries the canonical name,
 # founding, headquarters AND the rename/merger history; the firm's own site is

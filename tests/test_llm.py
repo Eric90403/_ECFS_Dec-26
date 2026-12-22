@@ -94,6 +94,54 @@ def test_startup_ramp_staggers_first_8_concurrent_calls_without_network(monkeypa
     llm.reset_startup_ramp()
 
 
+def test_chat_sends_authorization_header_only_when_key_set(monkeypatch):
+    monkeypatch.setattr(llm.config, "LLM_PROVIDER", "openai")
+    monkeypatch.setattr(llm, "_wait_startup_ramp", lambda: 0.0)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    seen = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(req.get_header("Authorization"))
+        payload = {"choices": [{"message": {"content": "ok", "reasoning": ""}}], "usage": {}}
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+
+    monkeypatch.setattr(llm.config, "LLM_API_KEY", "secret-key")
+    llm.chat([{"role": "user", "content": "hi"}])
+    assert seen[-1] == "Bearer secret-key"
+
+    monkeypatch.setattr(llm.config, "LLM_API_KEY", "")
+    llm.chat([{"role": "user", "content": "hi"}])
+    assert seen[-1] is None
+
+
+def test_chat_body_omits_chat_template_kwargs_and_maps_effort(monkeypatch):
+    monkeypatch.setattr(llm.config, "LLM_PROVIDER", "openai")
+    monkeypatch.setattr(llm.config, "LLM_API_KEY", "")
+    monkeypatch.setattr(llm, "_wait_startup_ramp", lambda: 0.0)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    bodies = []
+
+    def fake_urlopen(req, timeout=None):
+        bodies.append(json.loads(req.data.decode()))
+        payload = {"choices": [{"message": {"content": "ok", "reasoning": ""}}], "usage": {}}
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+
+    llm.chat([{"role": "user", "content": "hi"}], reasoning_effort="xhigh")
+    assert "chat_template_kwargs" not in bodies[-1]
+    assert bodies[-1]["reasoning_effort"] == "max"
+    assert bodies[-1]["model"] == llm.config.LLM_MODEL
+
+    llm.chat([{"role": "user", "content": "hi"}], reasoning_effort="off")
+    assert "reasoning_effort" not in bodies[-1]
+
+    llm.chat([{"role": "user", "content": "hi"}], reasoning_effort="high")
+    assert bodies[-1]["reasoning_effort"] == "high"
+
+
 def test_startup_ramp_skips_sleep_for_naturally_spaced_calls(monkeypatch):
     llm.reset_startup_ramp()
     monkeypatch.delenv("ECFS_LLM_RAMP_CALLS", raising=False)

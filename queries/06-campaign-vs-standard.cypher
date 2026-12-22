@@ -1,3 +1,5 @@
+// DEPRECATED: Express campaigns are retired (D74); returns zero campaigns on production data.
+// Kept for historical reference.
 // Campaign vs standard split for a docket
 MATCH (p:Proceeding {bureau_id:$docket})<-[:FILED_IN]-(f:Filing)
 WITH p, count(CASE WHEN f.kind='express' THEN 1 END) AS express,

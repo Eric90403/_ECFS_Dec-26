@@ -591,7 +591,7 @@ def parse_args(argv=None):
                         help="anchor_manifest.json produced by lib/anchor_docs.py")
     parser.add_argument("--source", action="append", default=None,
                         help="explicit ROLE:TEXT_PATH anchor source (repeatable)")
-    parser.add_argument("--reasoning-effort", default="xhigh")
+    parser.add_argument("--reasoning-effort", default="high")
     parser.add_argument("--max-source-chars", type=int, default=180_000,
                         help="single-pass char ceiling; larger sources automatically use map-reduce chunking")
     parser.add_argument("--chunk-chars", type=int, default=120_000,

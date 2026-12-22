@@ -73,6 +73,17 @@ def _degrade_sleep(body: str, degrade_hits: int) -> bool:
         return True
     return False
 
+def _curl_config_escape(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
+
+
+def _curl_config(url: str, headers: dict[str, str]) -> bytes:
+    lines = [f'url = "{_curl_config_escape(url)}"']
+    for k, v in headers.items():
+        lines.append(f'header = "{_curl_config_escape(f"{k}: {v}")}"')
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
 def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
           retries: int = RETRY_LIMIT, backoff: float = 2.0, raw: bool = False) -> bytes | str:
     """GET url via curl with pinned headers. Paces requests; on Akamai denial
@@ -84,17 +95,15 @@ def fetch(url: str, *, headers: dict | None = None, timeout: int = 90,
     hdr = dict(BASE_HEADERS)
     if headers:
         hdr.update(headers)
-    argv = ["curl", "-s", "-m", str(timeout), "--compressed", "-w", "\\n%{http_code}",
-            "-L", url, "-o", "/dev/stdout"]
-    for k, v in hdr.items():
-        argv.insert(-2, "-H")
-        argv.insert(-2, f"{k}: {v}")
+    config = _curl_config(url, hdr)
+    argv = ["curl", "-s", "-m", str(timeout), "--compressed", "-L", "-w", "\\n%{http_code}",
+            "-o", "/dev/stdout", "-K", "-"]
     last_err: Exception | None = None
     denial = 0
     degrade = 0
     for attempt in range(retries):
         _pace()
-        proc = subprocess.run(argv, capture_output=True, text=False)
+        proc = subprocess.run(argv, input=config, capture_output=True, text=False)
         body, sep, tail = proc.stdout.rpartition(b"\n")
         tail = tail.strip()
         status = int(tail) if sep and tail.isdigit() else None

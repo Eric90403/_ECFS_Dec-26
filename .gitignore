@@ -5,3 +5,9 @@ __pycache__/
 .kilo/
 .~lock.*#
 #*#
+
+# Local entity-resolution review worksheets (contain filer PII; do not publish)
+review_queue_*.csv
+
+# Internal plans and operational runbooks (do not publish)
+plans/

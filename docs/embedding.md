@@ -1,52 +1,52 @@
-CONNECTION INVENTORY — trx50 RETRIEVAL SERVICES (embeddings + reranker)
-Prepared 2026-12-05 from trx50. Every endpoint below was live-verified on trx50
+CONNECTION INVENTORY — GPU HOST RETRIEVAL SERVICES (embeddings + reranker)
+Prepared 2026-12-05 from the GPU host. Every endpoint below was live-verified
 at preparation time. Updated 2026-12-05 18:00 UTC after GPU migration and
-re-verification from ers76. Updated 2026-12-14: stella_server.py fixed for
+re-verification from the client host. Updated 2026-12-14: stella_server.py fixed for
 bidirectional attention (see §3B) and all `_trx` collections rebuilt.
-Intended reader: the coding agent on ers76.
+Intended reader: the coding agent on the client host.
 
 ====================================================================
 1. WHAT IS SERVED
 ====================================================================
-Two GPU inference services on trx50, plain HTTP, NO authentication:
+Two GPU inference services on the GPU host, plain HTTP, NO authentication:
 
 A. EMBEDDINGS — stella_en_1.5B_v5
-   Base URL:   http://100.80.65.112:8003/v1
+   Base URL:   http://<GPU_HOST>:8003/v1
    Model ID:   dunzhang/stella_en_1.5B_v5
    Output:     1024-dim, L2-normalized (unit vectors: dot product = cosine)
-   Bind:       100.80.65.112 only (Tailscale; LAN exposure removed 2026-12-05)
+   Bind:       Tailscale/VPN address only (LAN exposure removed 2026-12-05)
    Endpoints:  POST /v1/embeddings | GET /v1/models | GET /health
 
 B. RERANKER — BAAI/bge-reranker-large (cross-encoder)
-   Base URL:   http://100.80.65.112:8004
+   Base URL:   http://<GPU_HOST>:8004
    Model ID:   BAAI_bge-reranker-large
    Output:     raw relevance logit per (query, document) pair, higher = better
-   Bind:       100.80.65.112 only (Tailscale; LAN exposure removed 2026-12-05)
+   Bind:       Tailscale/VPN address only (LAN exposure removed 2026-12-05)
    Endpoints:  POST /v1/rerank | GET /v1/models | GET /health
 
 ====================================================================
-2. HOW TO REACH THEM FROM ers76
+2. HOW TO REACH THEM FROM A CLIENT HOST
 ====================================================================
-Both machines are on the same tailnet (tail93dca9.ts.net):
-  trx50 = 100.80.65.112  (ers-trx50-aero-d.tail93dca9.ts.net — verified
-          resolving to 100.80.65.112)
-  ers76 = 100.79.175.96  (ers76.tail93dca9.ts.net — online as of prep time)
+Both machines are on the same private tailnet (<TAILNET_DOMAIN>):
+  gpu-host    = <GPU_HOST>  (private tailnet address)
+  client-host = <CLIENT_HOST>
 
-Use the Tailscale IP (100.80.65.112) or the MagicDNS name. Prerequisite on
-ers76: Tailscale running and logged in. Nothing else — no API keys, no tokens,
+Use the private/VPN address (or MagicDNS name) configured in
+`ECFS_EMBED_URL` / `ECFS_RERANK_URL`. Prerequisite on the client host:
+Tailscale running and logged in. Nothing else — no API keys, no tokens,
 no headers.
 
-Note: sshd is not running on ers76 (port 22 refused from trx50), so the
-verification commands in section 6 must be run on ers76 itself. IP-level
-tailnet connectivity between the two boxes was confirmed from the trx50 side.
+Note: sshd is not running on the client host by default, so the
+verification commands in section 6 must be run locally on each host. IP-level
+tailnet connectivity between the two boxes was confirmed from both sides.
 
 ====================================================================
 3. AUTHENTICATION
 ====================================================================
 None at the application layer. Network boundary as of 2026-12-05: the
-services bind only the Tailscale IP (100.80.65.112), not 0.0.0.0. Verified
-from ers76 that 192.168.1.195:8003 and :8004 refuse connections while the
-Tailscale endpoints remain reachable.
+services bind only the private/VPN address, not 0.0.0.0. Verified
+that LAN addresses refuse connections while the
+private/tailnet endpoints remain reachable.
 
 Keep Tailscale ACLs restricted to the users/devices that need these services.
 If the tailnet is not a sufficient trust boundary, put the services behind
@@ -58,13 +58,13 @@ service-level bind is the enforced control today.
 3A. VECTOR-SPACE COMPATIBILITY — DO NOT MIX ENDPOINTS
 ====================================================================
 The same model ID does NOT imply interchangeable vectors. Measured
-2026-12-05 between TRX50 and the now-retired ers76 local Stella service on
+2026-12-05 between the GPU host and the now-retired client-host local Stella service on
 identical texts: cosine 0.6979 and 0.6971. The project's D52 check also
 measured a large offset (roughly 0.60-0.92 over its sample), so this is a
 real index/query compatibility boundary, not a rounding difference.
 
   - Index and query an existing collection through the SAME endpoint family.
-  - Active production collections (migrated 2026-12-05 to the TRX50 GPU path,
+  - Active production collections (migrated 2026-12-05 to the GPU host path,
     expanded 2026-12-13; all rebuilt in bidirectional vector space 2026-12-14):
     * fcc_docs_trx (3,230 points — FCC orders/notices)
     * fcc_25_110_trx (7,875 points as of D79 across 269 WT 25-110 PNT party
@@ -77,13 +77,14 @@ real index/query compatibility boundary, not a rounding difference.
       Modernization party filings)
     * fcc_25_322_trx (972 points as of 2026-12-14/15 across 42 MB 25-322
       network/affiliate party filings)
-    Project defaults point at the TRX50 GPU embedder/reranker, docket
+    Project defaults point at the local GPU embedder/reranker endpoints
+    (override via `ECFS_EMBED_URL` / `ECFS_RERANK_URL`), docket
     collection names get the _trx suffix (ECFS_COLLECTION_SUFFIX overrides it),
-    and /home/eric/_ECFS_/venv now includes qdrant-client (D80 — the legacy
-    split /mnt/data/embed/venv is no longer needed).
+    and `<repo>/venv` now includes qdrant-client (D80 — the legacy
+    split `/mnt/data/embed/venv` is no longer needed).
   - CPU baseline fcc_25_110 was purged 2026-12-05 (D56, owner order); CPU
     baseline fcc_docs remains stored for A/B only; it has no active
-    inference service and must not be queried via TRX50. Current production
+    inference service and must not be queried via the GPU host. Current production
     uses only the _trx collections.
   - fcc_docs_4k is a separate 4096-dim experiment. ws-* is the Kilo workspace
     index, now GPU-backed and outside the ECFS corpus migration.
@@ -108,7 +109,7 @@ mean pooling the 19-token S2P prefix dominates short queries: unrelated
 queries collapse to cos ≈ 0.99 and passages score inverted (relevant 0.42 vs
 footnote 0.49).
 
-Fix applied on trx50 in `~/Documents/vllm/stella_server.py` (backup
+Fix applied on the GPU host in `~/Documents/vllm/stella_server.py` (backup
 `stella_server.py.bak-20261214`): after loading `SentenceTransformer`, set
 `layer.self_attn.is_causal = False` on all 28 Qwen2 layers and replace
 `transformers.models.qwen2.modeling_qwen2.create_causal_mask` /
@@ -150,7 +151,7 @@ Response:
   }
 
 curl (verified 2026-12-05):
-  curl -s http://100.80.65.112:8003/v1/embeddings \
+  curl -s http://<GPU_HOST>:8003/v1/embeddings \
     -H "Content-Type: application/json" \
     -d '{"input": ["first passage", "second passage"]}'
 
@@ -159,14 +160,14 @@ Python, zero dependencies:
 
   def embed(texts):
       req = urllib.request.Request(
-          "http://100.80.65.112:8003/v1/embeddings",
+          "http://<GPU_HOST>:8003/v1/embeddings",
           data=json.dumps({"input": texts}).encode(),
           headers={"Content-Type": "application/json"})
       return [d["embedding"] for d in json.load(urllib.request.urlopen(req))["data"]]
 
 Python, openai SDK:
   from openai import OpenAI
-  client = OpenAI(base_url="http://100.80.65.112:8003/v1", api_key="not-needed")
+  client = OpenAI(base_url="http://<GPU_HOST>:8003/v1", api_key="not-needed")
   resp = client.embeddings.create(model="dunzhang/stella_en_1.5B_v5",
                                   input=["passage A"])
   vec = resp.data[0].embedding        # len(vec) == 1024
@@ -174,7 +175,7 @@ Python, openai SDK:
 Notes:
   - Vectors are normalized: similarity = plain dot product (no further norm).
   - Server encodes in batches of 32 internally. GPU client timings (including
-    network, measured from ers76 with FCC text) for 64/128/256/512 texts were
+    network, measured from the client host with FCC text) for 64/128/256/512 texts were
     1.95s / 1.68s / 3.26s / 6.05s. Prefer 128-256 for bulk jobs; 512 works
     but is not automatically faster.
   - GPU inference is much faster than the old CPU path (a 64-text batch took
@@ -206,7 +207,7 @@ Response (results sorted by relevance_score, descending):
   }
 
 curl (verified 2026-12-05):
-  curl -s http://100.80.65.112:8004/v1/rerank \
+  curl -s http://<GPU_HOST>:8004/v1/rerank \
     -H "Content-Type: application/json" \
     -d '{"query": "capital of France",
          "documents": ["Paris is the capital of France.", "The weather is nice."],
@@ -220,7 +221,7 @@ Python, zero dependencies:
       if top_n:
           body["top_n"] = top_n
       req = urllib.request.Request(
-          "http://100.80.65.112:8004/v1/rerank",
+          "http://<GPU_HOST>:8004/v1/rerank",
           data=json.dumps(body).encode(),
           headers={"Content-Type": "application/json"})
       return json.load(urllib.request.urlopen(req))["results"]
@@ -232,7 +233,7 @@ Notes:
     Pin endpoint AND hardware/precision, and record model ID/revision with
     evaluation output. CPU and GPU bf16 scores are not directly comparable.
   - Each (query, document) pair is truncated to 512 tokens.
-  - GPU reranking measured from ers76: 50 docs = 0.35s, 200 docs = 1.03s.
+  - GPU reranking measured from the client host: 50 docs = 0.35s, 200 docs = 1.03s.
     A 500-doc request FAILED with CUDA OOM because GPU1 is shared with the
     qwen vLLM. Keep requests at or below the verified 200-doc level until the
     server implements mini-batching or more VRAM is available. "Hundreds+"
@@ -242,31 +243,31 @@ Notes:
     vector top-K (e.g. 15-50), rerank to top-N (e.g. 5-10) via :8004.
 
 ====================================================================
-6. VERIFICATION CHECKLIST (run on ers76)
+6. VERIFICATION CHECKLIST (run on the client host)
 ====================================================================
   # 1. tailnet up?
-  tailscale status | grep -E "trx50|ers76"
+  tailscale status | grep -E "gpu-host|client-host"
 
   # 2. embedder alive? expect {"status":"ok",...} (may queue behind inference)
-  curl -s -m 30 http://100.80.65.112:8003/health
+  curl -s -m 30 http://<GPU_HOST>:8003/health
 
   # 3. reranker alive? expect {"status":"ok",...}
-  curl -s -m 30 http://100.80.65.112:8004/health
+  curl -s -m 30 http://<GPU_HOST>:8004/health
 
   # 4. embedding smoke test — expect a 1024-float vector
-  curl -s -m 30 http://100.80.65.112:8003/v1/embeddings \
+  curl -s -m 30 http://<GPU_HOST>:8003/v1/embeddings \
     -H "Content-Type: application/json" -d '{"input": "hello"}' | head -c 200
 
   # 5. rerank smoke test — expect Paris to score highest
-  curl -s -m 60 http://100.80.65.112:8004/v1/rerank \
+  curl -s -m 60 http://<GPU_HOST>:8004/v1/rerank \
     -H "Content-Type: application/json" \
     -d '{"query": "capital of France",
          "documents": ["Paris is the capital of France.", "The weather is nice."],
          "top_n": 1}'
 
 # 6. LAN exposure check — both should fail with connection refused
-  curl -s -m 5 http://192.168.1.195:8003/health
-  curl -s -m 5 http://192.168.1.195:8004/health
+  curl -s -m 5 http://<LAN_IP>:8003/health
+  curl -s -m 5 http://<LAN_IP>:8004/health
 
   # 7. Vector compatibility — before pointing a NEW collection at an endpoint,
   # compare same-text vectors to the collection's reference endpoint and
@@ -274,22 +275,22 @@ Notes:
 
 If step 1 passes but steps 2-5 time out, check service load/queueing first
 (a bulk embedding job can block /health). Then check the tailnet ACL on the
-trx50 device in the Tailscale admin console. Also verify a host firewall or
+device in the Tailscale admin console. Also verify a host firewall or
 local bind has not intentionally blocked a non-Tailscale caller.
 
 ====================================================================
 7. SERVER-SIDE FACTS (ops context, not needed to call the APIs)
 ====================================================================
-Host:    trx50 (ers-TRX50-AERO-D, Ubuntu, Tailscale 100.80.65.112)
+Host:    gpu-host (Ubuntu, private/Tailscale address <GPU_HOST>)
          All inference runs here. The legacy embedder/reranker user units on
-         ers76 are stopped and disabled; ers76 has no inference listeners.
+         the client host are stopped and disabled; it has no inference listeners.
 Services: systemd USER units, lingering enabled (survive reboot):
-           stella-embeddings.service  -> 100.80.65.112:8003
-           reranker-server.service    -> 100.80.65.112:8004
+           stella-embeddings.service  -> <GPU_HOST>:8003
+           reranker-server.service    -> <GPU_HOST>:8004
 Runtime:  GPU0 = stella_en_1.5B_v5 bf16, GPU1 =
           BAAI/bge-reranker-large bf16; both share cards with qwen4 vLLM
-          (/home/ers/venvs/vllm, FastAPI/uvicorn + torch)
-Binding:  unit drop-ins pass --host 100.80.65.112; both scripts now default
+          (vLLM virtualenv, FastAPI/uvicorn + torch)
+Binding:  unit drop-ins pass `--host <GPU_HOST>`; both scripts now default
           to 127.0.0.1 for ad-hoc/manual starts
 GPU flags: unit drop-ins pass --device cuda --dtype bfloat16 and set
           CUDA_VISIBLE_DEVICES=0 (stella) / 1 (reranker). A manual start

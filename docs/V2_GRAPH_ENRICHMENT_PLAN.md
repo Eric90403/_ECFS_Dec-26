@@ -1,17 +1,17 @@
 # V2 Graph Enrichment — Issue / Recommendation / Position / Argument Plan
 
-**Status:** **IMPLEMENTED & SCALED (`D53`–`D83`, 2026-12-15).** Full V2 enrichment is live in Neo4j and Qdrant for **`WT 25-110`** (`38` Issues, `3,825` Positions, `9,077` Arguments, `1,698` Recommendations, `fcc_25_110_trx` = `7,875` pts), **`MB 26-263`** (`23` composite Petition+PN Issues, `325` Positions [`99.4%` valid], `608` Arguments, `132` Recommendations, `fcc_26_263_trx` = `473` pts), **`MB 25-168`** (`24` Issues, `365` Positions, `685` Arguments, `126` Recommendations, `fcc_25_168_trx` = `713` pts), **`SB 25-306`** (`35` map-reduce Issues, `1,894` Positions, `5,753` Arguments, `1,463` Recommendations, `fcc_25_306_trx` = `8,437` pts), and **`MB 25-322`** (`23` Issues, `471` Positions, `1,226` Arguments, `296` Recommendations, `fcc_25_322_trx` = `972` pts). Orchestrated end-to-end by `tools/run_docket_pipeline.py` using unified `/home/eric/_ECFS_/venv` (`qdrant-client` installed in `D80`; `/mnt/data/embed/venv` references below are historical). See `docs/CHECKPOINT.md` and `docs/ARCHITECTURE.md` for current operations.
+**Status:** **IMPLEMENTED & SCALED (`D53`–`D83`, 2026-12-15).** Full V2 enrichment is live in Neo4j and Qdrant for **`WT 25-110`** (`38` Issues, `3,825` Positions, `9,077` Arguments, `1,698` Recommendations, `fcc_25_110_trx` = `7,875` pts), **`MB 26-263`** (`23` composite Petition+PN Issues, `325` Positions [`99.4%` valid], `608` Arguments, `132` Recommendations, `fcc_26_263_trx` = `473` pts), **`MB 25-168`** (`24` Issues, `365` Positions, `685` Arguments, `126` Recommendations, `fcc_25_168_trx` = `713` pts), **`SB 25-306`** (`35` map-reduce Issues, `1,894` Positions, `5,753` Arguments, `1,463` Recommendations, `fcc_25_306_trx` = `8,437` pts), and **`MB 25-322`** (`23` Issues, `471` Positions, `1,226` Arguments, `296` Recommendations, `fcc_25_322_trx` = `972` pts). Orchestrated end-to-end by `tools/run_docket_pipeline.py` using unified `<repo>/venv` (`qdrant-client` installed in `D80`; `/mnt/data/embed/venv` references below are historical). See `docs/CHECKPOINT.md` and `docs/ARCHITECTURE.md` for current operations.
 
 **Update note (D82/D83, 2026-12-14/15):** `tools/extract_issues.py` now runs
 full-coverage map-reduce for anchors `> 180k` chars (no silent truncation), the
 orchestrator pauses `--auto` on incomplete issue-spine coverage, `lib/llm.py`
 applies an 8-call/1s startup ramp, default `LLM_MODEL` is
-`qwen4-35b-a3b-fp8-abliterated`, and all `*_trx` Qdrant collections were
-re-embedded after fixing bidirectional attention in TRX50 `stella_server.py`
+`nemochonk-nano-95b` (replaces decommissioned `:8009` `qwen4-35b-a3b-fp8-abliterated`), and all `*_trx` Qdrant collections were
+re-embedded after fixing bidirectional attention in GPU host `stella_server.py`
 (see `docs/embedding.md` §3B).
 
-**Operational note (D55):** active inference is TRX50-only
-(`100.80.65.112:8003/8004`); ers76 has no embedder/reranker. The active
+**Operational note (D55):** active inference is GPU host-only
+(`<GPU_HOST>:8003/8004`); the client host has no embedder/reranker. The active
 25-110 collection is `fcc_25_110_trx`. Historical local-service references
 elsewhere in this plan are superseded by D54/D55.
 
@@ -87,9 +87,9 @@ to answer "any query" from the graph alone.
 
 ## Current context / assumptions (measured 2026-12-05)
 
-- Repo: `/home/eric/_ECFS_` (git). Data: `/mnt/data/_ECFS_`.
+- Repo: `<repo>` (git). Data: `/mnt/data/_ECFS_`.
 - Graph: Neo4j 5.26 Community, `bolt://localhost:7687`, creds in
-  `/home/eric/_ECFS_/.env` (`NEO4J_PASSWORD`). 391,822 Filings; 198,677
+  `<repo>/.env` (`NEO4J_PASSWORD`). 391,822 Filings; 198,677
   Filers; 20,490 Proceedings. `tools/validate_graph.py` passes **8/8**.
 - 25-110: 274 filings (270 standard + 4 express). Standard-only policy (D52).
 - Text: `/mnt/data/_ECFS_/raw/ecfs-filing-text/25-110/<sid>/<n>_*.txt`
@@ -107,15 +107,15 @@ to answer "any query" from the graph alone.
   self_cite, salvage, n_footnotes, text`. Keyword indexes: `doc_id`,
   `docket`, `filer`, `type`, `class`, `salvage`, `date_received`. Integer
   indexes: `page`, `chunk_i`, `para_no`, `n_footnotes`.
-- Embeddings: stella_en_1.5B_v5 at `http://100.80.65.112:8003/v1/embeddings`
-  (TRX50 GPU; ers76 has no local inference service)
+- Embeddings: stella_en_1.5B_v5 at `http://<GPU_HOST>:8003/v1/embeddings`
+  (GPU host; the client host has no local inference service)
   (1024-dim). Query prefix (queries only): `S2P = "Instruct: Given a web
   search query, retrieve relevant passages that answer the query.\nQuery: "`.
-- LLM: `qwen4-35b-a3b-fp8-abliterated` at `http://100.80.65.112:8009/v1`
+- LLM: `nemochonk-nano-95b` at `http://<GPU_HOST>:8011/v1`
   (OpenAI-compatible, 1M context). **Thinking ON by default**; reasoning is
   in a separate `reasoning` field; `content` is clean. Budget `max_tokens`
   for reasoning (16k+ for extraction).
-- Venvs: `/home/eric/_ECFS_/venv/bin/python` (neo4j, dotenv, rapidfuzz,
+- Venvs: `<repo>/venv/bin/python` (neo4j, dotenv, rapidfuzz,
   pytest; **no qdrant-client**). `/mnt/data/embed/venv/bin/python`
   (qdrant-client; use for anything importing qdrant).
 - Tests: `venv/bin/python -m pytest tests/ -q` (baseline 38/38).
@@ -249,7 +249,7 @@ chunks.jsonl + Qdrant vectors ──candidate selection──┐
 
 **TDD rule for every code task:** write the test → run it and watch it fail →
 implement minimally → run it and watch it pass → commit. Commands assume
-`cd /home/eric/_ECFS_`. The pre-commit hook requires a docs/ or NOTES.md
+`cd <repo>`. The pre-commit hook requires a docs/ or NOTES.md
 change in every code commit; each commit below includes one.
 
 ### Phase A — Foundations (pure, offline)
@@ -264,9 +264,9 @@ Append to `lib/config.py`:
 # --- V2 graph enrichment (D53) ---
 ENRICH_ROOT = DATA_ROOT / "enrichment"
 GOLD_ROOT = DATA_ROOT / "gold"
-LLM_URL = os.environ.get("ECFS_LLM_URL", "http://100.80.65.112:8009/v1/chat/completions")
-LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "qwen4-35b-a3b-fp8-abliterated")
-EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://100.80.65.112:8003/v1/embeddings")
+LLM_URL = os.environ.get("ECFS_LLM_URL", "http://localhost:8011/v1/chat/completions")
+LLM_MODEL = os.environ.get("ECFS_LLM_MODEL", "nemochonk-nano-95b")
+EMBED_URL = os.environ.get("ECFS_EMBED_URL", "http://localhost:8003/v1/embeddings")
 EMBED_MODEL = os.environ.get("ECFS_EMBED_MODEL", "dunzhang/stella_en_1.5B_v5")
 QDRANT_URL = os.environ.get("ECFS_QDRANT_URL", "http://localhost:6333")
 
@@ -283,7 +283,7 @@ def test_enrichment_paths():
     assert config.ENRICH_ROOT.name == "enrichment"
     assert config.GOLD_ROOT.name == "gold"
     assert config.docket_collection("25-110") == "fcc_25_110_trx"
-    assert config.LLM_MODEL == "qwen4-35b-a3b-fp8-abliterated"
+    assert config.LLM_MODEL == "nemochonk-nano-95b"
 ```
 
 Run: `venv/bin/python -m pytest tests/test_config_enrichment.py -q` → `1 passed`.
@@ -416,7 +416,7 @@ Commit: `V2 enrichment: extraction schema + validation (D53)`.
 `lib/llm.py`:
 
 ```python
-"""OpenAI-compatible clients for the V2 pipeline (LLM :8009, TRX50 embed :8003)."""
+"""OpenAI-compatible clients for the V2 pipeline (LLM :8011, GPU host embed :8003)."""
 from __future__ import annotations
 import json, time, urllib.error, urllib.request
 from lib import config
@@ -1910,7 +1910,7 @@ NOTES.md (D53 addendum) and `docs/PROGRESS.md`.
 | Duplicate arguments crowd inventory | Embedding canonicalization (threshold 0.92) + exact-normalized dedup; `mention_count` preserves breadth |
 | Cross-filing duplicate text (NAB re-files) | Optional text-hash dedupe at index time (Open Question Q4) |
 | Summary drift / hallucination | Summaries generated from graph rows only (not raw corpus); `summary_ref` + timestamp; regenerate on change |
-| TRX50 availability | Retry/backoff in `lib/llm.py`; resumable state; extraction is idempotent per filing |
+| GPU host availability | Retry/backoff in `lib/llm.py`; resumable state; extraction is idempotent per filing |
 | Scope creep | Hard owner gate at C5 and G2; no scale without written approval |
 
 ### Tradeoffs

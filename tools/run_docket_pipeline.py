@@ -73,7 +73,7 @@ class PipelineContext:
     max_inflight: int = 52
     window_threshold: int = 20
     window_concurrency: int = 6
-    reasoning_effort: str = "xhigh"
+    reasoning_effort: str = "high"
     max_pos_error_rate: float = 0.15
     allow_high_errors: bool = False
     sync_fr: bool = False
@@ -805,7 +805,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--window-threshold", type=int, default=20,
                     help="Window filings exceeding N chunks (default 20, D79/D80 anti-bail setting)")
     ap.add_argument("--window-concurrency", type=int, default=6)
-    ap.add_argument("--reasoning-effort", default="xhigh")
+    ap.add_argument("--reasoning-effort", default="high",
+                    help="Reasoning effort for :8011 (low/high/max; default high)")
     ap.add_argument("--max-pos-error-rate", type=float, default=0.15)
     ap.add_argument("--allow-high-errors", action="store_true")
     ap.add_argument("--sync-fr", action="store_true")

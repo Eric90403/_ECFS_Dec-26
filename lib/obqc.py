@@ -47,7 +47,7 @@ VALID_LABELS: dict[str, set[str]] = {
     },
     "RulePart": {"part", "label", "description", "reserved", "section_count", "ecfr_date"},
     "Statute": {"usc_cite", "usc_subcite"},
-    "Bureau": {"code"},
+    "Bureau": {"code", "name", "edocs_bureau_code"},
     "Campaign": {"campaign_key", "count", "first_date", "last_date", "sample_ids"},
     "Issue": {
         "issue_id", "name", "category", "description", "docket",
@@ -59,12 +59,14 @@ VALID_LABELS: dict[str, set[str]] = {
     },
     "Position": {
         "position_id", "docket", "stance", "recommendation_text", "confidence",
-        "duplicate_of", "extractor", "model", "extractor_version", "timestamp",
+        "duplicate_of", "extractor", "extractor_version", "extracted_at",
     },
-    "Recommendation": {"rec_id", "rec_text", "issue_id", "support_count", "filing_count"},
+    "Recommendation": {
+        "rec_id", "rec_text", "issue_id", "support_count", "filing_count", "docket",
+    },
     "Argument": {
-        "argument_id", "arg_type", "claim", "quote", "doc_id", "page",
-        "chunk_id", "extractor", "model", "extractor_version", "timestamp",
+        "argument_id", "docket", "arg_type", "claim", "quote", "doc_id", "page",
+        "chunk_id", "extractor", "extractor_version", "extracted_at",
     },
     "SpectrumBand": {
         "band_id", "preferred_label", "level", "term_kind", "block_label",

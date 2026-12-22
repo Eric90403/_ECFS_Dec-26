@@ -66,6 +66,32 @@ def test_spectrum_term_filings():
     assert "uhf-tv-tband-470-512" in d_parent["resolved_term_ids"]
     assert "uhf-tv-broadcast-512-608" in d_parent["resolved_term_ids"]
 
+def test_docket_topic_census_and_anchor():
+    payload = json.dumps({
+        "terms": ["BPS", "ATSC 3.0", "470-608"],
+        "literal_checks": ["570-608", "470-608"],
+        "max_filings": 60,
+    }).encode()
+    req = urllib.request.Request(
+        BASE + "/docket/25-110/topic-census",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as r:
+        d = json.loads(r.read().decode())
+    assert d["docket"] == "25-110"
+    assert d["corpus_stats"]["total_chunks"] == 7875
+    lit = {x["literal"]: x for x in d["literal_checks"]}
+    assert lit["570-608"]["qdrant_chunks"] == 0
+    assert lit["570-608"]["anchor_hits"] == 0
+    assert lit["470-608"]["qdrant_docs"] >= 2
+    assert d["v2_positions"]["matched_positions"] > 100
+    assert d["anchor_document"]["file"] == "noi.txt"
+    anc = get("/docket/25-110/anchor?query=BPS|73.624")
+    assert anc["anchor_file"] == "noi.txt"
+    assert len(anc["query_hits"]) >= 1
+
+
 def test_404s():
     for path in [
         "/docket/99-999/dossier", "/filer/ZZZZNOPE/profile",

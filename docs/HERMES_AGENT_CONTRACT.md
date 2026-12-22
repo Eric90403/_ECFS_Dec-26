@@ -27,9 +27,11 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | Longitudinal FCC band trajectory & § 2.106 allocations | Research API (`:8005`) | `GET /band/{band_id}/trajectory?since=2016-01-01` (e.g. `sub-1ghz`, `uhf-tv-470-608`) |
 | Longitudinal Filer stance & M&A lineage trajectory | Research API (`:8005`) | `GET /filer/{name}/trajectory` (follows `SUCCEEDED_BY` + `JOINT_MEMBER` + stance shifts) |
 | One-step Graph-Enhanced Vector Search (Qdrant ↔ Neo4j) | Research API (`:8005`) | `POST /search/graphrag` (`{query, collection, top_k, rerank}`) |
+| Single-call docket topic census (Qdrant + v2 + band mentions + anchor) | Research API (`:8005`) | `POST /docket/{bureau_id}/topic-census` (`{terms, literal_checks, exclude_terms, max_filings}`) |
+| Commission anchor document (NOI/NPRM/PN) text & paragraph search | Research API (`:8005`) | `GET /docket/{bureau_id}/anchor?query=...&start_line=...&end_line=...` |
 | Ontology pre-check for ad-hoc read-only Cypher (OBQC) | Research API (`:8005`) | `POST /cypher/validate` (`{cypher}`) — always run before custom Cypher |
 | Active Regulatory-Radar daily/periodic digest | CLI (`P3.2`) | `venv/bin/python tools/radar_digest.py --days 7` |
-| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (`fcc_docs_trx`, `fcc_25_110_trx`, `fcc_26_263_trx`, `fcc_25_168_trx`, `fcc_25_306_trx`, `fcc_25_322_trx`) + TRX50 reranker (`:8004`) |
+| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (`fcc_docs_trx`, `fcc_25_110_trx`, `fcc_26_263_trx`, `fcc_25_168_trx`, `fcc_25_306_trx`, `fcc_25_322_trx`) + GPU host reranker (`:8004`) |
 | Custom relational questions | Neo4j (`bolt://127.0.0.1:7687`) | Read-only sessions; validate via `/cypher/validate` first; start from `queries/*.cypher` |
 
 Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
@@ -44,8 +46,8 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 3. **Production namespaces only.** Query v1 (`Proceeding`, `Filing`, `Filer`,
    `Rulemaking`, `Document`, `RuleSection`, `Statute`, `Bureau`) and v2 (`Issue`,
    `Position`, `Recommendation`, `Argument`). **Ignore** `:FCCDocGraph`,
-   `:FCCDocGraphV3`, and everything under `archive/v3/` unless the owner
-   explicitly asks for archived v3 `25-110` artifacts.
+   `:FCCDocGraphV3`, and any privately archived v3 artifacts unless the owner
+   explicitly asks for them.
 4. **No hallucinated provenance.** Never invent a `submission_id`, FR citation,
    CFR section, date, or quote. If the warehouse has no record, state that
    explicitly.
@@ -83,7 +85,7 @@ Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
     `38` pos). Other dockets return empty on v2 endpoints until onboarded via
     `tools/run_docket_pipeline.py`.
   - **Retrieval vector space:** all `*_trx` collections were re-embedded on
-    2026-12-14 after the TRX50 `stella_server.py` bidirectional-attention fix
+    2026-12-14 after the GPU host `stella_server.py` bidirectional-attention fix
     (see `docs/embedding.md` §3B) — dense retrieval and `/search/graphrag`
     depend on that fixed server.
 - **Law-firm identity cleaned (P1.1/P1.2):** Blank/junk law-firm noise removed

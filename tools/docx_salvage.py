@@ -32,7 +32,7 @@ def now() -> str:
 
 
 def extract_docx_text(path: Path) -> str:
-    pandoc = shutil.which("pandoc") or "/home/eric/.local/bin/pandoc"
+    pandoc = shutil.which("pandoc") or str(Path.home() / ".local" / "bin" / "pandoc")
     res = subprocess.run(
         [pandoc, "-f", "docx", str(path), "-t", "plain"],
         capture_output=True, text=True, timeout=120,

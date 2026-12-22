@@ -134,6 +134,18 @@ def test_filer_trajectory_requires_distinct_filings_for_stance_shift():
     assert [s["issue_id"] for s in out["stance_shifts"]] == ["25-110:I02"]
 
 
+def test_obqc_accepts_loader_written_properties():
+    for cypher in (
+        "MATCH (p:Position) RETURN p.extracted_at, p.docket, p.recommendation_text",
+        "MATCH (a:Argument) RETURN a.docket, a.extracted_at",
+        "MATCH (r:Recommendation) RETURN r.docket",
+        "MATCH (b:Bureau) RETURN b.name, b.edocs_bureau_code",
+    ):
+        res = validate_cypher(cypher)
+        assert res["valid"] is True, (cypher, res)
+        assert not any(w["code"] == "UNKNOWN_PROPERTY" for w in res["warnings"]), (cypher, res)
+
+
 def test_search_graphrag_hydrates_qdrant_hits_with_neo4j():
     fake_hits = [
         {"id": 42, "score": 0.91, "payload": {"doc_id": "10428207122908", "page": 3, "docket": "25-110", "text": "902-928 MHz PNT"}},

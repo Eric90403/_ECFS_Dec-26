@@ -247,7 +247,7 @@ Items 1–3 are small and independently verifiable. Items 4–6 are the substant
 Everything in §2 reproduces read-only. No writes; no network.
 
 ```bash
-cd /home/eric/_ECFS_
+cd <repo>
 
 # 2.2 — the 25-110 variant clusters
 venv/bin/python -B docs/identity-evidence/in_docket_variants.py

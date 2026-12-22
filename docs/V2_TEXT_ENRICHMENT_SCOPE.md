@@ -1,8 +1,8 @@
 # V2 text-enrichment scope — pilot: WT Docket 25-110 (PNT / GPS alternatives)
 
 > **Historical scope note (D52; completed & superseded by D54–D83).** Current
-> operations run on TRX50 (`100.80.65.112:8003/8004/8009`) via unified
-> `/home/eric/_ECFS_/venv` and `tools/run_docket_pipeline.py`; active Qdrant
+> operations run on the GPU host (`<GPU_HOST>:8003/8004/8011`) via unified
+> `<repo>/venv` and `tools/run_docket_pipeline.py`; active Qdrant
 > collections are `fcc_docs_trx` (`3,230` pts), `fcc_25_110_trx` (`7,875` pts),
 > `fcc_26_263_trx` (`473` pts), `fcc_25_168_trx` (`713` pts),
 > `fcc_25_306_trx` (`8,437` pts), and `fcc_25_322_trx` (`972` pts), all
@@ -44,20 +44,18 @@ closed 2025-05-13; **NPRM drafted and at OMB since 2026-03-02** — RIN
 
 ## 2. LLM endpoint (migrated 2026-12-04)
 
-- **Model**: `qwen4-35b-a3b-fp8-abliterated` (Qwen4-35B-MoE, FP8; was `qwen4-35b-a3b-fp8`), vLLM TP2 at
-  `http://100.80.65.112:8009/v1` (TRX50 via Tailscale), OpenAI-compatible,
+- **Model**: `nemochonk-nano-95b` (was `qwen4-35b-a3b-fp8-abliterated` on :8009, decommissioned 2026-12-20), vLLM TP2 at
+  `http://<GPU_HOST>:8011/v1` (GPU host via Tailscale), OpenAI-compatible,
   **max_model_len 1,048,576**.
 - **Smoke test (2026-12-04)**: `GET /v1/models` ✓; chat completion ✓ —
   `content` clean; **thinking ON by default**, reasoning in a separate
   `reasoning` field. The old qwen38 pitfall (content=null unless
   `enable_thinking=false`) is **obsolete**.
-- **Reasoning policy (owner directive): xhigh reasoning for any call that
-  requires reasoning** — extraction judgment, entity-link adjudication, QA,
-  summarization run with thinking on; budget `max_tokens` generously
-  (reasoning tokens count against completion; 16k+ for reasoning-heavy
-  calls). Bulk classification may use
-  `chat_template_kwargs: {"enable_thinking": false}` if throughput demands
-  (verify `content` non-null first).
+- **Reasoning policy:** `:8011` accepts `reasoning_effort` values `low`,
+  `high`, and `max` (workflow default `high`; legacy `xhigh` maps to `max` and
+  `medium` to `high`). `chat_template_kwargs` is rejected by the Mistral
+  tokenizer. Budget `max_tokens` generously (reasoning tokens count against
+  completion; 16k+ for reasoning-heavy calls).
 - 1M context → whole-document extraction viable (fewer calls, better
   cross-section coherence); chunk-level calls remain necessary for citation
   grounding.
@@ -218,9 +216,9 @@ vocabulary ("Broadcast Positioning System", "902-928", "eLoran",
 baselines (0.73/0.80) are reference, measured per-corpus; no hybrid
 default.
 
-**Phase 3 — Extraction** (~0.5-1 day, mostly unattended): vLLM :8009
+**Phase 3 — Extraction** (~0.5-1 day, mostly unattended): vLLM :8011
 whole-document calls (1M ctx) + chunk-level calls for citation grounding.
-Schema per §5. xhigh-reasoning calls: entity disambiguation, position
+Schema per §5. high/max-reasoning calls: entity disambiguation, position
 extraction, QA pass over extraction output.
 
 **Phase 4 — Entity link + write** (~0.5-1 day): extracted names →
@@ -307,7 +305,7 @@ types allowed via REVIEW, never auto-inferred into structure).
 | Vocabulary drift (7-doc schema vs 274-filing corpus) | Open schema via REVIEW; re-ground at Phase 5 eval |
 | Entity-link errors compound | D24 precision bar; fuzzy never auto-merged |
 | RIPS-era record heterogeneity | D43 two-pass walk + reconciliation (mandatory) |
-| TRX50 availability (Tailscale single box) | Resumable/watermarked pipeline; retry discipline |
+| GPU host availability (Tailscale single box) | Resumable/watermarked pipeline; retry discipline |
 | Akamai rate limits | D25 pacing via `lib/fetch` (proven today: full headers + cooldowns) |
 | Reasoning-token cost | `max_tokens` budgeting; verified thinking-off option for bulk |
 | Scope creep before pilot proven | Hard gate: owner sign-off on eval samples (Decision 5) |

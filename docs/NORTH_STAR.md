@@ -91,7 +91,7 @@ Below is how best practice across **Neo4j** (*Going Meta*, `graphrag.com`, *Cont
    - **Right-size Law Firms:** Keep `REPRESENTED_BY` clean and accurate for counsel context, but treat `Filer` (corporate/industry strategy) and `Document/Rulemaking` (FCC policy trajectory) as the primary analytical hubs.
 2. **Temporal corporate lineage (`docs/IDENTITY_EVIDENCE_MODEL.md` §5.4):** Add dated lineage edges—`FORMERLY_KNOWN_AS` and `SUCCEEDED_BY` with `effective_date` and `evidence_url`—so the graph supports both modern rollups (*"T-Mobile's total footprint"*) and point-in-time history (*"what Sprint argued in 2015"*).
 3. **Explicit trust/certification metadata on all derived links:** Implement the evidence ladder (`ecfs_exact_in_docket` → `web_registry` → `asserted_human`) and close `W5` (`AMENDED_BY` heuristic joins) by tagging every inferred edge with `confidence`, `method`, and `review_status` (`certified` / `heuristic` / `unreviewed`). This lets agents cite certainty honestly—or say *"the record is ambiguous"*—instead of over-claiming (a key accuracy driver in Sequeda & Allemang's benchmarks).
-4. **Single canonical identity space before any v3 revival (`P4`):** Any future surgical revival of `archive/v3/` must resolve party mentions directly into v1 `:Filer`, never into a second disconnected entity namespace.
+4. **Single canonical identity space before any v3 revival (`P4`):** Any future surgical revival of the privately archived v3 pipeline must resolve party mentions directly into v1 `:Filer`, never into a second disconnected entity namespace.
 
 ---
 

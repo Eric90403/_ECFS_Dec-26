@@ -15,6 +15,8 @@ Endpoints:
   GET /filer/{name}/trajectory      longitudinal Filer stance & M&A lineage trajectory
   POST /cypher/validate             OBQC ontology pre-validator for read-only Cypher
   POST /search/graphrag             one-step Qdrant semantic search + Neo4j hydration
+  POST /docket/{bureau_id}/topic-census one-call Qdrant census + v2 positions + anchor check
+  GET /docket/{bureau_id}/anchor    Commission anchor document (NOI/NPRM/PN) text & search
 All queries are read-only (open a default READ session; no writes are
 executed by this service). GDS projections are created with
 gds.graph.project and dropped after use (in-memory only).
@@ -23,11 +25,18 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
+from collections import Counter
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -42,17 +51,43 @@ from lib.obqc import validate_cypher
 from lib.secrets import load as load_secrets
 from lib.spectrum_match import SpectrumMatcher
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
-load_secrets({"NEO4J_PASSWORD": "ecfs/neo4j_password"})
+COLLECTION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+_d = None
+
+
+def _init_driver():
+    global _d
+    if _d is None:
+        load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+        load_secrets({"NEO4J_PASSWORD": "ecfs/neo4j_password"})
+        _d = GraphDatabase.driver(
+            os.environ.get("NEO4J_URI", "bolt://localhost:7687"),
+            auth=(os.environ.get("NEO4J_USER", "neo4j"),
+                  os.environ.get("NEO4J_PASSWORD", "")),
+        )
+    return _d
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    _init_driver()
+    try:
+        yield
+    finally:
+        global _d
+        driver, _d = _d, None
+        if driver is not None:
+            driver.close()
+
 
 app = FastAPI(title="ECFS Research API", version="1.0",
-              description="Read-only research access to the ECFS knowledge graph")
-_d = GraphDatabase.driver(os.environ.get("NEO4J_URI", "bolt://localhost:7687"),
-                          auth=(os.environ.get("NEO4J_USER", "neo4j"),
-                                os.environ.get("NEO4J_PASSWORD", "")))
+              description="Read-only research access to the ECFS knowledge graph",
+              lifespan=lifespan)
 
 def q(cypher: str, **params) -> list[dict]:
-    with _d.session(default_access_mode="READ") as s:
+    driver = _d if _d is not None else _init_driver()
+    with driver.session(default_access_mode="READ") as s:
         return [r.data() for r in s.run(cypher, **params)]
 
 _spectrum_matcher = None
@@ -206,10 +241,18 @@ def filer_positions(name: str):
     if not filer:
         raise HTTPException(404, f"filer {name} (norm {nk}) not found")
     rows = q(
-        "MATCH (:Filer {norm_key:$nk})-[:TAKES_POSITION]->(p:Position)"
-        "-[:ON_ISSUE]->(i:Issue) "
+        "MATCH (target:Filer {norm_key:$nk}) "
+        "OPTIONAL MATCH (pred:Filer)-[:SUCCEEDED_BY*1..3]->(target) "
+        "WITH target, collect(DISTINCT pred) AS preds "
+        "WITH preds + [target] AS lineage "
+        "UNWIND lineage AS party "
+        "OPTIONAL MATCH (coal:Filer)-[:JOINT_MEMBER]->(party) "
+        "WITH collect(DISTINCT party) AS parties, collect(DISTINCT coal) AS coals "
+        "WITH parties + coals AS entities "
+        "UNWIND entities AS entity "
+        "MATCH (entity)-[:TAKES_POSITION]->(p:Position)-[:ON_ISSUE]->(i:Issue) "
         "OPTIONAL MATCH (p)-[:PROPOSES]->(r:Recommendation) "
-        "RETURN i.docket AS docket, i.issue_id AS issue_id, i.name AS issue, "
+        "RETURN DISTINCT i.docket AS docket, i.issue_id AS issue_id, i.name AS issue, "
         "p.stance AS stance, p.recommendation_text AS recommendation, "
         "r.rec_id AS canonical_recommendation, p.confidence AS confidence "
         "ORDER BY i.docket, i.issue_id", nk=nk)
@@ -519,12 +562,15 @@ def rule_history(section: str):
 def coalition(seed: str, community_size: int = 40):
     """GDS co-filing projection: standard filings sharing a docket.
     Louvain community of the seed filer + PageRank + shared-counsel edges."""
+    if not 1 <= community_size <= 500:
+        raise HTTPException(422, "community_size must be between 1 and 500")
     nk = normalize_name(seed)
     exists = q("MATCH (x:Filer {norm_key:$nk}) RETURN 1 AS ok LIMIT 1", nk=nk)
     if not exists:
         raise HTTPException(404, f"filer {seed} (norm {nk}) not found")
     gname = f"cofiling_{uuid.uuid4().hex[:12]}"
-    with _d.session() as s:
+    driver = _d if _d is not None else _init_driver()
+    with driver.session() as s:
         s.run(
             "MATCH (x:Filer)-[:FILED_BY]-(:Filing {kind:'standard'})-[:FILED_IN]->(p:Proceeding) "
             "WITH x, p "
@@ -533,19 +579,23 @@ def coalition(seed: str, community_size: int = 40):
             louvain = [r.data() for r in s.run(
                 "CALL gds.louvain.stream($g) YIELD nodeId, communityId "
                 "WITH gds.util.asNode(nodeId) AS x, communityId "
-                "WHERE x:Filer AND x.norm_key = $nk "
-                "WITH communityId AS c RETURN c", g=gname, nk=nk)]
-            if not louvain:
+                "WHERE x:Filer "
+                "RETURN x.norm_key AS norm_key, communityId AS c",
+                g=gname)]
+            seed_row = next((r for r in louvain if r.get("norm_key") == nk), None)
+            if seed_row is None:
                 raise HTTPException(404, "filer has no co-filing community")
-            comm = louvain[0]["c"]
+            comm = seed_row["c"]
+            member_keys = [r["norm_key"] for r in louvain if r.get("c") == comm]
             members = [r.data() for r in s.run(
-                "CALL gds.louvain.stream($g) YIELD nodeId, communityId "
-                "WITH gds.util.asNode(nodeId) AS fx, communityId WHERE communityId = $c "
-                "CALL { WITH fx OPTIONAL MATCH (fx)-[:FILED_BY]-(:Filing {kind:'standard'})"
-                "-[:FILED_IN]->(p:Proceeding) WITH fx, count(DISTINCT p) AS dockets "
-                "RETURN dockets } "
+                "UNWIND $keys AS key "
+                "MATCH (fx:Filer {norm_key:key}) "
+                "OPTIONAL MATCH (fx)<-[:FILED_BY]-(:Filing {kind:'standard'})"
+                "-[:FILED_IN]->(p:Proceeding) "
+                "WITH fx, count(DISTINCT p) AS dockets "
                 "RETURN fx.norm_key AS norm_key, fx.canonical_name AS name, dockets "
-                "ORDER BY dockets DESC LIMIT $sz", g=gname, c=comm, sz=community_size)]
+                "ORDER BY dockets DESC, norm_key ASC LIMIT $sz",
+                keys=member_keys, sz=community_size)]
             pr = [r.data() for r in s.run(
                 "CALL gds.pageRank.stream($g) YIELD nodeId, score "
                 "WITH gds.util.asNode(nodeId) AS x, score WHERE x:Filer "
@@ -585,7 +635,8 @@ class CypherValidateRequest(BaseModel):
 
 class GraphRAGRequest(BaseModel):
     query: str = Field(..., min_length=2, description="Natural-language regulatory search query")
-    collection: str = Field(default="fcc_25_110_trx", description="Qdrant collection (e.g. fcc_25_110_trx, fcc_26_263_trx, fcc_25_168_trx, fcc_docs_trx)")
+    collection: str = Field(default="fcc_25_110_trx", pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                            description="Qdrant collection (e.g. fcc_25_110_trx, fcc_26_263_trx, fcc_25_168_trx, fcc_docs_trx)")
     top_k: int = Field(default=8, ge=1, le=25)
     rerank: bool = Field(default=True, description="Apply BGE reranker if available")
 
@@ -598,7 +649,7 @@ def cypher_validate(req: CypherValidateRequest):
 
 @app.get("/band/{band_id}/trajectory")
 def band_trajectory(band_id: str, since: str = "2016-01-01"):
-    """Longitudinal FCC policy trajectory + 47 CFR § 2.106 allocations for a SpectrumBand (macro or Level-2)."""
+    """Longitudinal FCC policy trajectory + 47 CFR § 2.106 allocations for a SpectrumBand (macro, Level-2, or Level-3; includes descendants up to 2 hops)."""
     band = q(
         "MATCH (b:SpectrumBand {band_id:$id}) "
         "RETURN b.band_id AS band_id, b.preferred_label AS preferred_label, b.level AS level, "
@@ -612,7 +663,7 @@ def band_trajectory(band_id: str, since: str = "2016-01-01"):
 
     allocations = q(
         "MATCH (root:SpectrumBand {band_id:$id}) "
-        "OPTIONAL MATCH (root)-[:BROADER_THAN]->(child:SpectrumBand) "
+        "OPTIONAL MATCH (root)-[:BROADER_THAN*1..2]->(child:SpectrumBand) "
         "WITH root, collect(DISTINCT child) AS children "
         "WITH children + [root] AS bands "
         "UNWIND bands AS b "
@@ -631,7 +682,7 @@ def band_trajectory(band_id: str, since: str = "2016-01-01"):
 
     actions = q(
         "MATCH (root:SpectrumBand {band_id:$id}) "
-        "OPTIONAL MATCH (root)-[:BROADER_THAN]->(child:SpectrumBand) "
+        "OPTIONAL MATCH (root)-[:BROADER_THAN*1..2]->(child:SpectrumBand) "
         "WITH root, collect(DISTINCT child) AS children "
         "WITH children + [root] AS bands "
         "UNWIND bands AS b "
@@ -738,8 +789,11 @@ def filer_trajectory(name: str):
 
 
 def _qdrant_search(collection: str, vector: list[float], limit: int) -> list[dict]:
+    if not COLLECTION_RE.fullmatch(collection):
+        raise ValueError(f"invalid Qdrant collection name: {collection!r}")
+    safe_collection = urllib.parse.quote(collection, safe="")
     req = urllib.request.Request(
-        f"{config.QDRANT_URL}/collections/{collection}/points/search",
+        f"{config.QDRANT_URL}/collections/{safe_collection}/points/search",
         data=json.dumps({"vector": vector, "limit": limit, "with_payload": True}).encode(),
         headers={"Content-Type": "application/json"},
     )
@@ -890,6 +944,470 @@ def search_graphrag(req: GraphRAGRequest):
         "reranked": reranked_flag,
         "results": results,
         "provenance": "Lexical chunks from Qdrant; canonical Filer/Proceeding/Band/Position hydrated from Neo4j",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Fast single-call docket topic census & Commission anchor document access
+# ---------------------------------------------------------------------------
+DOCKET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+_CORPUS_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_CORPUS_CACHE_TTL_S = 300.0
+_CORPUS_CACHE_MAX = 4
+
+
+class TopicCensusRequest(BaseModel):
+    terms: list[str] = Field(..., min_length=1, max_length=25)
+    literal_checks: list[str] = Field(default_factory=list, max_length=15)
+    exclude_terms: list[str] = Field(default_factory=list, max_length=10)
+    include_snippets: bool = True
+    max_filings: int = Field(default=60, ge=1, le=200)
+    max_snippets_per_filing: int = Field(default=2, ge=1, le=6)
+    max_non_support_samples: int = Field(default=20, ge=0, le=60)
+
+
+def _compile_phrase_re(term: str, *, range_variants: bool = False) -> re.Pattern[str]:
+    t = term.strip()
+    parts = re.split(r"\s*[-–—]\s*", t) if range_variants else [t]
+    escaped_parts = []
+    for part in parts:
+        p = re.escape(part)
+        p = re.sub(r"(?:\\\s)+", r"\\s+", p)
+        if not range_variants:
+            p = p.replace(r"\-", r"[-–—\s]+")
+        escaped_parts.append(p)
+    if range_variants and len(escaped_parts) > 1:
+        body = r"\s*(?:MHz\s*)?(?:-|–|—|to)\s*".join(escaped_parts)
+    else:
+        body = escaped_parts[0]
+    prefix = r"\b" if t and t[0].isalnum() else ""
+    suffix = r"\b" if t and t[-1].isalnum() else ""
+    return re.compile(prefix + body + suffix, re.IGNORECASE)
+
+
+def _qdrant_scroll_all(collection: str) -> list[dict] | None:
+    if not COLLECTION_RE.fullmatch(collection):
+        raise ValueError(f"invalid Qdrant collection name: {collection!r}")
+    now = time.monotonic()
+    cached = _CORPUS_CACHE.get(collection)
+    if cached and (now - cached[0]) < _CORPUS_CACHE_TTL_S:
+        return cached[1]
+
+    safe_col = urllib.parse.quote(collection, safe="")
+    points: list[dict] = []
+    offset = None
+    while True:
+        body: dict = {"limit": 1000, "with_payload": True, "with_vector": False}
+        if offset is not None:
+            body["offset"] = offset
+        req = urllib.request.Request(
+            f"{config.QDRANT_URL}/collections/{safe_col}/points/scroll",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                res = json.loads(resp.read()).get("result") or {}
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise
+        batch = res.get("points") or []
+        points.extend(batch)
+        offset = res.get("next_page_offset")
+        if offset is None or not batch:
+            break
+
+    if len(_CORPUS_CACHE) >= _CORPUS_CACHE_MAX:
+        oldest_key = min(_CORPUS_CACHE, key=lambda k: _CORPUS_CACHE[k][0])
+        _CORPUS_CACHE.pop(oldest_key, None)
+    _CORPUS_CACHE[collection] = (now, points)
+    return points
+
+
+def _find_anchor_file(bureau_id: str) -> Path | None:
+    if not DOCKET_ID_RE.fullmatch(bureau_id):
+        return None
+    enr_dir = config.DATA_ROOT / "enrichment" / bureau_id
+    if not enr_dir.is_dir():
+        return None
+    for name in ("noi.txt", "nprm.txt", "pn.txt", "order.txt", "anchor.txt"):
+        cand = enr_dir / name
+        if cand.is_file() and cand.stat().st_size > 0:
+            return cand
+    skip = {"remaining_sids.txt", "pilot_sids.txt", "retry_sids.txt", "issues_raw_response.txt"}
+    txts = sorted(
+        (p for p in enr_dir.glob("*.txt") if p.name not in skip and p.stat().st_size >= 5000),
+        key=lambda p: p.stat().st_size,
+        reverse=True,
+    )
+    return txts[0] if txts else None
+
+
+def _excerpt_around(text: str, rx: re.Pattern[str], max_len: int = 280) -> str:
+    flat = " ".join(text.split())
+    m = rx.search(flat)
+    if not m:
+        return flat[:max_len]
+    half = max_len // 2
+    start = max(0, m.start() - half)
+    end = min(len(flat), start + max_len)
+    if end - start < max_len:
+        start = max(0, end - max_len)
+    prefix = "…" if start > 0 else ""
+    suffix = "…" if end < len(flat) else ""
+    return f"{prefix}{flat[start:end]}{suffix}"
+
+
+def _search_anchor_paragraphs(anchor_text: str, patterns: list[re.Pattern[str]], max_hits: int = 20) -> list[dict]:
+    lines = anchor_text.splitlines()
+    hits: list[dict] = []
+    seen_buckets: set[int] = set()
+    for idx, line in enumerate(lines, 1):
+        if any(rx.search(line) for rx in patterns):
+            bucket = idx // 6
+            if bucket in seen_buckets:
+                continue
+            seen_buckets.add(bucket)
+            lo = max(0, idx - 3)
+            hi = min(len(lines), idx + 5)
+            excerpt = " ".join(" ".join(lines[lo:hi]).split())[:420]
+            hits.append({"line": idx, "excerpt": excerpt})
+            if len(hits) >= max_hits:
+                break
+    return hits
+
+
+@app.get("/docket/{bureau_id}/anchor")
+def docket_anchor(
+    bureau_id: str,
+    query: str | None = None,
+    start_line: int | None = None,
+    end_line: int | None = None,
+    max_hits: int = 25,
+):
+    """Read-only access to the Commission anchor document (NOI/NPRM/PN) text for a docket."""
+    if not DOCKET_ID_RE.fullmatch(bureau_id):
+        raise HTTPException(400, f"invalid docket id: {bureau_id}")
+    proc = q("MATCH (p:Proceeding {bureau_id:$b}) RETURN p.bureau_id AS bureau_id, p.title AS title", b=bureau_id)
+    if not proc:
+        raise HTTPException(404, f"docket {bureau_id} not found")
+    docs = q(
+        "MATCH (d:Document)-[:IN_PROCEEDING]->(p:Proceeding {bureau_id:$b}) "
+        "RETURN d.document_key AS key, d.doc_type AS doc_type, d.fcc_doc_type AS fcc_doc_type, "
+        "d.doc_number AS doc_number, d.date AS date, d.citation AS citation, d.title AS title "
+        "ORDER BY d.date",
+        b=bureau_id,
+    )
+    anchor_path = _find_anchor_file(bureau_id)
+    if anchor_path is None:
+        return {
+            "docket": bureau_id,
+            "proceeding": proc[0],
+            "commission_documents": docs,
+            "anchor_file": None,
+            "message": "No local anchor text file found under enrichment directory.",
+        }
+    text = anchor_path.read_text(encoding="utf-8", errors="ignore")
+    lines = text.splitlines()
+    out: dict = {
+        "docket": bureau_id,
+        "proceeding": proc[0],
+        "commission_documents": docs,
+        "anchor_file": anchor_path.name,
+        "total_lines": len(lines),
+        "bytes": len(text.encode("utf-8")),
+    }
+    if start_line is not None:
+        lo = max(1, start_line)
+        hi = min(len(lines), end_line if end_line is not None else lo + 150)
+        if hi - lo > 400:
+            hi = lo + 400
+        out["line_range"] = [lo, hi]
+        out["text"] = "\n".join(f"{i}|{lines[i - 1]}" for i in range(lo, hi + 1))
+    if query:
+        terms = [t.strip() for t in re.split(r"[|,]", query) if t.strip()][:15]
+        pats = [_compile_phrase_re(t, range_variants=bool(re.search(r"\d+\s*[-–—]\s*\d+", t))) for t in terms]
+        out["query_hits"] = _search_anchor_paragraphs(text, pats, max_hits=min(max(1, max_hits), 60))
+    if start_line is None and not query:
+        # Return header + numbered-paragraph headings/questions overview
+        out["header_excerpt"] = "\n".join(lines[:45])
+        q_rx = re.compile(r"(We seek comment|seek comment on|\?\s*$)", re.IGNORECASE)
+        out["question_paragraphs"] = _search_anchor_paragraphs(text, [q_rx], max_hits=min(max(1, max_hits), 40))
+    return out
+
+
+@app.post("/docket/{bureau_id}/topic-census")
+def docket_topic_census(bureau_id: str, req: TopicCensusRequest):
+    """Single-call docket topic census: Qdrant full-text scan + Neo4j v2 positions + band mentions + anchor check."""
+    if not DOCKET_ID_RE.fullmatch(bureau_id):
+        raise HTTPException(400, f"invalid docket id: {bureau_id}")
+    proc = q("MATCH (p:Proceeding {bureau_id:$b}) RETURN p.bureau_id AS bureau_id, p.title AS title", b=bureau_id)
+    if not proc:
+        raise HTTPException(404, f"docket {bureau_id} not found")
+
+    filing_counts = q(
+        "MATCH (p:Proceeding {bureau_id:$b})<-[:FILED_IN]-(f:Filing) "
+        "RETURN f.kind AS kind, count(*) AS c, "
+        "sum(CASE WHEN f.is_staff_upload IN [true, 1] THEN 1 ELSE 0 END) AS staff_uploads",
+        b=bureau_id,
+    )
+    comm_docs = q(
+        "MATCH (d:Document)-[:IN_PROCEEDING]->(p:Proceeding {bureau_id:$b}) "
+        "RETURN d.document_key AS key, d.doc_type AS doc_type, d.fcc_doc_type AS fcc_doc_type, "
+        "d.doc_number AS doc_number, d.date AS date, d.citation AS citation, d.title AS title "
+        "ORDER BY d.date",
+        b=bureau_id,
+    )
+    band_mentions = q(
+        "MATCH (f:Filing)-[m:MENTIONS_SPECTRUM_TERM]->(b:SpectrumBand) "
+        "WHERE m.docket = $d "
+        "RETURN b.band_id AS band_id, b.preferred_label AS label, "
+        "b.min_mhz AS min_mhz, b.max_mhz AS max_mhz, "
+        "count(DISTINCT f.submission_id) AS filings, count(m) AS mentions "
+        "ORDER BY filings DESC, mentions DESC LIMIT 30",
+        d=bureau_id,
+    )
+
+    terms_clean = [t.strip() for t in req.terms if t.strip()]
+    if not terms_clean:
+        raise HTTPException(400, "terms must include at least one non-empty string")
+    term_res = [
+        (t, _compile_phrase_re(t, range_variants=bool(re.search(r"\d+\s*[-–—]\s*\d+", t))))
+        for t in terms_clean
+    ]
+    exclude_res = [_compile_phrase_re(t) for t in req.exclude_terms if t.strip()]
+    literal_res = [
+        (lit.strip(), _compile_phrase_re(lit.strip(), range_variants=bool(re.search(r"\d+\s*[-–—]\s*\d+", lit))))
+        for lit in req.literal_checks
+        if lit.strip()
+    ]
+
+    # 1. Anchor document check
+    anchor_path = _find_anchor_file(bureau_id)
+    anchor_text = anchor_path.read_text(encoding="utf-8", errors="ignore") if anchor_path else ""
+    anchor_summary = None
+    if anchor_path is not None:
+        anchor_summary = {
+            "file": anchor_path.name,
+            "bytes": len(anchor_text.encode("utf-8")),
+            "matched_paragraphs": _search_anchor_paragraphs(anchor_text, [rx for _, rx in term_res], max_hits=18),
+        }
+
+    # 2. Qdrant full-text corpus census (cached in memory for 5 min)
+    collection = f"fcc_{bureau_id.replace('-', '_')}_trx"
+    points = _qdrant_scroll_all(collection)
+
+    corpus_stats = None
+    literal_results: list[dict] = []
+    term_counts: list[dict] = []
+    matched_filings_list: list[dict] = []
+
+    if points is not None:
+        all_docs: set[str] = set()
+        dates: list[str] = []
+        term_chunk_counts: dict[str, int] = {t: 0 for t, _ in term_res}
+        term_docs: dict[str, set[str]] = {t: set() for t, _ in term_res}
+        lit_chunk_counts: dict[str, int] = {lit: 0 for lit, _ in literal_res}
+        lit_docs: dict[str, set[str]] = {lit: set() for lit, _ in literal_res}
+        filings_map: dict[str, dict[str, Any]] = {}
+
+        for pt in points:
+            pl = pt.get("payload") or {}
+            text = pl.get("text") or ""
+            did = str(pl.get("doc_id") or "")
+            if did:
+                all_docs.add(did)
+            dt = str(pl.get("date_received") or "")[:10]
+            if dt and dt[0].isdigit():
+                dates.append(dt)
+
+            for lit, lrx in literal_res:
+                if lrx.search(text):
+                    lit_chunk_counts[lit] += 1
+                    if did:
+                        lit_docs[lit].add(did)
+
+            chunk_terms: list[tuple[str, re.Pattern[str]]] = []
+            for t, rx in term_res:
+                if rx.search(text):
+                    term_chunk_counts[t] += 1
+                    if did:
+                        term_docs[t].add(did)
+                    chunk_terms.append((t, rx))
+
+            if not chunk_terms:
+                continue
+            if exclude_res and any(erx.search(text) for erx in exclude_res):
+                continue
+
+            rec = filings_map.get(did)
+            if rec is None:
+                rec: dict[str, Any] = {
+                    "submission_id": did,
+                    "date_received": dt,
+                    "filer": pl.get("filer") or "",
+                    "type": pl.get("type") or "",
+                    "matched_terms": set(),
+                    "chunk_count": 0,
+                    "pages": set(),
+                    "snippets": [],
+                }
+                filings_map[did] = rec
+            rec["chunk_count"] += 1
+            for t, _ in chunk_terms:
+                rec["matched_terms"].add(t)
+            pg = pl.get("page")
+            if pg is not None:
+                rec["pages"].add(pg)
+            if req.include_snippets and len(rec["snippets"]) < req.max_snippets_per_filing:
+                rec["snippets"].append({
+                    "chunk_id": pt.get("id"),
+                    "page": pg,
+                    "excerpt": _excerpt_around(text, chunk_terms[0][1]),
+                })
+
+        corpus_stats = {
+            "collection": collection,
+            "total_chunks": len(points),
+            "total_docs": len(all_docs),
+            "date_min": min(dates) if dates else None,
+            "date_max": max(dates) if dates else None,
+        }
+        for lit, lrx in literal_res:
+            anchor_hits = len(lrx.findall(anchor_text)) if anchor_text else 0
+            literal_results.append({
+                "literal": lit,
+                "qdrant_chunks": lit_chunk_counts[lit],
+                "qdrant_docs": len(lit_docs[lit]),
+                "anchor_hits": anchor_hits,
+            })
+        for t, _ in term_res:
+            term_counts.append({
+                "term": t,
+                "chunks": term_chunk_counts[t],
+                "docs": len(term_docs[t]),
+                "sample_sids": sorted(term_docs[t])[:8],
+            })
+        # Rank or order matched filings chronologically (after selecting top by chunk_count if truncated)
+        all_matched = list(filings_map.values())
+        if len(all_matched) > req.max_filings:
+            all_matched.sort(key=lambda r: (-r["chunk_count"], r["date_received"], r["submission_id"]))
+            all_matched = all_matched[: req.max_filings]
+        all_matched.sort(key=lambda r: (r["date_received"], r["submission_id"]))
+        for rec in all_matched:
+            matched_filings_list.append({
+                "submission_id": rec["submission_id"],
+                "date_received": rec["date_received"],
+                "filer": rec["filer"],
+                "type": rec["type"],
+                "matched_terms": sorted(rec["matched_terms"]),
+                "chunk_count": rec["chunk_count"],
+                "pages": sorted(rec["pages"], key=lambda x: (isinstance(x, str), x))[:15],
+                "snippets": rec["snippets"],
+            })
+    else:
+        for lit, lrx in literal_res:
+            literal_results.append({
+                "literal": lit,
+                "qdrant_chunks": None,
+                "qdrant_docs": None,
+                "anchor_hits": len(lrx.findall(anchor_text)) if anchor_text else 0,
+            })
+
+    # 3. Neo4j v2 positions/issues/stances rollup
+    docket_totals = q(
+        "OPTIONAL MATCH (i:Issue {docket:$d}) "
+        "WITH count(DISTINCT i) AS issues "
+        "OPTIONAL MATCH (p:Position {docket:$d}) "
+        "RETURN issues, count(DISTINCT p) AS positions",
+        d=bureau_id,
+    )[0]
+
+    v2_rows = q(
+        "MATCH (p:Position {docket:$d})-[:ON_ISSUE]->(i:Issue) "
+        "MATCH (p)-[:HAS_ARGUMENT]->(a:Argument) "
+        "OPTIONAL MATCH (f:Filing)-[:HAS_POSITION]->(p) "
+        "OPTIONAL MATCH (f)-[:FILED_BY]->(fl:Filer) "
+        "RETURN p.position_id AS pid, p.stance AS stance, p.recommendation_text AS rec, "
+        "i.issue_id AS issue_id, i.name AS issue_name, i.anchor_ref AS anchor_ref, "
+        "f.submission_id AS sid, fl.canonical_name AS filer, "
+        "a.claim AS claim, a.quote AS quote",
+        d=bureau_id,
+    )
+    matched_pids: dict[str, dict] = {}
+    for r in v2_rows:
+        blob = f"{r.get('claim') or ''} {r.get('quote') or ''} {r.get('rec') or ''}"
+        if not any(rx.search(blob) for _, rx in term_res):
+            continue
+        if exclude_res and any(erx.search(blob) for erx in exclude_res):
+            continue
+        pid = r["pid"]
+        if pid not in matched_pids:
+            matched_pids[pid] = {
+                "pid": pid,
+                "stance": r.get("stance") or "unclear",
+                "rec": r.get("rec") or "",
+                "issue_id": r.get("issue_id"),
+                "issue_name": r.get("issue_name"),
+                "anchor_ref": r.get("anchor_ref"),
+                "sid": r.get("sid"),
+                "filer": r.get("filer") or "",
+                "sample_claim": (r.get("claim") or "")[:240],
+            }
+
+    stance_counts = Counter(v["stance"] for v in matched_pids.values())
+    issue_rollup: dict[str, dict[str, Any]] = {}
+    non_support_samples: list[dict] = []
+    for v in matched_pids.values():
+        iid = v["issue_id"] or "unknown"
+        ir = issue_rollup.setdefault(iid, {
+            "issue_id": iid,
+            "name": v["issue_name"],
+            "anchor_ref": v["anchor_ref"],
+            "positions": 0,
+            "stances": Counter(),
+        })
+        ir["positions"] += 1
+        ir["stances"][v["stance"]] += 1
+        if v["stance"] in ("oppose", "mixed", "conditional") and len(non_support_samples) < req.max_non_support_samples:
+            non_support_samples.append({
+                "submission_id": v["sid"],
+                "filer": v["filer"],
+                "issue_id": v["issue_id"],
+                "stance": v["stance"],
+                "recommendation": v["rec"][:220],
+                "sample_claim": v["sample_claim"],
+            })
+
+    top_issues = sorted(issue_rollup.values(), key=lambda x: -x["positions"])[:12]
+    for ti in top_issues:
+        ti["stances"] = dict(ti["stances"])
+
+    v2_summary = {
+        "total_docket_issues": docket_totals["issues"],
+        "total_docket_positions": docket_totals["positions"],
+        "matched_positions": len(matched_pids),
+        "matched_filings": len({v["sid"] for v in matched_pids.values() if v["sid"]}),
+        "stance_counts": dict(stance_counts),
+        "top_issues": top_issues,
+        "non_support_samples": non_support_samples,
+    }
+
+    return {
+        "docket": bureau_id,
+        "proceeding": proc[0],
+        "filing_counts": filing_counts,
+        "commission_documents": comm_docs,
+        "corpus_stats": corpus_stats,
+        "literal_checks": literal_results,
+        "term_counts": term_counts,
+        "spectrum_band_mentions": band_mentions,
+        "v2_positions": v2_summary,
+        "anchor_document": anchor_summary,
+        "matched_filings_total": len(matched_filings_list),
+        "matched_filings": matched_filings_list,
+        "provenance": "Qdrant full-text payload census + Neo4j v1/v2/taxonomy graph + local Commission anchor text",
     }
 
 if __name__ == "__main__":

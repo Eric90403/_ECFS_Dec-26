@@ -2,9 +2,11 @@
 # Daily ETL runner (task 11): fetch + load in one pass, loud failures.
 # Timers invoke this; each stage logs to /mnt/data/_ECFS_/logs/etl-<stage>.log
 set -u
-export PATH=/home/eric/_ECFS_/venv/bin:$PATH
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PYTHON="${ECFS_VENV:-$ROOT/venv}/bin/python"
+export PATH="${ECFS_VENV:-$ROOT/venv}/bin:$PATH"
 export PYTHONUNBUFFERED=1   # D44: ETL logs must be observable mid-run
-LOG=/mnt/data/_ECFS_/logs
+LOG="${ECFS_LOG_ROOT:-/mnt/data/_ECFS_/logs}"
 mkdir -p "$LOG"
 stamp=$(date -Is)
 echo "=== $stamp" >> "$LOG/etl-run.log"
@@ -15,7 +17,7 @@ fail() { echo "ETL FAIL at $1: $2" >> "$LOG/etl-run.log"; systemctl --user list-
 #    dockets failed their ladders — WARN and continue (D31 doctrine at the ETL
 #    level: one bad docket must not skip the load+validate of everything else);
 #    anything else = fatal.
-/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/fetch/fetch_filings_docket.py --starter \
+"$PYTHON" "$ROOT/fetch/fetch_filings_docket.py" --starter \
   >> "$LOG/etl-filings-fetch.log" 2>&1
 rc=$?
 if [ "$rc" -eq 2 ]; then
@@ -27,11 +29,11 @@ fi
 # 2. proceedings weekly handled by separate timer; daily: skip
 
 # 3. FR sync (daily)
-/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/fetch/fetch_fr.py \
+"$PYTHON" "$ROOT/fetch/fetch_fr.py" \
   >> "$LOG/etl-fr-fetch.log" 2>&1 || fail fr-fetch "$?"
 
 # 4. load filings + express text into graph
-/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/load/load_filings.py \
+"$PYTHON" "$ROOT/load/load_filings.py" \
   >> "$LOG/etl-load-filings.log" 2>&1 || fail load-filings "$?"
 
 # 5. campaigns recompute — DISABLED (D38: express detail fetches are out of
@@ -41,7 +43,7 @@ fi
 
 # 6. invariant validation (D34): graph must pass all checks before the run
 #    is trusted; failures are loud in etl-validation.log AND the run log
-/home/eric/_ECFS_/venv/bin/python /home/eric/_ECFS_/tools/validate_graph.py \
+"$PYTHON" "$ROOT/tools/validate_graph.py" \
   >> "$LOG/etl-validation.log" 2>&1 \
   || { echo "ETL VALIDATION FAILED $stamp" >> "$LOG/etl-run.log"; exit 1; }
 

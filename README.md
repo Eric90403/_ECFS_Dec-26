@@ -4,6 +4,36 @@ Local ETL, enrichment, and warehousing substrate (Neo4j + Qdrant + append-only
 raw cache) for the FCC policy and rulemaking universe — built to power a
 purpose-built **Hermes research agent** and **automated daily policy reports**.
 
+## Description (Plain-English Explainer)
+
+**What is this project?**
+Think of it as a **personal FCC intelligence system and regulatory radar** — built to turn the FCC's messy public filing system (ECFS), the Federal Register, and Title 47 of the Code of Federal Regulations into a structured, searchable database that tracks *who actually wants what, how their arguments evolve, and how the FCC's policy philosophy is shifting over time.*
+
+Anyone who follows FCC proceedings knows the pain: ECFS works fine as a filing dropbox, but it is terrible for answering real policy questions. Mass form-letter "Express" comments drown out real filings; the same company appears under a dozen different spellings (or under old pre-merger names like Sprint or Tribune); attachments are buried inside scanned PDFs; and connecting a comment in one docket to a rule amendment or a spectrum allocation in 47 CFR § 2.106 takes hours of manual cross-checking.
+
+This repo automates that work in **three layers**:
+
+1. **A Clean Filing & Rulebook Ledger (Layer 1 — Broad Coverage)**
+   - Automatically pulls standard party filings from ECFS (stripping out mass form-letter Express spam completely), plus official Federal Register notices, eCFR rule text, and the FCC's own U.S. Table of Frequency Allocations (§ 2.106).
+   - Cleans up messy filer and law-firm names without erasing the original ECFS text, tracks joint industry coalitions separately from solo filings, and maps corporate mergers and rebrands with effective dates (e.g., Sprint → T-Mobile, Tribune → Nexstar, DISH → EchoStar) so you can see both historical and combined footprints.
+   - Maps Federal Register labels ("Proposed Rule", "Final Rule") into real FCC vocabulary (`NPRM`, `FNPRM`, `NOI`, `R&O`, `Public Notice`).
+   - Currently tracks **20,508 proceedings**, **75,448 standard filings**, **33,305 filers**, **21,586 official documents**, and **1,039 § 2.106 spectrum allocation slices**.
+
+2. **Concept Search Over Filing Text (Layer 2 — Semantic Retrieval)**
+   - Splits filing PDFs and Word docs (including scanned PDFs rescued via OCR) into page-numbered passages and indexes them by meaning — so you can search for ideas like *"non-terrestrial satellite sharing below 1 GHz"* rather than guessing exact keywords.
+
+3. **Issue-by-Issue Stance & Quote Tracking (Layer 3 — Deep Analysis on Priority Dockets)**
+   - Reads the FCC's anchor document (the NOI, NPRM, or Petition + Public Notice) to build a structured list of every policy question the Commission asked.
+   - Uses an AI pipeline to read every party filing on those dockets and extract each filer's **stance** (support, oppose, conditional, mixed), **specific remedy requested**, and **supporting arguments** — with a strict rule that every claim must carry a **verbatim quote, exact filing ID, and page number** (no unsupported AI summaries).
+   - Currently deeply analyzed across **9 priority dockets** — including 5G Broadcast / LPTV (`26-263`, `25-168`), NextGen TV / ATSC 3.0 (`16-142`), Quadrennial Review (`22-459`), Nexstar/TEGNA (`25-331`), Network–Affiliate dynamics (`25-322`), PNT (`25-110`), Space Modernization (`25-306`), and 2.3 GHz / Weird Space Stuff (`26-54`) — producing **252 issues, 42,373 stances, and 83,233 page-cited quotes**.
+
+**What does it actually produce?**
+- **Automated daily radar digests** watching priority dockets for new filings, stance shifts, coalition changes, and FCC actions.
+- **Longitudinal tracking** of how a company's position changes across filing stages or mergers, and how the FCC's licensing philosophy (exclusive vs. shared, primary vs. secondary) shifts in a given spectrum band over time.
+- **A read-only Research API** that an AI research assistant can query to draft grounded policy briefs with exact filing IDs, page numbers, and Federal Register citations.
+
+*(Note for friends looking at the GitHub link: this repo contains the software, data rules, curated spectrum/policy vocabularies, and query templates — not the multi-gigabyte database of downloaded filings itself, which runs locally on dedicated hardware.)*
+
 ## Architecture at a glance (3 tiers)
 
 1. **Tier 1 — Warehouse (v1, Neo4j + raw cache, 100% of tracked dockets):**
@@ -13,7 +43,7 @@ purpose-built **Hermes research agent** and **automated daily policy reports**.
    `Statute`). Scales to 100k–1M+ filings; drives daily cron reports and the
    read-only Research API (`:8005`).
 2. **Tier 2 — Semantic Retrieval (Qdrant, 100k+ filings):**
-   Paragraph/citation-anchored filing chunks embedded on TRX50 GPU (`*_trx`
+   Paragraph/citation-anchored filing chunks embedded on a dedicated GPU host (`*_trx`
    collections; bidirectional-attention stella server — see
    [`docs/embedding.md`](docs/embedding.md) §3B). Full text stays in Qdrant and
    disk caches, never duplicated as graph nodes.
@@ -21,8 +51,8 @@ purpose-built **Hermes research agent** and **automated daily policy reports**.
    NOI/NPRM or composite `Petition + Public Notice` question spine (`Issue`,
    `D53`/`D80`) → extracted `Position` (stance), canonical `Recommendation`, and
    verbatim-quoted `Argument` nodes attached directly to v1 `Filing` and `Filer`.
-   *(Experimental v3 deep document-graph extraction is preserved in
-   [`archive/v3/`](archive/v3/README.md) for future surgical revival.)*
+   *(Experimental v3 deep document-graph extraction has been removed from the
+   public repo and is kept only in a private archive.)*
 
 **Core principle:** **FR + eCFR are Sources of Truth; the sausage is made at
 the FCC.** Raw caches are append-only, fetch is decoupled from load, every
@@ -40,13 +70,12 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Node/edge ontology, keying & normalization specs, live counts snapshot, known caveats |
 | [`docs/IDENTITY_EVIDENCE_MODEL.md`](docs/IDENTITY_EVIDENCE_MODEL.md) | ECFS identity failure classes, normalizer evidence, temporal lineage (§5.4) |
 | [`docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md`](docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md) | Locked plan (D85) — curated Topic crosswalk (Issue #1) + certified spectrum band/block mention evidence |
-| [`docs/embedding.md`](docs/embedding.md) | Qdrant collections, TRX50 GPU embedding/reranking topology & bidirectional-attention fix (§3B) |
-| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + D1–D83 milestones) |
-| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D83`) |
+| [`docs/embedding.md`](docs/embedding.md) | Qdrant collections, GPU-host embedding/reranking topology & bidirectional-attention fix (§3B) |
+| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + D1–D89 milestones) |
+| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D89`) |
 | [`dockets.yaml`](dockets.yaml) | Declarative registry of daily-synced and V2-enriched dockets (`D80`) |
 | [`taxonomy/`](taxonomy/) | Certified v1.0 cross-docket YAML taxonomy (`fr_doc_types`, `spectrum_bands`, `services_technologies`, `licensing_philosophy`, `corporate_lineage`) |
 | [`queries/`](queries/) | 20 saved Cypher queries (v1 metadata, v2 positions/issues/Topic crosswalk, spectrum term filings, longitudinal Filer & FCC band trajectories) |
-| [`archive/v3/README.md`](archive/v3/README.md) | Archived v3 deep-graph pipeline, `sandbox/`, and revival notes |
 
 ## Repository & storage layout
 
@@ -57,16 +86,15 @@ loader is idempotent (`MERGE`), and failures are loud.
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
 | `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_topics.py`, `load_band_mentions.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
 | `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
-| `tests/` | Automated test suite (`252` offline unit/regression tests + live `:8005` & loader suites) |
-| `archive/v3/` | Quarantined v3 deep-graph pipeline, early `load_doc_graph.py`, `sandbox/`, and triage reports |
-| `/mnt/data/_ECFS_/` | Separate data volume: `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `chunks/`, `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
+| `tests/` | Automated test suite (`306` offline unit/regression tests + live `:8005` & loader suites) |
+| `/mnt/data/_ECFS_/` | Separate data volume (`ECFS_DATA_ROOT`): `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `chunks/`, `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 
 ## Services & schedules
 
 | Unit | Port / schedule | Role |
 |---|---|---|
 | `neo4j-ecfs.service` | `127.0.0.1:7474/7687` | Neo4j 5.26 Community + GDS 2.20 |
-| `ecfs-research.service` | `127.0.0.1:8005` | Read-only Research API (12 endpoints incl. OBQC, trajectories & GraphRAG) |
+| `ecfs-research.service` | `127.0.0.1:8005` | Read-only Research API (15 routes incl. OBQC, trajectories & GraphRAG) |
 | `ecfs-etl-daily.timer` | `05:30` daily | Resumable filings walk + FR sync + load + `validate_graph.py` |
 | `ecfs-radar-daily.timer` | `06:30` daily | Daily regulatory-radar digest (`tools/radar_daily.sh` → `/mnt/data/_ECFS_/reports/`, D81) |
 | `ecfs-etl-weekly.timer` | `Mon 04:30` | Proceedings refresh + eCFR sync + truth-spine reload |
@@ -75,13 +103,17 @@ loader is idempotent (`MERGE`), and failures are loud.
 ## Quickstart & verification
 
 ```bash
+# Optional local environment (Python 3.10+; install system tools curl, pdftotext, pandoc)
+python -m venv venv
+venv/bin/pip install -r requirements.txt
+
 # Offline unit tests (no Neo4j or network required)
 venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py
 
 # Live Research API smoke tests (:8005)
 venv/bin/python -m pytest tests/test_service.py -q
 
-# Live Neo4j graph invariants (20 checks: W1–W19)
+# Live Neo4j graph invariants (23 checks: W1–W22)
 venv/bin/python tools/validate_graph.py
 
 # Active Regulatory-Radar Digest (P3.2)
@@ -102,3 +134,11 @@ Secrets (`NEO4J_PASSWORD`, `ECFS_API_KEY`, `BEDROCK_API_KEY`, plus lazy-resolved
 `brave_api` and `firecrawl`) live in `pass` (`lib/secrets.py` / `lib/brave_search.py`),
 never in `.env`. Before modifying any ECFS fetcher, read `NOTES.md` D1, D5, D25,
 and D26 (Akamai headers, date-filter syntax, pacing, and watermark walk).
+
+Non-secret endpoint/path overrides (`ECFS_LLM_URL`, `ECFS_EMBED_URL`,
+`ECFS_RERANK_URL`, `ECFS_QDRANT_URL`, etc.) are documented in `.env.example`;
+defaults point at localhost.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).

@@ -274,9 +274,9 @@ def parse_args(argv=None):
                              "process (instead of the full manifest)")
     parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--max-tokens", type=int, default=32768)
-    parser.add_argument("--reasoning-effort", default="xhigh",
-                        help="default xhigh (D65); 'off'/'none' for the "
-                             "no-thinking path")
+    parser.add_argument("--reasoning-effort", default="high",
+                        help="default high; allowed low/high/max; "
+                             "'off'/'none' for the no-thinking path")
     parser.add_argument("--out-dir", type=Path, default=None,
                         help="alternate extractions/state dir (A/B runs); "
                              "issues/vectors still read from the docket dir")

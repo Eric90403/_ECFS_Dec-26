@@ -111,8 +111,8 @@ def test_coalition_shared_counsel_uses_filed_by_for_clients():
             return False
 
         def run(self, cypher, **params):
-            if "WITH communityId AS c RETURN c" in cypher:
-                return FakeResult([{"c": 7}])
+            if "RETURN x.norm_key AS norm_key" in cypher:
+                return FakeResult([{"norm_key": "MICROSOFT", "c": 7}])
             return FakeResult([])
 
     def fake_q(cypher, **params):
@@ -223,6 +223,58 @@ def test_spectrum_term_filings_validation_errors_and_metadata_flag():
     assert calls[-1]["include_metadata"] is True
 
 
+def test_band_trajectory_expands_level3_descendants():
+    queries = []
+
+    def fake_q(cypher, **params):
+        queries.append(cypher)
+        if "MATCH (b:SpectrumBand {band_id:$id})" in cypher:
+            return [{"band_id": "sub-1ghz", "preferred_label": "Sub-1 GHz", "level": 1}]
+        return []
+
+    with patch.object(research_api, "q", side_effect=fake_q):
+        research_api.band_trajectory("sub-1ghz")
+
+    assert sum("BROADER_THAN*1..2" in c for c in queries) == 2
+    assert all("-[:BROADER_THAN]->(child:SpectrumBand)" not in c for c in queries)
+
+
+def test_filer_positions_is_member_everywhere():
+    queries = []
+
+    def fake_q(cypher, **params):
+        queries.append(cypher)
+        if "MATCH (x:Filer {norm_key:$nk}) RETURN x.norm_key AS norm_key" in cypher:
+            return [{"norm_key": "ACME"}]
+        return []
+
+    with patch.object(research_api, "q", side_effect=fake_q):
+        out = research_api.filer_positions("Acme")
+
+    assert out["filer"] == "ACME"
+    positions_q = next(c for c in queries if "TAKES_POSITION" in c)
+    assert "SUCCEEDED_BY*1..3" in positions_q
+    assert "JOINT_MEMBER" in positions_q
+    assert "RETURN DISTINCT" in positions_q
+
+
+def test_graphrag_request_and_search_validate_collection():
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        research_api.GraphRAGRequest(query="test", collection="../bad")
+    with pytest.raises(ValueError):
+        research_api._qdrant_search("../bad", [0.1], 1)
+
+
+def test_coalition_rejects_out_of_range_community_size():
+    with pytest.raises(HTTPException) as exc:
+        research_api.coalition("Microsoft", community_size=0)
+    assert exc.value.status_code == 422
+    with pytest.raises(HTTPException) as exc:
+        research_api.coalition("Microsoft", community_size=501)
+    assert exc.value.status_code == 422
+
+
 def test_issue_landscape_exposes_composite_anchor_provenance():
     queries = []
 
@@ -249,4 +301,72 @@ def test_issue_landscape_exposes_composite_anchor_provenance():
     assert "i.source_doc AS source_doc" in queries[0]
     assert "i.anchor_ref AS anchor_ref" in queries[0]
     assert out["issue"]["source_doc"] == "sid:26110070329"
+
+
+def test_topic_census_and_anchor_offline(tmp_path):
+    enr = tmp_path / "enrichment" / "25-110"
+    enr.mkdir(parents=True)
+    (enr / "noi.txt").write_text(
+        "Notice of Inquiry FCC 25-20\n25. BPS uses ATSC 3.0 broadcast signals.\n",
+        encoding="utf-8",
+    )
+    fake_pts = [
+        {
+            "id": 101,
+            "payload": {
+                "doc_id": "10428212620125",
+                "date_received": "2025-04-28T12:00:00Z",
+                "filer": "National Association of Broadcasters",
+                "type": "COMMENT",
+                "page": 5,
+                "text": "BPS operates on ATSC 3.0 broadcast channels across 54 to 608 MHz.",
+            },
+        },
+        {
+            "id": 102,
+            "payload": {
+                "doc_id": "999",
+                "date_received": "2025-04-29T12:00:00Z",
+                "filer": "RFID Assoc",
+                "type": "COMMENT",
+                "page": 2,
+                "text": "UHF RFID tags operate in 902-928 MHz.",
+            },
+        },
+    ]
+
+    def fake_q(cypher, **params):
+        if "MATCH (p:Proceeding {bureau_id:$b})" in cypher and "RETURN p.bureau_id" in cypher:
+            return [{"bureau_id": "25-110", "title": "PNT NOI"}]
+        if "RETURN issues, count(DISTINCT p)" in cypher:
+            return [{"issues": 38, "positions": 3825}]
+        if "MATCH (p:Position {docket:$d})-[:ON_ISSUE]->" in cypher:
+            return [{
+                "pid": "pos1", "stance": "support", "rec": "Support BPS",
+                "issue_id": "25-110:I01", "issue_name": "PNT technologies",
+                "anchor_ref": "¶25", "sid": "10428212620125",
+                "filer": "NAB", "claim": "BPS uses ATSC 3.0", "quote": "BPS operates",
+            }]
+        return []
+
+    req = research_api.TopicCensusRequest(
+        terms=["BPS", "ATSC 3.0"],
+        literal_checks=["570-608", "54 to 608"],
+    )
+    with patch.object(research_api, "q", side_effect=fake_q), \
+         patch.object(research_api, "_qdrant_scroll_all", return_value=fake_pts), \
+         patch.object(research_api.config, "DATA_ROOT", tmp_path):
+        out = research_api.docket_topic_census("25-110", req)
+        anc = research_api.docket_anchor("25-110", query="BPS")
+
+    assert out["corpus_stats"]["total_chunks"] == 2
+    lit_map = {x["literal"]: x for x in out["literal_checks"]}
+    assert lit_map["570-608"]["qdrant_chunks"] == 0
+    assert lit_map["570-608"]["anchor_hits"] == 0
+    assert lit_map["54 to 608"]["qdrant_chunks"] == 1
+    assert out["matched_filings_total"] == 1
+    assert out["v2_positions"]["matched_positions"] == 1
+    assert anc["anchor_file"] == "noi.txt"
+    assert len(anc["query_hits"]) == 1
+
 

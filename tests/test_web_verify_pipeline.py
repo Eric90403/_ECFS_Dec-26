@@ -6,6 +6,7 @@ import gzip
 import importlib.util
 import io
 import json
+import os
 import urllib.error
 from pathlib import Path
 
@@ -463,8 +464,13 @@ def test_verify_lawfirms_search_and_scrape_wiki_only_and_fc_basic(tmp_path, monk
 
 # ---------------------------------------------------------------- Hermes skill CLIs
 
+def _hermes_script(*parts: str) -> Path:
+    root = Path(os.environ.get("ECFS_HERMES_ROOT", Path.home() / ".hermes")).expanduser()
+    return root.joinpath(*parts)
+
+
 def test_fc_batch_guards_and_overrides(tmp_path, monkeypatch, capsys):
-    fc_mod = _load_script_module(Path("/home/eric/.hermes/skills/firecrawl/scripts/fc.py"), "fc_test_mod")
+    fc_mod = _load_script_module(_hermes_script("skills", "firecrawl", "scripts", "fc.py"), "fc_test_mod")
 
     # 1. PDF-only batch (including uppercase + query string) makes zero API calls
     api_calls = []
@@ -507,7 +513,7 @@ def test_fc_batch_guards_and_overrides(tmp_path, monkeypatch, capsys):
 
 
 def test_hermes_brave_cli_web_news_and_wiki(tmp_path, monkeypatch, capsys):
-    b_mod = _load_script_module(Path("/home/eric/.hermes/skills/brave-search/scripts/brave.py"), "brave_cli_test_mod")
+    b_mod = _load_script_module(_hermes_script("skills", "brave-search", "scripts", "brave.py"), "brave_cli_test_mod")
 
     monkeypatch.setattr(
         b_mod,

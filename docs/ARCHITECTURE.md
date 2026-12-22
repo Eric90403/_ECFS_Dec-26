@@ -11,14 +11,14 @@ point to its decision number.
    FR/eCFR truth spine. Scales to 100k–1M+ filings; powers automated daily
    reports and the `:8005` Research API.
 2. **Tier 2 — Semantic Retrieval (Qdrant, 100k+ filings):**
-   Paragraph/citation-anchored filing chunks embedded on TRX50 GPU (`*_trx`
+   Paragraph/citation-anchored filing chunks embedded on a dedicated GPU host (`*_trx`
    collections; see `docs/embedding.md`). Full text stays in Qdrant/raw cache,
    never materialized as Neo4j nodes.
 3. **Tier 3 — Structured Policy Enrichment (v2, priority dockets):**
    `Issue` → `Position` → `Recommendation` / `Argument` (verbatim quotes +
    chunk provenance) attached directly to v1 `Filing`/`Filer`.
-   Experimental v3 deep document-graph extraction is archived in
-   `archive/v3/` for future surgical revival.
+   Experimental v3 deep document-graph extraction has been removed from the
+   public repo and is kept only in a private archive.
 
 ## Principles (all load-bearing, all verifiable)
 
@@ -190,29 +190,31 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
   `--allow-truncation` is passed. Audits land in `issues_meta.json` and
   `issue_candidates_map.json`.
 - **LLM client (`lib/llm.py`):** default `LLM_MODEL` is
-  `qwen4-35b-a3b-fp8-abliterated` on TRX50 `:8009`; a process-wide startup ramp
-  staggers the first `ECFS_LLM_RAMP_CALLS=8` calls by
+  `nemochonk-nano-95b` on GPU host `:8011` (1M ctx; Mistral tokenizer rejects
+  `chat_template_kwargs`; `reasoning_effort` supports `low`/`high`/`max`);
+  a process-wide startup ramp staggers the first `ECFS_LLM_RAMP_CALLS=8` calls by
   `ECFS_LLM_RAMP_INTERVAL=1.0` seconds to warm vLLM prefix cache.
-- **Embeddings (`:8003`):** TRX50 `stella_server.py` requires bidirectional
+- **Embeddings (`:8003`):** GPU host `stella_server.py` requires bidirectional
   `Qwen2Model` attention (patched 2026-12-14; `docs/embedding.md` §3B). All
   `*_trx` collections are rebuilt in that bidirectional vector space.
 
 ## Test + validation gates (D48, D53, D73–D83)
 
 - `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py` —
-  252 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
+  306 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
   `is_commission_document`, `identity_key`, Research API Cypher/GDS contracts,
   OBQC validator, taxonomy & § 2.106 parsers, Brave/Wikipedia/Firecrawl
   guardrails, lossless ER merge, multi-attachment salvage, composite anchor
   discovery, stratified pilot sampling, map-reduce issue extraction, LLM startup
   ramp, and pipeline orchestrator). Fast (~1.7s).
-- `venv/bin/python -m pytest tests/test_service.py -q` — 7 live Research API
+- `venv/bin/python -m pytest tests/test_service.py -q` — 9 live Research API
   smoke tests against `:8005`.
-- `venv/bin/python tools/validate_graph.py` — 20 graph invariants (W1–W3,
+- `venv/bin/python tools/validate_graph.py` — 23 graph invariants (W1–W3,
   schema, raw-subset reconciliation, hash determinism, W9–W11 v2 provenance,
   W12 empty/junk filer+lawfirm hygiene, W13 zero express filings, W14–W16
   certified taxonomy/§ 2.106/W6 crosswalk, W17–W19 W5 trust metadata, temporal
-  corporate lineage, and agency-signal provenance).
+  corporate lineage, agency-signal provenance, W20–W22 registry/topic/spectrum
+  mention provenance).
 - `validate_graph.py` runs nightly at the end of `etl_daily.sh` (blocking) — a
   red gate means the run's loads are NOT to be trusted.
 

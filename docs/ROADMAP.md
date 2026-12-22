@@ -10,7 +10,7 @@ sources including the U.S. Table of Frequency Allocations (`47 CFR § 2.106`).
 **Architectural direction (D73/D74):** Three-tier standard-only warehouse —
 **v1 Neo4j metadata + Qdrant semantic retrieval + v2 structured policy
 enrichment** — with Express mass comments excluded end-to-end and v3 deep
-document-graph extraction archived in `archive/v3/` for surgical revival later.
+document-graph extraction removed from the public repo and kept in a private archive.
 
 ---
 
@@ -93,7 +93,7 @@ document-graph extraction archived in `archive/v3/` for surgical revival later.
   filings): `1,894` Positions, `5,753` Arguments, `1,463` Recommendations,
   `8,437` Qdrant points (`fcc_25_306_trx`).
 - **`MB 25-322` onboarding + Stella bidirectional-attention fix (`D83`, 2026-12-14/15):**
-  fixed TRX50 `stella_server.py` to run bidirectional `Qwen2Model` attention
+  fixed GPU host `stella_server.py` to run bidirectional `Qwen2Model` attention
   (`is_causal=False` + `create_bidirectional_mask`), re-embedded all 6 `_trx`
   collections (`21,700` points) + all 5 `issue_vectors.json` caches, and
   onboarded `MB 25-322` (`DA-25-961` public notice → `23` Issues, `42/42`
@@ -151,9 +151,9 @@ See `docs/NORTH_STAR.md` for full rationale and competency questions.
 
 ## P4 — Surgical Revival of v3 Deep Document Graph (Later)
 
-When returning to `archive/v3/` for nuanced technical-docket extraction with
+When returning to the privately archived v3 deep document graph for nuanced technical-docket extraction with
 local LLMs:
-- Fix the 5 recorded defects in `archive/v3/README.md` (uppercase `identity_key`
+- Fix the 5 recorded defects in the v3 archive README (uppercase `identity_key`
   mismatch in `entity_registry.py`, constraint-dropping & import-time I/O in
   `load_v3_graph.py`, `strong()` org docket-gate, stale `web_verified` strings,
   and ANN/batched resolver).
