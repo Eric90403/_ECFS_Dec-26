@@ -1855,6 +1855,36 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
 - **Deferred:** SQL read-model/semantic-layer (PostgreSQL or SQLite only if
   revived) and unmapped non-priority dockets for the Topic crosswalk.
 
+### D90 (2026-12-21) — Read-only Streamable HTTP MCP sidecar (`:8006`) over Research API (`:8005`)
+
+- **Sidecar architecture (`load/mcp_server.py`, `ecfs-mcp.service`):** thin
+  Streamable HTTP (`stateless_http=True`, `/mcp`) MCP server built on the
+  official `mcp==2.4.0` Python SDK (`MCPServer`) + shared `httpx.AsyncClient`
+  wrapping `http://127.0.0.1:8005`. Keeps `load/research_api.py` as single
+  source of truth, isolates `NEO4J_PASSWORD` and filesystem write access from
+  `:8006`, and lets MCP restarts happen independently of `:8005`.
+- **Full 1:1 tool parity + discovery resources:** exposes all 16 research
+  routes + `/health` as **17 read-only tools** (all annotated
+  `readOnlyHint=True, destructiveHint=False, idempotentHint=True,
+  openWorldHint=False`), plus **4 read-only discovery resources**
+  (`ecfs://contract`, `ecfs://dockets`, `ecfs://taxonomy/spectrum`,
+  `ecfs://taxonomy/topics`). Strict `urllib.parse.quote(..., safe="")` path
+  encoding, clean `ToolError` mapping for upstream `4xx`/`5xx`/timeouts, and
+  deterministic JSON-safe truncation (`ECFS_MCP_MAX_RESPONSE_CHARS=48000`) for
+  large responses.
+- **Auth, rate limiting, concurrency bounds & audit (`lib/mcp_auth.py`,
+  `tools/mcp_tokens.py`):** raw ASGI middleware (streaming-safe) providing
+  unauthenticated `GET /healthz`, SHA-256 hashed per-user Bearer tokens stored
+  at `/mnt/data/_ECFS_/mcp_tokens.json` (`0600`, hot-reloaded on stat change
+  for instant revocation via `tools/mcp_tokens.py`), sliding 60s per-token rate
+  limits (`60 rpm` overall / `10 heavy_rpm` for `search_graphrag`,
+  `run_docket_topic_census`, `get_filer_coalition`), global
+  `asyncio.Semaphore(2)` on heavy tools, DNS-rebinding allowlist
+  (`TransportSecuritySettings` with optional `ECFS_MCP_PUBLIC_HOST`), and
+  JSONL audit logging to `$ECFS_LOG_ROOT/mcp-audit.jsonl` (zero raw tokens
+  logged). Generic docs in `docs/MCP_SERVER.md`; host-specific deployment
+  runbooks remain outside the public repo.
+
 ### D89 (2026-12-19) — Phase 4: term-generic spectrum filings API (`GET /spectrum/term/{term_id}/filings`)
 
 - **Endpoint (`load/research_api.py`):** `GET /spectrum/term/{term_id}/filings`

@@ -88,6 +88,13 @@ point to its decision number.
    /issue/{issue_id}/landscape (v2 enrichment layer)
    /band/{band_id}/trajectory  /filer/{name}/trajectory  (D76/D77 longitudinal)
    /cypher/validate            /search/graphrag          (D77 OBQC & GraphRAG)
+   /topic/{topic_id}/positions /spectrum/term/{id}/filings
+   /docket/{id}/anchor         /docket/{id}/topic-census
+                             │ HTTP loopback (127.0.0.1:8005)
+                             ▼
+ Streamable HTTP MCP sidecar :8006 — ecfs-mcp.service (D90)
+   POST /mcp (17 read-only tools + 4 discovery resources; Bearer auth, rate limits, JSONL audit)
+   GET  /healthz (unauthenticated liveness probe)
 ```
 
 ## Fetch discipline
@@ -124,7 +131,8 @@ point to its decision number.
 | Unit | Kind | When | What |
 |---|---|---|---|
 | `neo4j-ecfs.service` | service | always | Neo4j 5.26 + GDS 2.20, bind 127.0.0.1 |
-| `ecfs-research.service` | service | always | read-only API :8005 |
+| `ecfs-research.service` | service | always | read-only Research API :8005 (16 research routes + `/health`) |
+| `ecfs-mcp.service` | service | always | read-only Streamable HTTP MCP sidecar :8006 (`load/mcp_server.py`, D90) |
 | `ecfs-etl-daily.timer` → `.service` | oneshot | 05:30 | filings walk (resumable), FR sync, load_filings, validation suite (campaign step disabled, D38) |
 | `ecfs-radar-daily.timer` → `.service` | oneshot | 06:30 | daily regulatory-radar digest (`tools/radar_daily.sh`, Priority Docket Watch `26-263` + `25-168`, D81) |
 | `ecfs-etl-weekly.timer` → `.service` | oneshot | Mon 04:30 | proceedings refresh, eCFR section sync, truth-spine reload |
