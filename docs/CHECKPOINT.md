@@ -1,7 +1,7 @@
 # CHECKPOINT — start here
 
-**Written:** 2026-12-19 (UTC). **Repo:** `<repo>`.
-**Active branch:** `feat/p4-spectrum-api` (`c8b2203`; `master` at `6e7c683`).
+**Written:** 2026-12-21 (UTC). **Repo:** `<repo>`.
+**Active branch:** `feat/mcp-server` (PR #9; `master` at `3fa1c33`).
 **Background jobs:** none running.
 
 This file is the "start here" handoff for a fresh session. It is overwritten at
@@ -42,8 +42,8 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 | Neo4j taxonomy & § 2.106 (`P3.A–B`, D87) | **51** SpectrumBands (`5` macro + `40` Level-2 + `6` Level-3 sub-bands/blocks) · **1,039** AllocationSlices · **29** RadioServices · **955** AllocationFootnotes (`946` eCFR + `9` FAHF) · **77** RuleParts · **15** Technologies · **11** LicensingPhilosophies · **342** `HAS_SLICE` · **11** `SUCCEEDED_BY` · **42** `JOINT_MEMBER` · **1,318** `TOUCHES_BAND` · **733** `SIGNALS_PHILOSOPHY` |
 | Filing spectrum mentions (D88) | **47,830** `MENTIONS_SPECTRUM_TERM` edges · **1,617** filings · **9** processed dockets · metadata channel off (0 live hits) |
 | `tools/validate_graph.py` | **VALIDATION PASSED** (**23/23** invariants green: W1–W3, schema, reconcile, hash, W9–W22) |
-| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py`) | **306 passed, 0 failed** |
-| Live Research API smoke tests (`tests/test_service.py` on `:8005`) | **9 passed, 0 failed** |
+| Offline unit tests (`python -m pytest --ignore=tests/test_loaders.py --ignore=tests/test_service.py --ignore=tests/test_mcp_service.py`) | **322 passed, 0 failed** |
+| Live Research API & MCP smoke tests (`tests/test_service.py` on `:8005`, `tests/test_mcp_service.py` on `:8006`) | **12 passed, 0 failed** (`10` Research API + `2` MCP Streamable HTTP) |
 
 ## 4. Next actions (see `docs/ROADMAP.md` for full details)
 
@@ -56,6 +56,6 @@ validator on `:8005` + `tools/radar_digest.py` (`P3.2`).
 
 - **Pre-commit hook:** any commit touching code (`lib|fetch|load|tools|queries`) must also update `docs/`, `NOTES.md`, or `README.md` in the same commit.
 - **Secrets:** live in `pass` (`ecfs/neo4j_password`, `ecfs/api_key`, `aws/bedrock_inference_key`, `brave_api`, `firecrawl`), never in `.env`.
-- **Research API service:** user systemd unit `systemctl --user restart ecfs-research.service`.
+- **Research API & MCP services:** user systemd units `systemctl --user restart ecfs-research.service` (`:8005`) and `ecfs-mcp.service` (`:8006`, D90, see `docs/MCP_SERVER.md`).
 - **LLM endpoint (`:8011`):** default `LLM_MODEL` in `lib/config.py` is `nemochonk-nano-95b` (override URL via `ECFS_LLM_URL`; default points to `http://localhost:8011/v1/chat/completions`, 1M ctx). The old `:8009` `qwen4-35b-a3b-fp8-abliterated` config is commented out for reference. `lib/llm.py` also applies a process-wide startup ramp (`ECFS_LLM_RAMP_CALLS=8`, `ECFS_LLM_RAMP_INTERVAL=1.0`).
 - **Embedding endpoint (`:8003`):** GPU host `stella_server.py` MUST keep bidirectional `Qwen2Model` attention (patched 2026-12-14). Stored `_trx` vectors live in bidirectional space — never re-index or query them with a causal-mask server. Full details in `docs/embedding.md`.

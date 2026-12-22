@@ -35,6 +35,11 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | Custom relational questions | Neo4j (`bolt://127.0.0.1:7687`) | Read-only sessions; validate via `/cypher/validate` first; start from `queries/*.cypher` |
 
 Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
+For MCP clients (Hermes, Claude Code, Cursor, VS Code, or remote collaborators),
+all 16 research routes + `/health` plus 4 discovery resources (`ecfs://contract`,
+`ecfs://dockets`, `ecfs://taxonomy/spectrum`, `ecfs://taxonomy/topics`) are also
+exposed over Streamable HTTP via the read-only MCP sidecar (`:8006`,
+`load/mcp_server.py` — see `docs/MCP_SERVER.md`).
 
 ## 2. Hard guardrails
 

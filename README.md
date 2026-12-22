@@ -30,7 +30,7 @@ This repo automates that work in **three layers**:
 **What does it actually produce?**
 - **Automated daily radar digests** watching priority dockets for new filings, stance shifts, coalition changes, and FCC actions.
 - **Longitudinal tracking** of how a company's position changes across filing stages or mergers, and how the FCC's licensing philosophy (exclusive vs. shared, primary vs. secondary) shifts in a given spectrum band over time.
-- **A read-only Research API** that an AI research assistant can query to draft grounded policy briefs with exact filing IDs, page numbers, and Federal Register citations.
+- **A read-only Research API (`:8005`) and Streamable HTTP MCP Server (`:8006`)** — exposing 17 read-only tools and 4 discovery resources with per-user Bearer token auth, rate limits, and audit logging ([`docs/MCP_SERVER.md`](docs/MCP_SERVER.md)) so AI research assistants (Hermes, Claude Code, Cursor, VS Code) can draft grounded policy briefs with exact filing IDs, page numbers, and Federal Register citations.
 
 *(Note for friends looking at the GitHub link: this repo contains the software, data rules, curated spectrum/policy vocabularies, and query templates — not the multi-gigabyte database of downloaded filings itself, which runs locally on dedicated hardware.)*
 
@@ -65,6 +65,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`docs/CHECKPOINT.md`](docs/CHECKPOINT.md) | **Start here** — current state on `master`, verified baseline, active handoff |
 | [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md) | Active Regulatory Radar North Star brief (Taxonomy, Ontology & Knowledge Graph Axes 1–3) |
 | [`docs/HERMES_AGENT_CONTRACT.md`](docs/HERMES_AGENT_CONTRACT.md) | Read-only consumption contract & citation rules for Hermes research agents and daily cron reports |
+| [`docs/MCP_SERVER.md`](docs/MCP_SERVER.md) | Read-only Streamable HTTP MCP sidecar (`:8006`), auth/rate-limit model, token CLI & client configs |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Prioritized engineering roadmap (P1 identity, P2 v2 enrichment, P3.A–C North Star Radar, P4 surgical v3) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System map, fetch/ETL discipline, services & timers, validation gates, recovery |
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Node/edge ontology, keying & normalization specs, live counts snapshot, known caveats |
@@ -72,7 +73,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | [`docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md`](docs/PLAN_TOPIC_CROSSWALK_AND_BAND_MENTIONS.md) | Locked plan (D85) — curated Topic crosswalk (Issue #1) + certified spectrum band/block mention evidence |
 | [`docs/embedding.md`](docs/embedding.md) | Qdrant collections, GPU-host embedding/reranking topology & bidirectional-attention fix (§3B) |
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | Historical implementation ledger (tasks 0–12 + D1–D89 milestones) |
-| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D89`) |
+| [`NOTES.md`](NOTES.md) | Append-only decision log (`D1`–`D90`) |
 | [`dockets.yaml`](dockets.yaml) | Declarative registry of daily-synced and V2-enriched dockets (`D80`) |
 | [`taxonomy/`](taxonomy/) | Certified v1.0 cross-docket YAML taxonomy (`fr_doc_types`, `spectrum_bands`, `services_technologies`, `licensing_philosophy`, `corporate_lineage`) |
 | [`queries/`](queries/) | 20 saved Cypher queries (v1 metadata, v2 positions/issues/Topic crosswalk, spectrum term filings, longitudinal Filer & FCC band trajectories) |
@@ -81,12 +82,12 @@ loader is idempotent (`MERGE`), and failures are loud.
 
 | Path | Contents |
 |---|---|
-| `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed`, `taxonomy`, `obqc`, `brave_search`, `anchor_docs`, `manifest`, `pipeline_state` |
+| `lib/` | Core libraries: `config`, `fetch`, `graph`, `normalize`, `er`, `secrets`, `text_hash`, `llm`, `extract_schema`, `candidates`, `cluster`, `windowed`, `taxonomy`, `obqc`, `brave_search`, `anchor_docs`, `manifest`, `pipeline_state`, `mcp_auth` |
 | `taxonomy/` | Human- & Hermes-governed certified YAML vocabularies + `REVIEW_PROTOCOL.md` |
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
-| `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_topics.py`, `load_band_mentions.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + `backup_db.sh` |
-| `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
-| `tests/` | Automated test suite (`306` offline unit/regression tests + live `:8005` & loader suites) |
+| `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_topics.py`, `load_band_mentions.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + Streamable HTTP MCP sidecar `mcp_server.py` (`:8006`) + `backup_db.sh` |
+| `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), MCP token CLI (`mcp_tokens.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
+| `tests/` | Automated test suite (`322` offline unit/regression tests + live `:8005` Research API, `:8006` MCP, & loader suites) |
 | `/mnt/data/_ECFS_/` | Separate data volume (`ECFS_DATA_ROOT`): `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `chunks/`, `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 
 ## Services & schedules
@@ -94,7 +95,8 @@ loader is idempotent (`MERGE`), and failures are loud.
 | Unit | Port / schedule | Role |
 |---|---|---|
 | `neo4j-ecfs.service` | `127.0.0.1:7474/7687` | Neo4j 5.26 Community + GDS 2.20 |
-| `ecfs-research.service` | `127.0.0.1:8005` | Read-only Research API (15 routes incl. OBQC, trajectories & GraphRAG) |
+| `ecfs-research.service` | `127.0.0.1:8005` | Read-only Research API (16 research routes + `/health`, incl. OBQC, trajectories, topic census & GraphRAG) |
+| `ecfs-mcp.service` | `127.0.0.1:8006` | Read-only Streamable HTTP MCP sidecar (17 tools, 4 resources, Bearer auth & audit log; see [`docs/MCP_SERVER.md`](docs/MCP_SERVER.md)) |
 | `ecfs-etl-daily.timer` | `05:30` daily | Resumable filings walk + FR sync + load + `validate_graph.py` |
 | `ecfs-radar-daily.timer` | `06:30` daily | Daily regulatory-radar digest (`tools/radar_daily.sh` → `/mnt/data/_ECFS_/reports/`, D81) |
 | `ecfs-etl-weekly.timer` | `Mon 04:30` | Proceedings refresh + eCFR sync + truth-spine reload |
@@ -108,10 +110,10 @@ python -m venv venv
 venv/bin/pip install -r requirements.txt
 
 # Offline unit tests (no Neo4j or network required)
-venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py
+venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py --ignore=tests/test_mcp_service.py
 
-# Live Research API smoke tests (:8005)
-venv/bin/python -m pytest tests/test_service.py -q
+# Live Research API (:8005) and MCP sidecar (:8006) smoke tests
+venv/bin/python -m pytest tests/test_service.py tests/test_mcp_service.py -q
 
 # Live Neo4j graph invariants (23 checks: W1–W22)
 venv/bin/python tools/validate_graph.py
