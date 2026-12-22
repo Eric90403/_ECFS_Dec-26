@@ -7,9 +7,9 @@ purpose-built **Hermes research agent** and **automated daily policy reports**.
 ## Description (Plain-English Explainer)
 
 **What is this project?**
-Think of it as a **personal FCC intelligence system and regulatory radar** — built to turn the FCC's messy public filing system (ECFS), the Federal Register, and Title 47 of the Code of Federal Regulations into a structured, searchable database that tracks *who actually wants what, how their arguments evolve, and how the FCC's policy philosophy is shifting over time.*
+Think of it as a **personal FCC intelligence system and regulatory radar** — built to turn the FCC's public filing system (ECFS), the Federal Register, and Title 47 of the Code of Federal Regulations into a structured, searchable database that tracks *who actually wants what, how their arguments evolve, and how the FCC's policy philosophy is shifting over time.*
 
-Anyone who follows FCC proceedings knows the pain: ECFS works fine as a filing dropbox, but it is terrible for answering real policy questions. Mass form-letter "Express" comments drown out real filings; the same company appears under a dozen different spellings (or under old pre-merger names like Sprint or Tribune); attachments are buried inside scanned PDFs; and connecting a comment in one docket to a rule amendment or a spectrum allocation in 47 CFR § 2.106 takes hours of manual cross-checking.
+Anyone who follows FCC proceedings knows the pain: ECFS works fine as a filing dropbox, but it is terrible for answering real policy questions. Mass form-letter "Express" comments drown out real filings; the same company appears under a dozen different spellings (or under old pre-merger names like Sprint or Tribune); attachments are buried inside scanned PDFs; and while AI chat-bots (GPT or Gemini) have become wonderful resources for quick queries, you can't be certain that you've thrown a net over all of the arguments and positions. This platform takes the guesswork out of the equation. 
 
 This repo automates that work in **three layers**:
 
