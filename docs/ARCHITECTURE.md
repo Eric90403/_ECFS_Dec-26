@@ -208,15 +208,15 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
 
 ## Test + validation gates (D48, D53, D73–D83)
 
-- `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py` —
-  306 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
+- `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py --ignore=tests/test_mcp_service.py` —
+  322 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
   `is_commission_document`, `identity_key`, Research API Cypher/GDS contracts,
-  OBQC validator, taxonomy & § 2.106 parsers, Brave/Wikipedia/Firecrawl
+  MCP sidecar auth/rate-limit/truncation/CLI tests, OBQC validator, taxonomy & § 2.106 parsers, Brave/Wikipedia/Firecrawl
   guardrails, lossless ER merge, multi-attachment salvage, composite anchor
   discovery, stratified pilot sampling, map-reduce issue extraction, LLM startup
-  ramp, and pipeline orchestrator). Fast (~1.7s).
-- `venv/bin/python -m pytest tests/test_service.py -q` — 9 live Research API
-  smoke tests against `:8005`.
+  ramp, and pipeline orchestrator). Fast (~5s).
+- `venv/bin/python -m pytest tests/test_service.py tests/test_mcp_service.py -q` — 10 live Research API
+  smoke tests against `:8005` + 2 live Streamable HTTP MCP smoke tests against `:8006`.
 - `venv/bin/python tools/validate_graph.py` — 23 graph invariants (W1–W3,
   schema, raw-subset reconciliation, hash determinism, W9–W11 v2 provenance,
   W12 empty/junk filer+lawfirm hygiene, W13 zero express filings, W14–W16

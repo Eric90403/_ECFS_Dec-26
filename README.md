@@ -87,7 +87,7 @@ loader is idempotent (`MERGE`), and failures are loud.
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
 | `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_topics.py`, `load_band_mentions.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + Streamable HTTP MCP sidecar `mcp_server.py` (`:8006`) + `backup_db.sh` |
 | `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), MCP token CLI (`mcp_tokens.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
-| `tests/` | Automated test suite (`306` offline unit/regression tests + live `:8005` & loader suites) |
+| `tests/` | Automated test suite (`322` offline unit/regression tests + live `:8005` Research API, `:8006` MCP, & loader suites) |
 | `/mnt/data/_ECFS_/` | Separate data volume (`ECFS_DATA_ROOT`): `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `chunks/`, `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 
 ## Services & schedules
@@ -110,10 +110,10 @@ python -m venv venv
 venv/bin/pip install -r requirements.txt
 
 # Offline unit tests (no Neo4j or network required)
-venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py
+venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py --ignore=tests/test_mcp_service.py
 
-# Live Research API smoke tests (:8005)
-venv/bin/python -m pytest tests/test_service.py -q
+# Live Research API (:8005) and MCP sidecar (:8006) smoke tests
+venv/bin/python -m pytest tests/test_service.py tests/test_mcp_service.py -q
 
 # Live Neo4j graph invariants (23 checks: W1–W22)
 venv/bin/python tools/validate_graph.py

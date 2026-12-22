@@ -535,3 +535,18 @@ def test_token_cli_create_list_revoke_and_permissions(tmp_path: Path, capsys):
     assert rc == 0
     assert stat.S_IMODE(os.stat(store_path).st_mode) == 0o600
     assert list_tokens(store_path)[0].enabled is False
+
+
+def test_token_cli_direct_script_invocation(tmp_path: Path):
+    import subprocess, sys
+
+    store_path = tmp_path / "script_tokens.json"
+    script = Path(__file__).resolve().parent.parent / "tools" / "mcp_tokens.py"
+    proc = subprocess.run(
+        [sys.executable, str(script), "--path", str(store_path), "list"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "No tokens found" in proc.stdout
