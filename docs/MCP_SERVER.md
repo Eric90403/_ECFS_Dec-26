@@ -108,6 +108,25 @@ journalctl --user -u ecfs-mcp.service -f
 tail -f /mnt/data/_ECFS_/logs/mcp-audit.jsonl
 ```
 
+Example user systemd unit (`~/.config/systemd/user/ecfs-mcp.service`):
+
+```ini
+[Unit]
+Description=ECFS Read-Only MCP Server (Streamable HTTP, :8006)
+After=ecfs-research.service
+Wants=ecfs-research.service
+
+[Service]
+Type=simple
+ExecStart=/path/to/_ECFS_/venv/bin/uvicorn load.mcp_server:app --host 127.0.0.1 --port 8006
+WorkingDirectory=/path/to/_ECFS_
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
 ### Configuration (`.env`, non-secret only)
 
 - `ECFS_MCP_HOST` (default `127.0.0.1`)
@@ -117,20 +136,32 @@ tail -f /mnt/data/_ECFS_/logs/mcp-audit.jsonl
 - `ECFS_MCP_MAX_RESPONSE_CHARS` (default `48000`)
 - `ECFS_RESEARCH_API_URL` (default `http://127.0.0.1:8005`)
 
+### Reverse Proxy / Tunnel Deployment Notes
+
+When exposing `:8006` behind a TLS-terminating reverse proxy or WireGuard tunnel (e.g., Traefik, Caddy, Nginx, or Pangolin):
+
+- **DNS-rebinding allowlist:** Set `ECFS_MCP_PUBLIC_HOST=mcp.<domain>` in `.env` and restart `ecfs-mcp.service`, otherwise the MCP SDK rejects proxied `Host` headers with `403`/`421`.
+- **Disable proxy SSO on `/mcp`:** Programmatic MCP clients authenticate via `Authorization: Bearer <token>`, not browser cookies. Redirecting unauthenticated requests to an HTML SSO login page breaks MCP clients; let `ecfs-mcp.service` enforce Bearer auth (`401` + `WWW-Authenticate: Bearer`).
+- **Plain HTTP upstream over loopback/tunnel:** Terminate TLS at the edge proxy and forward **HTTP** (not HTTPS) to `http://127.0.0.1:8006`. Forwarding HTTPS to `uvicorn` triggers `Invalid HTTP request received` (`500`).
+- **Health probe path:** Point proxy health checks at `/healthz` (`200 {"ok": true}` without auth), not `/` or `/mcp` (which return `401`).
+- **Avoid CDN buffering:** Use DNS-only (unproxied) records so the reverse proxy terminates Let's Encrypt TLS directly and streams SSE / Streamable HTTP responses without proxy buffering or idle-timeout interference.
+
 ---
 
 ## 5. Client Configuration Examples
 
-Replace `https://mcp.<domain>/mcp` with your deployment URL (or `http://127.0.0.1:8006/mcp` locally) and `<token>` with your issued Bearer token.
+Replace `https://mcp.<domain>/mcp` with your deployment URL (or `http://127.0.0.1:8006/mcp` locally) and `<token>` with your issued Bearer token (or a secret-reference variable where supported).
 
 ### Hermes (`~/.hermes/config.yaml`)
+
+Store your Bearer token as `ECFS_MCP_TOKEN` in Hermes secret storage and reference it in the header:
 
 ```yaml
 mcp_servers:
   ecfs:
     url: "https://mcp.<domain>/mcp"
     headers:
-      Authorization: "Bearer <token>"
+      Authorization: "Bearer ${ECFS_MCP_TOKEN}"
 ```
 
 ### Claude Code
