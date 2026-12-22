@@ -426,6 +426,62 @@ def test_truncation_flat_and_nested_lists_remain_valid_json():
     assert 0 < trimmed_nested["_returned_items"] < 80
 
 
+def test_truncation_multiple_large_lists_scales_proportionally_without_wiping_first():
+    """Regression for get_filer_trajectory where both positions and stance_shifts exceed cap."""
+    big_multi = {
+        "filer": {"norm_key": "NAB", "canonical_name": "National Association of Broadcasters"},
+        "predecessors": [],
+        "positions": [
+            {"issue_id": f"25-110:I{i:02d}", "recommendation": "p" * 180}
+            for i in range(60)
+        ],
+        "stance_shifts": [
+            {"issue_id": f"25-110:I{i:02d}", "sequence": [{"stance": "support", "note": "s" * 200}]}
+            for i in range(50)
+        ],
+    }
+    trimmed = truncate_payload(big_multi, max_chars=4000)
+    serialized = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
+    assert len(serialized) <= 4000
+    assert trimmed["_truncated"] is True
+    # Neither list should be silently wiped to [] while the other keeps items
+    assert len(trimmed["positions"]) > 0
+    assert len(trimmed["stance_shifts"]) > 0
+    by_field = {f["field"]: f for f in trimmed["_truncated_fields"]}
+    assert "positions" in by_field
+    assert "stance_shifts" in by_field
+    assert by_field["positions"]["total_items"] == 60
+    assert by_field["positions"]["returned_items"] == len(trimmed["positions"])
+    assert by_field["stance_shifts"]["total_items"] == 50
+    assert by_field["stance_shifts"]["returned_items"] == len(trimmed["stance_shifts"])
+
+
+def test_docket_filter_forwarded_on_big_payload_tools(tmp_path: Path):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.raw_path.decode("ascii"))
+        return httpx.Response(200, json={"ok": True})
+
+    app, raw_token, _, _, _ = _make_mock_app(tmp_path, handler)
+    with TestClient(app, base_url="http://127.0.0.1:8006") as client:
+        for idx, (tool_name, args) in enumerate(
+            [
+                ("get_filer_positions", {"name": "NAB", "docket": "25-110"}),
+                ("get_filer_trajectory", {"name": "NAB", "docket": "25-110"}),
+                ("get_spectrum_term_filings", {"term_id": "uhf-tv-470-608", "docket": "26-263"}),
+            ],
+            1,
+        ):
+            r = _rpc(client, "tools/call", {"name": tool_name, "arguments": args}, token=raw_token, req_id=idx)
+            assert r.status_code == 200
+            assert _parse_mcp_response(r)["result"].get("isError") is not True
+
+    assert seen[0] == "/filer/NAB/positions?docket=25-110"
+    assert seen[1] == "/filer/NAB/trajectory?docket=25-110"
+    assert "docket=26-263" in seen[2]
+
+
 # ---------------------------------------------------------------------------
 # 6. Upstream Error & Timeout Mapping
 # ---------------------------------------------------------------------------

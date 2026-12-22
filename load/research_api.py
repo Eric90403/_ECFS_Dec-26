@@ -234,7 +234,9 @@ def docket_positions(bureau_id: str):
 
 
 @app.get("/filer/{name}/positions")
-def filer_positions(name: str):
+def filer_positions(name: str, docket: str | None = None):
+    if docket is not None and not DOCKET_ID_RE.fullmatch(docket):
+        raise HTTPException(400, f"invalid docket id: {docket}")
     nk = normalize_name(name)
     filer = q("MATCH (x:Filer {norm_key:$nk}) RETURN x.norm_key AS norm_key "
               "LIMIT 1", nk=nk)
@@ -251,12 +253,16 @@ def filer_positions(name: str):
         "WITH parties + coals AS entities "
         "UNWIND entities AS entity "
         "MATCH (entity)-[:TAKES_POSITION]->(p:Position)-[:ON_ISSUE]->(i:Issue) "
+        "WHERE ($docket IS NULL OR i.docket = $docket) "
         "OPTIONAL MATCH (p)-[:PROPOSES]->(r:Recommendation) "
         "RETURN DISTINCT i.docket AS docket, i.issue_id AS issue_id, i.name AS issue, "
         "p.stance AS stance, p.recommendation_text AS recommendation, "
         "r.rec_id AS canonical_recommendation, p.confidence AS confidence "
-        "ORDER BY i.docket, i.issue_id", nk=nk)
-    return {"filer": nk, "positions": rows}
+        "ORDER BY i.docket, i.issue_id", nk=nk, docket=docket)
+    out = {"filer": nk, "positions": rows}
+    if docket is not None:
+        out["docket"] = docket
+    return out
 
 
 @app.get("/issue/{issue_id}/landscape")
@@ -401,8 +407,11 @@ def spectrum_term_filings(
     since: str | None = None,
     until: str | None = None,
     include_metadata: bool = False,
+    docket: str | None = None,
 ):
     """Deterministic certified spectrum term -> processed filing mention evidence."""
+    if docket is not None and not DOCKET_ID_RE.fullmatch(docket):
+        raise HTTPException(400, f"invalid docket id: {docket}")
     matcher = _get_spectrum_matcher()
     resolved = matcher.resolve_term_ids(term_id)
     if not resolved:
@@ -438,6 +447,7 @@ def spectrum_term_filings(
         "MATCH (f:Filing)-[r:MENTIONS_SPECTRUM_TERM]->(b:SpectrumBand) "
         "WHERE b.band_id IN $term_ids "
         "AND ($include_metadata OR r.method <> 'metadata_mention') "
+        "AND ($docket IS NULL OR r.docket = $docket) "
         "AND f.kind = 'standard' AND f.date_received IS NOT NULL "
         "AND substring(f.date_received, 0, 10) >= $since "
         "AND substring(f.date_received, 0, 10) <= $until "
@@ -457,6 +467,7 @@ def spectrum_term_filings(
         "ORDER BY date_received, submission_id, term_id, chunk_id, mention_id",
         term_ids=resolved,
         include_metadata=bool(include_metadata),
+        docket=docket,
         since=since_d or "0000-01-01",
         until=until_d or "9999-12-31",
     )
@@ -483,8 +494,9 @@ def spectrum_term_filings(
                 "evidence": [],
             }
             filings_by_id[sid] = filing
-            for docket in dockets:
-                dockets_map.setdefault(docket, []).append(filing)
+            group_dockets = [docket] if docket is not None else dockets
+            for gd in group_dockets:
+                dockets_map.setdefault(gd, []).append(filing)
         filing["evidence"].append({
             "mention_id": row["mention_id"],
             "term_id": row["term_id"],
@@ -503,13 +515,13 @@ def spectrum_term_filings(
         method_counts[row["method"]] = method_counts.get(row["method"], 0) + 1
 
     dockets_out = []
-    for docket in sorted(dockets_map):
+    for gd in sorted(dockets_map):
         filings = sorted(
-            dockets_map[docket],
+            dockets_map[gd],
             key=lambda f: (f["date_received"] or "", f["submission_id"]),
         )
         dockets_out.append({
-            "docket": docket,
+            "docket": gd,
             "filing_count": len(filings),
             "evidence_count": sum(len(f["evidence"]) for f in filings),
             "filings": filings,
@@ -523,6 +535,7 @@ def spectrum_term_filings(
             "until": until_d,
             "date_field": "Filing.date_received",
             "include_metadata": bool(include_metadata),
+            "docket": docket,
         },
         "dockets": dockets_out,
         "summary": {
@@ -715,8 +728,10 @@ def band_trajectory(band_id: str, since: str = "2016-01-01"):
 
 
 @app.get("/filer/{name}/trajectory")
-def filer_trajectory(name: str):
+def filer_trajectory(name: str, docket: str | None = None):
     """Longitudinal Filer stance trajectory across corporate predecessors (SUCCEEDED_BY) & coalitions (JOINT_MEMBER)."""
+    if docket is not None and not DOCKET_ID_RE.fullmatch(docket):
+        raise HTTPException(400, f"invalid docket id: {docket}")
     nk = normalize_name(name)
     exists = q(
         "MATCH (f:Filer {norm_key:$nk}) "
@@ -744,6 +759,7 @@ def filer_trajectory(name: str):
         "WITH parties + coals AS all_entities "
         "UNWIND all_entities AS entity "
         "MATCH (entity)-[:TAKES_POSITION]->(pos:Position)-[:ON_ISSUE]->(iss:Issue) "
+        "WHERE ($docket IS NULL OR iss.docket = $docket) "
         "MATCH (fl:Filing)-[:HAS_POSITION]->(pos) "
         "OPTIONAL MATCH (fl)-[:FILED_IN]->(pr:Proceeding) "
         "RETURN entity.canonical_name AS filer, entity.norm_key AS filer_norm_key, "
@@ -753,6 +769,7 @@ def filer_trajectory(name: str):
         "pos.stance AS stance, pos.recommendation_text AS recommendation "
         "ORDER BY fl.date_submission ASC, iss.issue_id ASC",
         nk=nk,
+        docket=docket,
     )
 
     # Detect genuine longitudinal stance shifts: group stances per submission_id first,
@@ -780,12 +797,15 @@ def filer_trajectory(name: str):
                 ],
             })
 
-    return {
+    out = {
         "filer": exists[0],
         "predecessors": lineage,
         "positions": positions,
         "stance_shifts": stance_shifts,
     }
+    if docket is not None:
+        out["docket"] = docket
+    return out
 
 
 def _qdrant_search(collection: str, vector: list[float], limit: int) -> list[dict]:
@@ -1202,6 +1222,7 @@ def docket_topic_census(bureau_id: str, req: TopicCensusRequest):
     literal_results: list[dict] = []
     term_counts: list[dict] = []
     matched_filings_list: list[dict] = []
+    matched_filings_total = 0
 
     if points is not None:
         all_docs: set[str] = set()
@@ -1291,6 +1312,7 @@ def docket_topic_census(bureau_id: str, req: TopicCensusRequest):
             })
         # Rank or order matched filings chronologically (after selecting top by chunk_count if truncated)
         all_matched = list(filings_map.values())
+        matched_filings_total = len(all_matched)
         if len(all_matched) > req.max_filings:
             all_matched.sort(key=lambda r: (-r["chunk_count"], r["date_received"], r["submission_id"]))
             all_matched = all_matched[: req.max_filings]
@@ -1405,7 +1427,7 @@ def docket_topic_census(bureau_id: str, req: TopicCensusRequest):
         "spectrum_band_mentions": band_mentions,
         "v2_positions": v2_summary,
         "anchor_document": anchor_summary,
-        "matched_filings_total": len(matched_filings_list),
+        "matched_filings_total": matched_filings_total,
         "matched_filings": matched_filings_list,
         "provenance": "Qdrant full-text payload census + Neo4j v1/v2/taxonomy graph + local Commission anchor text",
     }

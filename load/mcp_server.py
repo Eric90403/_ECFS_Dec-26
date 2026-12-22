@@ -64,12 +64,13 @@ SERVER_INSTRUCTIONS = (
 
 _TRUNCATION_HINT = (
     "Response truncated to stay within MCP payload size limits. "
-    "Narrow the query with date filters (since/until), more specific IDs, or lower max_filings."
+    "Narrow the query with docket/date filters (docket, since, until), more specific IDs, or lower max_filings."
 )
 
 _PREFERRED_LIST_KEYS = (
     "filings",
     "positions",
+    "stance_shifts",
     "agency_actions",
     "matched_filings",
     "results",
@@ -89,24 +90,56 @@ def _json_len(obj: Any) -> int:
     return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
 
 
+def _apply_truncation_meta(
+    out: dict[str, Any],
+    truncated_fields: list[dict[str, Any]],
+) -> dict[str, Any]:
+    out["_truncated"] = True
+    out["_truncated_fields"] = truncated_fields
+    if len(truncated_fields) == 1:
+        out["_truncated_field"] = truncated_fields[0]["field"]
+        out["_total_items"] = truncated_fields[0]["total_items"]
+        out["_returned_items"] = truncated_fields[0]["returned_items"]
+    else:
+        out["_truncated_field"] = ", ".join(f["field"] for f in truncated_fields)
+        out["_total_items"] = sum(f["total_items"] for f in truncated_fields)
+        out["_returned_items"] = sum(f["returned_items"] for f in truncated_fields)
+    out["_hint"] = _TRUNCATION_HINT
+    return out
+
+
+def _merge_truncation_record(
+    existing: list[dict[str, Any]],
+    field: str,
+    total: int,
+    returned: int,
+) -> list[dict[str, Any]]:
+    records = [dict(r) for r in existing]
+    for rec in records:
+        if rec["field"] == field:
+            rec["returned_items"] = returned
+            return records
+    records.append({"field": field, "total_items": total, "returned_items": returned})
+    return records
+
+
 def _trim_flat_list_binary_search(
     out: dict[str, Any],
     key: str,
     max_chars: int,
+    existing_records: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     items = out[key]
     total = len(items)
+    base_records = existing_records or []
     lo, hi = 0, total
     best = 0
     while lo <= hi:
         mid = (lo + hi) // 2
         candidate = dict(out)
         candidate[key] = items[:mid]
-        candidate["_truncated"] = True
-        candidate["_truncated_field"] = key
-        candidate["_total_items"] = total
-        candidate["_returned_items"] = mid
-        candidate["_hint"] = _TRUNCATION_HINT
+        recs = _merge_truncation_record(base_records, key, total, mid)
+        _apply_truncation_meta(candidate, recs)
         if _json_len(candidate) <= max_chars:
             best = mid
             lo = mid + 1
@@ -114,12 +147,55 @@ def _trim_flat_list_binary_search(
             hi = mid - 1
     result = dict(out)
     result[key] = items[:best]
-    result["_truncated"] = True
-    result["_truncated_field"] = key
-    result["_total_items"] = total
-    result["_returned_items"] = best
-    result["_hint"] = _TRUNCATION_HINT
-    return result
+    recs = _merge_truncation_record(base_records, key, total, best)
+    return _apply_truncation_meta(result, recs)
+
+
+def _trim_multiple_lists_proportionally(
+    out: dict[str, Any],
+    target_keys: list[str],
+    max_chars: int,
+    existing_records: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Scale multiple large top-level lists proportionally so no single list is wiped to [] unfairly."""
+    base_records = existing_records or []
+    originals = {k: out[k] for k in target_keys}
+
+    def _build(counts: dict[str, int]) -> dict[str, Any]:
+        cand = dict(out)
+        recs = list(base_records)
+        for k in target_keys:
+            total = len(originals[k])
+            kept = counts[k]
+            cand[k] = originals[k][:kept]
+            if kept < total:
+                recs = _merge_truncation_record(recs, k, total, kept)
+        if recs:
+            _apply_truncation_meta(cand, recs)
+        return cand
+
+    # Check whether keeping at least 1 item in every targeted list fits in max_chars
+    min_one_counts = {k: min(1, len(originals[k])) for k in target_keys}
+    floor_one = _json_len(_build(min_one_counts)) <= max_chars
+
+    lo, hi = 0.0, 1.0
+    best_counts = {k: (min(1, len(originals[k])) if floor_one else 0) for k in target_keys}
+    for _ in range(22):
+        mid = (lo + hi) / 2.0
+        counts: dict[str, int] = {}
+        for k in target_keys:
+            total = len(originals[k])
+            k_val = int(round(total * mid))
+            if floor_one and total > 0:
+                k_val = max(1, k_val)
+            counts[k] = min(total, max(0, k_val))
+        if _json_len(_build(counts)) <= max_chars:
+            best_counts = counts
+            lo = mid
+        else:
+            hi = mid
+
+    return _build(best_counts)
 
 
 def _trim_nested_list(
@@ -127,8 +203,10 @@ def _trim_nested_list(
     outer_key: str,
     inner_key: str,
     max_chars: int,
+    existing_records: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     containers = out[outer_key]
+    base_records = existing_records or []
     total_inner = sum(
         len(c[inner_key])
         for c in containers
@@ -152,12 +230,8 @@ def _trim_nested_list(
             new_containers.append(copied)
         cand = dict(out)
         cand[outer_key] = new_containers
-        cand["_truncated"] = True
-        cand["_truncated_field"] = f"{outer_key}.{inner_key}"
-        cand["_total_items"] = total_inner
-        cand["_returned_items"] = returned
-        cand["_hint"] = _TRUNCATION_HINT
-        return cand
+        recs = _merge_truncation_record(base_records, f"{outer_key}.{inner_key}", total_inner, returned)
+        return _apply_truncation_meta(cand, recs)
 
     lo, hi = 0, total_inner
     best_limit = 0
@@ -170,12 +244,14 @@ def _trim_nested_list(
             hi = mid - 1
     result = _build(best_limit)
     if _json_len(result) > max_chars:
-        result = _trim_flat_list_binary_search(result, outer_key, max_chars)
+        result = _trim_flat_list_binary_search(
+            result, outer_key, max_chars, existing_records=result.get("_truncated_fields")
+        )
     return result
 
 
 def truncate_payload(data: Any, max_chars: int = DEFAULT_MAX_RESPONSE_CHARS) -> Any:
-    """Deterministically trim oversized JSON payloads while keeping valid JSON + metadata."""
+    """Deterministically trim oversized JSON payloads while keeping valid JSON + full truncation metadata."""
     if max_chars <= 0 or _json_len(data) <= max_chars:
         return data
     if not isinstance(data, dict):
@@ -193,29 +269,54 @@ def truncate_payload(data: Any, max_chars: int = DEFAULT_MAX_RESPONSE_CHARS) -> 
             isinstance(item, dict) and isinstance(item.get(inner_key), list) and item[inner_key]
             for item in val
         ):
-            out = _trim_nested_list(out, outer_key, inner_key, max_chars)
+            out = _trim_nested_list(
+                out, outer_key, inner_key, max_chars, existing_records=out.get("_truncated_fields")
+            )
             if _json_len(out) <= max_chars:
                 return out
 
-    # 2. Check preferred top-level list fields, choosing the largest serialized one first
-    preferred_candidates = [
-        k for k in _PREFERRED_LIST_KEYS if isinstance(out.get(k), list) and out[k]
-    ]
-    if preferred_candidates:
-        largest_key = max(preferred_candidates, key=lambda k: _json_len(out[k]))
-        out = _trim_flat_list_binary_search(out, largest_key, max_chars)
-        if _json_len(out) <= max_chars:
-            return out
+    # 2. Top-level lists: trim single largest list if that suffices with >=1 item kept;
+    #    otherwise trim the largest competing lists proportionally so no list is silently wiped to [].
+    list_keys = [k for k, v in out.items() if isinstance(v, list) and v and not k.startswith("_")]
+    if list_keys:
+        pref_rank = {k: i for i, k in enumerate(_PREFERRED_LIST_KEYS)}
+        ranked = sorted(
+            list_keys,
+            key=lambda k: (-_json_len(out[k]), pref_rank.get(k, len(_PREFERRED_LIST_KEYS))),
+        )
+        # Check if keeping >=1 item in ranked[0] alone fits
+        single_probe = dict(out)
+        single_probe[ranked[0]] = out[ranked[0]][:1]
+        single_recs = _merge_truncation_record(
+            out.get("_truncated_fields") or [], ranked[0], len(out[ranked[0]]), 1
+        )
+        _apply_truncation_meta(single_probe, single_recs)
+        if _json_len(single_probe) <= max_chars:
+            out = _trim_flat_list_binary_search(
+                out, ranked[0], max_chars, existing_records=out.get("_truncated_fields")
+            )
+            if _json_len(out) <= max_chars:
+                return out
+        else:
+            # Select minimal prefix of largest lists that together bring the payload under max_chars
+            targets: list[str] = [ranked[0]]
+            for nxt in ranked[1:]:
+                targets.append(nxt)
+                probe = dict(out)
+                recs = list(out.get("_truncated_fields") or [])
+                for tk in targets:
+                    probe[tk] = out[tk][:1]
+                    recs = _merge_truncation_record(recs, tk, len(out[tk]), 1)
+                _apply_truncation_meta(probe, recs)
+                if _json_len(probe) <= max_chars:
+                    break
+            out = _trim_multiple_lists_proportionally(
+                out, targets, max_chars, existing_records=out.get("_truncated_fields")
+            )
+            if _json_len(out) <= max_chars:
+                return out
 
-    # 3. Fallback: trim any remaining largest non-empty top-level list
-    for _ in range(len(out)):
-        list_keys = [k for k, v in out.items() if isinstance(v, list) and v]
-        if not list_keys or _json_len(out) <= max_chars:
-            break
-        largest_key = max(list_keys, key=lambda k: _json_len(out[k]))
-        out = _trim_flat_list_binary_search(out, largest_key, max_chars)
-
-    # 4. Final fallback: trim largest top-level string field (e.g. anchor text)
+    # 3. Final fallback: trim largest top-level string field (e.g. anchor text)
     if _json_len(out) > max_chars:
         str_keys = [
             k for k, v in out.items() if isinstance(v, str) and not k.startswith("_") and len(v) > 200
@@ -226,11 +327,10 @@ def truncate_payload(data: Any, max_chars: int = DEFAULT_MAX_RESPONSE_CHARS) -> 
             excess = _json_len(out) - max_chars + 256
             keep = max(0, orig_len - excess)
             out[largest_str] = out[largest_str][:keep]
-            out["_truncated"] = True
-            out["_truncated_field"] = largest_str
-            out["_total_items"] = orig_len
-            out["_returned_items"] = keep
-            out["_hint"] = _TRUNCATION_HINT
+            recs = _merge_truncation_record(
+                out.get("_truncated_fields") or [], largest_str, orig_len, keep
+            )
+            _apply_truncation_meta(out, recs)
 
     return out
 
@@ -494,13 +594,14 @@ def create_mcp_server(
         return await _request("GET", f"/docket/{_q(bureau_id)}/positions")
 
     @server.tool(annotations=READ_ONLY_ANNOTATIONS)
-    async def get_filer_positions(name: str) -> dict[str, Any]:
+    async def get_filer_positions(name: str, docket: str | None = None) -> dict[str, Any]:
         """Fetch v2 extracted positions and canonical recommendations for a filer (including M&A lineage and joint coalitions).
 
         Args:
             name: Canonical or raw filer name.
+            docket: Optional FCC docket bureau ID filter (e.g. '25-110') to scope results for prolific filers.
         """
-        return await _request("GET", f"/filer/{_q(name)}/positions")
+        return await _request("GET", f"/filer/{_q(name)}/positions", params={"docket": docket})
 
     @server.tool(annotations=READ_ONLY_ANNOTATIONS)
     async def get_issue_landscape(issue_id: str) -> dict[str, Any]:
@@ -526,6 +627,7 @@ def create_mcp_server(
         since: str | None = None,
         until: str | None = None,
         include_metadata: bool = False,
+        docket: str | None = None,
     ) -> dict[str, Any]:
         """Find processed ECFS filings mentioning a certified spectrum band/block term (expands descendant terms) with verbatim evidence.
 
@@ -534,11 +636,13 @@ def create_mcp_server(
             since: Optional inclusive start date YYYY-MM-DD (filters Filing.date_received).
             until: Optional inclusive end date YYYY-MM-DD (filters Filing.date_received).
             include_metadata: Include metadata-only mentions in addition to full-text chunk mentions.
+            docket: Optional FCC docket bureau ID filter (e.g. '26-54' or '16-142') to scope broad spectrum terms.
         """
         params: dict[str, Any] = {
             "since": since,
             "until": until,
             "include_metadata": str(bool(include_metadata)).lower(),
+            "docket": docket,
         }
         return await _request("GET", f"/spectrum/term/{_q(term_id)}/filings", params=params)
 
@@ -592,13 +696,14 @@ def create_mcp_server(
         )
 
     @server.tool(annotations=READ_ONLY_ANNOTATIONS)
-    async def get_filer_trajectory(name: str) -> dict[str, Any]:
+    async def get_filer_trajectory(name: str, docket: str | None = None) -> dict[str, Any]:
         """Fetch longitudinal stance trajectory and detected stance shifts for a filer across M&A predecessors and joint coalitions.
 
         Args:
             name: Canonical or raw filer name.
+            docket: Optional FCC docket bureau ID filter (e.g. '25-110') to scope results for prolific filers.
         """
-        return await _request("GET", f"/filer/{_q(name)}/trajectory")
+        return await _request("GET", f"/filer/{_q(name)}/trajectory", params={"docket": docket})
 
     @server.tool(annotations=READ_ONLY_ANNOTATIONS)
     async def search_graphrag(
