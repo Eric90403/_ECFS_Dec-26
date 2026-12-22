@@ -30,7 +30,7 @@ This repo automates that work in **three layers**:
 **What does it actually produce?**
 - **Automated daily radar digests** watching priority dockets for new filings, stance shifts, coalition changes, and FCC actions.
 - **Longitudinal tracking** of how a company's position changes across filing stages or mergers, and how the FCC's licensing philosophy (exclusive vs. shared, primary vs. secondary) shifts in a given spectrum band over time.
-- **A read-only Research API** that an AI research assistant can query to draft grounded policy briefs with exact filing IDs, page numbers, and Federal Register citations.
+- **A read-only Research API (`:8005`) and Streamable HTTP MCP Server (`:8006`)** — exposing 17 read-only tools and 4 discovery resources with per-user Bearer token auth, rate limits, and audit logging ([`docs/MCP_SERVER.md`](docs/MCP_SERVER.md)) so AI research assistants (Hermes, Claude Code, Cursor, VS Code) can draft grounded policy briefs with exact filing IDs, page numbers, and Federal Register citations.
 
 *(Note for friends looking at the GitHub link: this repo contains the software, data rules, curated spectrum/policy vocabularies, and query templates — not the multi-gigabyte database of downloaded filings itself, which runs locally on dedicated hardware.)*
 
