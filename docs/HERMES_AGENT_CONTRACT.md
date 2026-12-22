@@ -41,6 +41,13 @@ all 16 research routes + `/health` plus 4 discovery resources (`ecfs://contract`
 exposed over Streamable HTTP via the read-only MCP sidecar (`:8006`,
 `load/mcp_server.py` — see `docs/MCP_SERVER.md`).
 
+**Hermes MCP tool-registration recovery:** If `manage_connections` reports the
+`ecfs` MCP connection as `connected` but `mcp__ecfs__*` tools return `not_found`
+or unavailable (or `tool_search` misses them), refresh the deferred catalog with
+`manage_connections(action="enable", connectors=[{"name": "ecfs", "mcp": true}])`
+and verify schemas via `tool_describe`. On the local host, `http://127.0.0.1:8005`
+remains available as an immediate fallback if MCP registration stays unavailable.
+
 ## 2. Hard guardrails
 
 1. **Strictly read-only.** Never run `CREATE`, `MERGE`, `SET`, `DELETE`, or
