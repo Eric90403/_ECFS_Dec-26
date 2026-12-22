@@ -149,6 +149,10 @@ BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
 LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 
 NODE_PAT_RE = re.compile(r"\(\s*(?P<var>[A-Za-z_]\w*)?\s*:(?P<labels>[A-Za-z_]\w*(?::[A-Za-z_]\w*)*)")
+NODE_PROPMAP_RE = re.compile(
+    r"\(\s*(?P<var>[A-Za-z_]\w*)?\s*:(?P<labels>[A-Za-z_]\w*(?::[A-Za-z_]\w*)*)\s*\{(?P<props>[^}]*)\}"
+)
+MAP_KEY_RE = re.compile(r"(?:^|,)\s*(?P<prop>[A-Za-z_]\w*)\s*:")
 REL_PAT_RE = re.compile(r"\[\s*(?:[A-Za-z_]\w*)?\s*:(?P<types>[A-Za-z_]\w*(?:\|[A-Za-z_]\w*)*)")
 # Lookahead ensures overlapping hops in chained paths (a)-[:R1]->(b)-[:R2]->(c) are all validated
 DIR_EDGE_RE = re.compile(
@@ -260,7 +264,7 @@ def validate_cypher(cypher: str) -> dict[str, Any]:
                     "hint": f"Expected: {valid_str}",
                 })
 
-    # 5. Validate property names on bound node variables
+    # 5. Validate property names on bound node variables (dot-access and inline property maps)
     for m in VAR_PROP_RE.finditer(stripped):
         var, prop = m.group("var"), m.group("prop")
         if var in var_labels:
@@ -270,6 +274,21 @@ def validate_cypher(cypher: str) -> dict[str, Any]:
                     "code": "UNKNOWN_PROPERTY",
                     "message": f"Property '{var}.{prop}' is not in the schema for ':{lbl}'.",
                     "hint": _hint(prop, VALID_LABELS[lbl]),
+                })
+
+    for m in NODE_PROPMAP_RE.finditer(stripped):
+        valid_lbls = [lbl for lbl in m.group("labels").split(":") if lbl in VALID_LABELS]
+        if not valid_lbls:
+            continue
+        allowed_props: set[str] = set().union(*(VALID_LABELS[lbl] for lbl in valid_lbls))
+        label_str = ":".join(valid_lbls)
+        for km in MAP_KEY_RE.finditer(m.group("props")):
+            prop = km.group("prop")
+            if prop not in allowed_props:
+                warnings.append({
+                    "code": "UNKNOWN_PROPERTY",
+                    "message": f"Inline property ':{label_str} {{{prop}: ...}}' is not in the schema for ':{label_str}'.",
+                    "hint": _hint(prop, allowed_props),
                 })
 
     return {

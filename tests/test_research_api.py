@@ -370,3 +370,93 @@ def test_topic_census_and_anchor_offline(tmp_path):
     assert len(anc["query_hits"]) == 1
 
 
+def test_topic_census_matched_filings_total_reports_uncapped_count(tmp_path):
+    """Regression: matched_filings_total must report total matched filings before max_filings cap."""
+    fake_pts = [
+        {
+            "id": i,
+            "payload": {
+                "doc_id": f"sid_{i}",
+                "date_received": f"2025-05-{i + 1:02d}T12:00:00Z",
+                "filer": f"Filer {i}",
+                "type": "COMMENT",
+                "page": 1,
+                "text": "5G Broadcast deployment test.",
+            },
+        }
+        for i in range(5)
+    ]
+
+    def fake_q(cypher, **params):
+        if "MATCH (p:Proceeding {bureau_id:$b})" in cypher and "RETURN p.bureau_id" in cypher:
+            return [{"bureau_id": "26-263", "title": "5G Broadcast"}]
+        if "RETURN issues, count(DISTINCT p)" in cypher:
+            return [{"issues": 23, "positions": 325}]
+        return []
+
+    req = research_api.TopicCensusRequest(terms=["5G Broadcast"], max_filings=2)
+    with patch.object(research_api, "q", side_effect=fake_q), \
+         patch.object(research_api, "_qdrant_scroll_all", return_value=fake_pts), \
+         patch.object(research_api.config, "DATA_ROOT", tmp_path):
+        out = research_api.docket_topic_census("26-263", req)
+
+    assert len(out["matched_filings"]) == 2
+    assert out["matched_filings_total"] == 5
+
+
+def test_docket_filter_on_filer_and_spectrum_routes():
+    seen: list[tuple[str, dict]] = []
+
+    def fake_q(cypher, **params):
+        seen.append((cypher, params))
+        if "RETURN x.norm_key AS norm_key" in cypher:
+            return [{"norm_key": "NAB"}]
+        if "RETURN f.norm_key AS norm_key" in cypher:
+            return [{"norm_key": "NAB", "canonical_name": "NAB", "modern_name": None}]
+        if "AS predecessors" in cypher:
+            return [{"predecessors": []}]
+        if "MATCH (b:SpectrumBand {band_id:$id})" in cypher:
+            return [{"term_id": "uhf-tv-470-608", "preferred_label": "UHF TV"}]
+        if "MENTIONS_SPECTRUM_TERM" in cypher:
+            return [{
+                "submission_id": "sid1",
+                "filing_type": "COMMENT",
+                "date_received": "2025-05-01T00:00:00Z",
+                "is_staff_upload": 0,
+                "description": "",
+                "dockets": ["02-6", "26-263"],
+                "filers": ["NAB"],
+                "mention_id": "m1",
+                "source_docket": "26-263",
+                "term_id": "uhf-tv-470-608",
+                "preferred_label": "UHF TV",
+                "method": "synonym_alias",
+                "matched_text": "UHF TV",
+                "evidence_span": "UHF TV",
+                "chunk_id": 1,
+                "page": 1,
+                "confidence": 0.9,
+                "review_status": "heuristic",
+                "extractor_version": "1",
+            }]
+        return []
+
+    with patch.object(research_api, "q", side_effect=fake_q):
+        pos_out = research_api.filer_positions("NAB", docket="25-110")
+        traj_out = research_api.filer_trajectory("NAB", docket="25-110")
+        spec_out = research_api.spectrum_term_filings("uhf-tv-470-608", docket="26-263")
+
+    assert pos_out["docket"] == "25-110"
+    assert traj_out["docket"] == "25-110"
+    assert spec_out["filters"]["docket"] == "26-263"
+    assert [g["docket"] for g in spec_out["dockets"]] == ["26-263"]
+    assert any(p.get("docket") == "25-110" for _, p in seen)
+    assert any(p.get("docket") == "26-263" for _, p in seen)
+
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as exc:
+        research_api.filer_positions("NAB", docket="bad docket!")
+    assert exc.value.status_code == 400
+
+

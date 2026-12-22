@@ -21,11 +21,11 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | Filer activity, counsel, joint coalitions | Research API (`:8005`) | `GET /filer/{name}/profile` |
 | 47 CFR rule amendment chain + current text | Research API (`:8005`) | `GET /rule/{section}/history` (e.g. `73.3572`) |
 | Co-filing communities + shared counsel | Research API (`:8005`) | `GET /coalition/{seed}?community_size=40` |
-| Extracted stances, recommendations, quotes *(v2)* | Research API (`:8005`) | `GET /docket/{id}/positions`, `/filer/{name}/positions`, `/issue/{id}/landscape` |
+| Extracted stances, recommendations, quotes *(v2)* | Research API (`:8005`) | `GET /docket/{id}/positions`, `/filer/{name}/positions?docket=...`, `/issue/{id}/landscape` |
 | Curated cross-docket Topic → mapped Issues/positions *(v2)* | Research API (`:8005`) | `GET /topic/{topic_id}/positions` (e.g. `affiliate-network-relationship`, `mvpd-bargaining-leverage`; includes descendant topics & mapping rationale) |
-| Certified spectrum term → filing mention evidence *(v2)* | Research API (`:8005`) | `GET /spectrum/term/{term_id}/filings?since=YYYY-MM-DD&until=YYYY-MM-DD&include_metadata=false` (term-generic; expands descendant terms; grouped by docket with verbatim evidence; e.g. `uhf-tv-470-608`, `band-sdars-2320-2345`, `wcs-c-block-2315-2320`) |
+| Certified spectrum term → filing mention evidence *(v2)* | Research API (`:8005`) | `GET /spectrum/term/{term_id}/filings?since=YYYY-MM-DD&until=YYYY-MM-DD&docket=...&include_metadata=false` (term-generic; expands descendant terms; grouped by docket with verbatim evidence; e.g. `uhf-tv-470-608`, `band-sdars-2320-2345`, `wcs-c-block-2315-2320`) |
 | Longitudinal FCC band trajectory & § 2.106 allocations | Research API (`:8005`) | `GET /band/{band_id}/trajectory?since=2016-01-01` (e.g. `sub-1ghz`, `uhf-tv-470-608`) |
-| Longitudinal Filer stance & M&A lineage trajectory | Research API (`:8005`) | `GET /filer/{name}/trajectory` (follows `SUCCEEDED_BY` + `JOINT_MEMBER` + stance shifts) |
+| Longitudinal Filer stance & M&A lineage trajectory | Research API (`:8005`) | `GET /filer/{name}/trajectory?docket=...` (follows `SUCCEEDED_BY` + `JOINT_MEMBER` + stance shifts) |
 | One-step Graph-Enhanced Vector Search (Qdrant ↔ Neo4j) | Research API (`:8005`) | `POST /search/graphrag` (`{query, collection, top_k, rerank}`) |
 | Single-call docket topic census (Qdrant + v2 + band mentions + anchor) | Research API (`:8005`) | `POST /docket/{bureau_id}/topic-census` (`{terms, literal_checks, exclude_terms, max_filings}`) |
 | Commission anchor document (NOI/NPRM/PN) text & paragraph search | Research API (`:8005`) | `GET /docket/{bureau_id}/anchor?query=...&start_line=...&end_line=...` |

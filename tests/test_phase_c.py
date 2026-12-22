@@ -192,3 +192,17 @@ def test_radar_digest_markdown_rendering():
     assert "ECFS Active Regulatory Radar Digest" in md
     assert "**[PRIORITY/NTIA]**" in md
     assert "91 FR 76590" in md
+
+
+def test_obqc_warns_on_unknown_inline_node_properties():
+    bad = validate_cypher(
+        "MATCH (p:Proceeding {docket_number: '25-110'})<-[:FILED_IN]-(f:Filing) RETURN count(f)"
+    )
+    assert bad["valid"] is True
+    assert any(w["code"] == "UNKNOWN_PROPERTY" and "docket_number" in w["message"] for w in bad["warnings"])
+
+    good = validate_cypher(
+        "MATCH (p:Proceeding {bureau_id: '25-110'})<-[:FILED_IN]-(f:Filing {kind: 'standard'}) RETURN count(f)"
+    )
+    assert good["valid"] is True
+    assert good["warnings"] == []
