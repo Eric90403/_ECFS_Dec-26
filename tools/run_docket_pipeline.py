@@ -670,7 +670,14 @@ def stage_load_and_verify(ctx: PipelineContext) -> StageResult:
         _py("tools/extract_band_mentions.py", ctx.docket, "--load"),
         dry_run=ctx.dry_run,
     )
-    _run_cmd(_py("tools/validate_graph.py"), dry_run=ctx.dry_run)
+    # W20 compares live :Issue dockets against dockets.yaml. The newly loaded
+    # spine is already in Neo4j, but the registry flag must only persist after
+    # load + validation + live API verification all succeed; allow this docket
+    # as pending for the onboarding validation pass.
+    validate_cmd = _py("tools/validate_graph.py")
+    if ctx.enroll:
+        validate_cmd += ["--pending-v2-enriched", ctx.docket]
+    _run_cmd(validate_cmd, dry_run=ctx.dry_run)
     if ctx.dry_run:
         return StageResult(metrics={"dry_run": True})
     api_metrics = _verify_live_api(ctx)

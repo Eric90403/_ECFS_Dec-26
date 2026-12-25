@@ -7,6 +7,7 @@ Offline: reconciles against raw caches + schema only, no API calls.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -26,7 +27,18 @@ def check(name: str, ok: bool, detail: str) -> None:
     if not ok:
         FAILURES.append(name)
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--pending-v2-enriched",
+        action="append",
+        default=[],
+        metavar="DOCKET",
+        help="treat DOCKET as pending v2 enrichment for W20 (onboarding "
+             "validation before the registry flag is persisted); repeatable",
+    )
+    args = parser.parse_args(argv)
+
     # W1: Bureau layer
     nb = run("MATCH (b:Bureau) RETURN count(b) AS c")[0]["c"]
     check("W1 bureau-nodes", nb > 0, f"{nb} Bureau nodes")
@@ -236,11 +248,18 @@ def main() -> int:
         for r in run("MATCH (i:Issue) WHERE i.docket IS NOT NULL "
                      "RETURN DISTINCT i.docket AS docket")
     }
-    parity = v2_parity_mismatches(issue_dockets)
+    parity = v2_parity_mismatches(
+        issue_dockets,
+        pending_v2_enriched=args.pending_v2_enriched,
+    )
+    pending_note = (
+        f" (pending: {', '.join(sorted(set(args.pending_v2_enriched)))})"
+        if args.pending_v2_enriched else ""
+    )
     check("W20 v2-enrichment-registry-parity",
           not parity,
           "; ".join(parity) if parity else
-          f"{len(issue_dockets)} enriched dockets match dockets.yaml")
+          f"{len(issue_dockets)} enriched dockets match dockets.yaml{pending_note}")
 
     # W21: curated Topic crosswalk provenance, uniqueness, primary count (D86)
     topic_bad = run(

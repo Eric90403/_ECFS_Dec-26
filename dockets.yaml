@@ -42,11 +42,28 @@ dockets:
     daily_sync: true
     v2_enriched: true
     bureau: GN
-    title: Media Bureau Seeks Comment on Joint Petition for Rulemaking of APTS, AWARN
-      Alliance, CTA, and NAB Seeking to Authorize Permissive Use of The “Next Generation
-      TV” Broadcast Television Standard
+    title: "Media Bureau Seeks Comment on Joint Petition for Rulemaking of APTS, AWARN\
+      \ Alliance, CTA, and NAB Seeking to Authorize Permissive Use of The \u201CNext\
+      \ Generation TV\u201D Broadcast Television Standard"
   26-54:
     daily_sync: true
     v2_enriched: true
     bureau: SB
     title: Spectrum Abundance for Weird Space Stuff
+  25-180:
+    daily_sync: true
+    v2_enriched: false
+    bureau: SB
+    title: Satellite Spectrum Abundance
+  25-240:
+    daily_sync: true
+    v2_enriched: true
+    bureau: WC
+    title: Domestic Section 214 Application Filed For The Transfer Of Control of Mountain
+      Communications, LLC d/b/a Procom From Larry  J. Sisler To Declaration Networks
+      Group, Inc
+  24-240:
+    daily_sync: true
+    v2_enriched: false
+    bureau: WTB
+    title: WTB and OET Seek Comment on NextNav Petition for Rulemaking
