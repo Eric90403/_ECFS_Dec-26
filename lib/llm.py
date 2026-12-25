@@ -133,7 +133,8 @@ def _bedrock_chat(messages, *, max_tokens, temperature, timeout, attempts):
             text = "".join(block.get("text", "") for block in blocks
                            if isinstance(block, dict) and "text" in block)
             return {"content": text, "reasoning": "",
-                    "usage": response.get("usage", {})}
+                    "usage": response.get("usage", {}),
+                    "finish_reason": response.get("stopReason")}
         except urllib.error.HTTPError as exc:
             last = f"HTTP {exc.code}: {exc.read().decode(errors='replace')[:200]}"
         except Exception as exc:
@@ -193,10 +194,12 @@ def chat(messages, *, max_tokens=8192, temperature=0.0, thinking=True,
                 config.LLM_URL, data=data,
                 headers=request_headers)
             response = json.load(urllib.request.urlopen(request, timeout=timeout))
-            message = response["choices"][0]["message"]
+            choice = response["choices"][0]
+            message = choice["message"]
             return {"content": message.get("content") or "",
                     "reasoning": message.get("reasoning") or "",
-                    "usage": response.get("usage", {})}
+                    "usage": response.get("usage", {}),
+                    "finish_reason": choice.get("finish_reason")}
         except urllib.error.HTTPError as exc:
             last = f"HTTP {exc.code}: {exc.read().decode(errors='replace')[:200]}"
         except Exception as exc:
@@ -230,7 +233,12 @@ def embed(texts, *, timeout=300, attempts=6):
 
 
 def parse_json(content: str):
-    """Extract the first valid JSON value from plain, fenced, or prose text."""
+    """Extract the first valid JSON value from plain, fenced, or prose text.
+
+    Refuses to descend inside an unclosed/truncated outer JSON object or array
+    (which previously allowed raw_decode to silently return just the first
+    inner item of a length-truncated {"positions": [...]} payload).
+    """
     text = (content or "").strip()
     if text.startswith("```"):
         lines = text.splitlines()
@@ -246,9 +254,23 @@ def parse_json(content: str):
     decoder = json.JSONDecoder()
     starts = [i for i, char in enumerate(text) if char in "[{"]
     for start in starts:
+        sub = text[start:]
         try:
-            value, _ = decoder.raw_decode(text[start:])
+            value, _ = decoder.raw_decode(sub)
             return value
-        except Exception:
+        except json.JSONDecodeError as exc:
+            # If this position started a real JSON container and decoding failed
+            # at EOF / inside an unterminated structure, the payload was
+            # truncated — do NOT continue scanning into inner '{'/'[' elements.
+            tail_len = len(sub.rstrip())
+            is_truncated = (
+                "Unterminated" in exc.msg
+                or (exc.pos > 1 and exc.pos >= tail_len - 1)
+            )
+            if is_truncated:
+                raise ValueError(
+                    f"truncated JSON in content ({exc.msg} at pos {exc.pos}/{tail_len}): "
+                    f"{content[:200]!r}"
+                ) from exc
             continue
     raise ValueError(f"no JSON in content: {content[:200]!r}")

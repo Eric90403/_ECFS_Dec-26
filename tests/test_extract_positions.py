@@ -231,3 +231,71 @@ def test_extract_chunks_repair_never_drops_already_valid_positions(monkeypatch):
     }
     assert valid_issues == {"26-263:I01", "26-263:I02"}
     assert result["validation_errors"] == []
+
+
+def test_extract_json_rejects_length_truncation_and_escalates_budget(monkeypatch):
+    from tools import extract_positions as ep
+
+    calls = []
+
+    def fake_chat(messages, *, max_tokens=8192, temperature=0.0, thinking=True,
+                  reasoning_effort=None, thinking_token_budget=None, timeout=600, attempts=4):
+        calls.append({"max_tokens": max_tokens, "reasoning_effort": reasoning_effort})
+        if len(calls) == 1:
+            # Even if content contains a partial inner object, finish_reason='length' must be rejected
+            return {
+                "content": '{"positions": [{"issue_id": "24-99:I01", "stance": "support"}, {"issue_id": "24-99:I02"',
+                "reasoning": "...",
+                "finish_reason": "length",
+                "usage": {},
+            }
+        return {
+            "content": '{"positions": [{"issue_id": "24-99:I01", "stance": "support"}, {"issue_id": "24-99:I02", "stance": "oppose"}]}',
+            "reasoning": "...",
+            "finish_reason": "stop",
+            "usage": {},
+        }
+
+    monkeypatch.setattr(ep, "chat", fake_chat)
+    obj, fell_back = ep.extract_json("prompt", 32768, reasoning_effort="high")
+    assert fell_back is False
+    assert len(obj["positions"]) == 2
+    assert calls == [
+        {"max_tokens": 32768, "reasoning_effort": "high"},
+        {"max_tokens": 65536, "reasoning_effort": "high"},
+    ]
+
+
+def test_extract_json_falls_back_to_low_after_double_length_truncation(monkeypatch):
+    from tools import extract_positions as ep
+
+    calls = []
+
+    def fake_chat(messages, *, max_tokens=8192, temperature=0.0, thinking=True,
+                  reasoning_effort=None, thinking_token_budget=None, timeout=600, attempts=4):
+        calls.append({"max_tokens": max_tokens, "reasoning_effort": reasoning_effort})
+        if len(calls) <= 2:
+            return {"content": "", "reasoning": "...", "finish_reason": "length", "usage": {}}
+        return {"content": '{"positions": []}', "reasoning": "...", "finish_reason": "stop", "usage": {}}
+
+    monkeypatch.setattr(ep, "chat", fake_chat)
+    obj, fell_back = ep.extract_json("prompt", 65536, reasoning_effort="high")
+    assert fell_back is True
+    assert obj == {"positions": []}
+    assert calls == [
+        {"max_tokens": 65536, "reasoning_effort": "high"},
+        {"max_tokens": 131072, "reasoning_effort": "high"},
+        {"max_tokens": 131072, "reasoning_effort": "low"},
+    ]
+
+
+def test_extract_json_raises_when_fallback_also_truncated(monkeypatch):
+    import pytest
+    from tools import extract_positions as ep
+
+    monkeypatch.setattr(
+        ep, "chat",
+        lambda *a, **kw: {"content": '{"positions": []}', "reasoning": "", "finish_reason": "length", "usage": {}},
+    )
+    with pytest.raises(ValueError, match="truncated completion"):
+        ep.extract_json("prompt", 65536, reasoning_effort="high")

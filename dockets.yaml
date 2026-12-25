@@ -64,6 +64,17 @@ dockets:
       Group, Inc
   24-240:
     daily_sync: true
-    v2_enriched: false
+    v2_enriched: true
     bureau: WTB
     title: WTB and OET Seek Comment on NextNav Petition for Rulemaking
+  24-99:
+    daily_sync: true
+    v2_enriched: true
+    bureau: WTB
+    title: WTB Announces Comment Dates for 900 MHz Band Rulemaking Petition
+  17-200:
+    daily_sync: true
+    v2_enriched: true
+    bureau: WTB
+    title: Review of the Commission's Rules Governing the 896-901/935-940 MHz Band
+      et al

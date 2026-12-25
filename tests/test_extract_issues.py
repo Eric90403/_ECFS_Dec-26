@@ -311,3 +311,60 @@ def test_prompts_enforce_single_polarity_framing():
     for prompt in (extract_issues.COMPOSITE_PROMPT, extract_issues.REDUCE_PROMPT):
         assert "Single-polarity framing" in prompt
         assert "(support = ...; oppose = ...)" in prompt
+
+
+def test_truncated_reasoning_retries_with_expanded_budget(monkeypatch):
+    calls = []
+
+    def fake_chat(messages, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return {
+                "content": "",
+                "reasoning": "long reasoning consumed the entire budget",
+                "usage": {"completion_tokens_details": {"reasoning_tokens": 16384}},
+                "finish_reason": "length",
+            }
+        return {
+            "content": json.dumps({"issues": []}),
+            "reasoning": "done",
+            "usage": {},
+            "finish_reason": "stop",
+        }
+
+    monkeypatch.setattr(extract_issues, "chat", fake_chat)
+    parsed, response = extract_issues._call_llm_with_fallback("prompt", 16384, "high")
+    assert parsed == {"issues": []}
+    assert response["finish_reason"] == "stop"
+    assert len(calls) == 2
+    assert calls[0]["max_tokens"] == 16384
+    assert calls[1]["max_tokens"] == 32768
+    assert calls[1]["reasoning_effort"] == "high"
+    assert calls[1]["thinking"] is True
+
+
+def test_truncated_reasoning_failure_reports_diagnostics(monkeypatch):
+    def fake_chat(messages, **kwargs):
+        return {
+            "content": "",
+            "reasoning": "still thinking",
+            "usage": {"completion_tokens_details": {"reasoning_tokens": 32768}},
+            "finish_reason": "length",
+        }
+
+    monkeypatch.setattr(extract_issues, "chat", fake_chat)
+    try:
+        extract_issues._call_llm_with_fallback("prompt", 1000, "high")
+        raise AssertionError("expected ValueError")
+    except ValueError as exc:
+        message = str(exc)
+    assert "finish_reason='length'" in message
+    assert "reasoning_tokens=32768" in message
+    assert "max_tokens=4000" in message
+    assert message.count("max_tokens=") == 2
+    assert "fallback" in message
+
+
+def test_issue_extraction_default_max_tokens_covers_reasoning():
+    args = extract_issues.parse_args(["25-180"])
+    assert args.max_tokens == 32768

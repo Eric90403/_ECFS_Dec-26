@@ -237,29 +237,53 @@ def manifest_sids(path):
     return sorted({str(row["sid"]) for row in load_ok_manifest_rows(path)})
 
 
+def _parse_complete_json(response: dict):
+    """Parse JSON from a chat() response, rejecting length-truncated outputs."""
+    if response.get("finish_reason") == "length":
+        raise ValueError("truncated completion (finish_reason='length')")
+    return parse_json(response.get("content") or "")
+
+
 def extract_json(prompt, max_tokens, *, system=None, reasoning_effort=None):
-    """Extraction with parse-failure fallback (D64). Default is no-thinking
-    (the thinking path under-extracts on selection). With
-    `reasoning_effort` (e.g. "low") the primary call thinks at bounded
-    effort and the fallback disables thinking. Returns (obj, fell_back)."""
+    """Extraction with truncation-aware budget escalation + parse fallback.
+
+    Never accepts a finish_reason='length' response (which would silently drop
+    tail positions). On length truncation, retries once at double the token
+    budget (up to 131,072) at the same reasoning effort before stepping down
+    reasoning effort on the fallback call. Returns (obj, fell_back).
+    """
     system = system or "You extract structured regulatory positions."
     messages = [
         {"role": "system", "content": system},
         {"role": "user", "content": prompt}]
     effort = (None if not reasoning_effort or
               str(reasoning_effort).lower() in {"off", "none", "false", "0"}
-              else reasoning_effort)
+              else str(reasoning_effort).lower())
     primary_thinking = effort is not None
-    response = chat(messages, max_tokens=max_tokens,
-                    thinking=primary_thinking,
-                    reasoning_effort=effort)
-    try:
-        return parse_json(response["content"]), False
-    except Exception:
-        pass
-    response = chat(messages, max_tokens=max_tokens,
-                    thinking=not primary_thinking)
-    return parse_json(response["content"]), True
+    token_budget = max_tokens
+
+    for attempt in range(2):
+        response = chat(messages, max_tokens=token_budget,
+                        thinking=primary_thinking,
+                        reasoning_effort=effort)
+        try:
+            return _parse_complete_json(response), False
+        except Exception:
+            if response.get("finish_reason") == "length" and attempt == 0:
+                next_budget = min(token_budget * 2, 131_072)
+                if next_budget > token_budget:
+                    token_budget = next_budget
+                    continue
+            break
+
+    # Fallback: step down effort explicitly ("low" if primary was high/max/xhigh;
+    # otherwise toggle thinking) with at least the expanded token budget.
+    fallback_effort = "low" if effort in {"high", "max", "xhigh", "medium"} else None
+    fallback_budget = max(token_budget, 65_536) if response.get("finish_reason") == "length" else token_budget
+    response = chat(messages, max_tokens=fallback_budget,
+                    thinking=(fallback_effort is not None) if fallback_effort else (not primary_thinking),
+                    reasoning_effort=fallback_effort)
+    return _parse_complete_json(response), True
 
 
 def parse_args(argv=None):
@@ -273,7 +297,7 @@ def parse_args(argv=None):
                         help="JSON {sids:[...]} or newline list of sids to "
                              "process (instead of the full manifest)")
     parser.add_argument("--fresh", action="store_true")
-    parser.add_argument("--max-tokens", type=int, default=32768)
+    parser.add_argument("--max-tokens", type=int, default=65536)
     parser.add_argument("--reasoning-effort", default="high",
                         help="default high; allowed low/high/max; "
                              "'off'/'none' for the no-thinking path")
