@@ -119,6 +119,66 @@ def test_extraction_quality_guard_tracks_filing_and_position_rates(tmp_path):
     rdp.check_extraction_quality(stats, max_pos_error_rate=0.10, allow_high_errors=True)
 
 
+def test_stage_load_and_verify_marks_v2_registry_only_after_validation_and_api(
+        tmp_path, monkeypatch):
+    events = []
+    state = PipelineState.load("25-240", path=tmp_path / "state.json")
+    ctx = rdp.PipelineContext(
+        docket="25-240", state=state, enroll=True, skip_backup=True,
+    )
+    monkeypatch.setattr(
+        rdp, "_run_cmd",
+        lambda cmd, dry_run=False: events.append(("cmd", " ".join(map(str, cmd)))),
+    )
+    monkeypatch.setattr(
+        rdp, "mark_docket_v2_enriched",
+        lambda docket: events.append(("mark", docket)),
+    )
+
+    def fake_api(ctx):
+        events.append(("api", ctx.docket))
+        return {"dossier_ok": True}
+
+    monkeypatch.setattr(rdp, "_verify_live_api", fake_api)
+
+    result = rdp.stage_load_and_verify(ctx)
+    assert result.metrics["dossier_ok"] is True
+    validate_idx = next(
+        i for i, (kind, cmd) in enumerate(events)
+        if kind == "cmd" and "tools/validate_graph.py" in cmd
+    )
+    validate_cmd = events[validate_idx][1]
+    assert "--pending-v2-enriched 25-240" in validate_cmd
+    api_idx = events.index(("api", "25-240"))
+    mark_idx = events.index(("mark", "25-240"))
+    assert validate_idx < api_idx < mark_idx
+
+
+def test_stage_load_and_verify_does_not_mark_v2_when_api_verification_fails(
+        tmp_path, monkeypatch):
+    events = []
+    state = PipelineState.load("25-240", path=tmp_path / "state.json")
+    ctx = rdp.PipelineContext(
+        docket="25-240", state=state, enroll=True, skip_backup=True,
+    )
+    monkeypatch.setattr(
+        rdp, "_run_cmd",
+        lambda cmd, dry_run=False: events.append(("cmd", " ".join(map(str, cmd)))),
+    )
+    monkeypatch.setattr(
+        rdp, "mark_docket_v2_enriched",
+        lambda docket: events.append(("mark", docket)),
+    )
+
+    def failing_api(ctx):
+        raise RuntimeError("api unavailable")
+
+    monkeypatch.setattr(rdp, "_verify_live_api", failing_api)
+    with pytest.raises(RuntimeError, match="api unavailable"):
+        rdp.stage_load_and_verify(ctx)
+    assert not [e for e in events if e[0] == "mark"]
+
+
 def test_auto_flag_runs_new_docket_end_to_end_without_human_pauses(tmp_path, monkeypatch):
     calls = []
     seen_skip_pilot = []

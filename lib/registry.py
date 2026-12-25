@@ -30,14 +30,17 @@ def v2_enriched_dockets(registry_path: Path | None = None) -> set[str]:
 def v2_parity_mismatches(
     issue_dockets: set[str],
     registry_path: Path | None = None,
+    *,
+    pending_v2_enriched: set[str] | list[str] | None = None,
 ) -> list[str]:
     marked = v2_enriched_dockets(registry_path)
+    pending = {str(d) for d in (pending_v2_enriched or ())}
     mismatches = [
         f"{d}: v2_enriched=true but no Issue nodes"
         for d in sorted(marked - issue_dockets)
     ]
     mismatches.extend(
         f"{d}: has Issue nodes but v2_enriched!=true"
-        for d in sorted(issue_dockets - marked)
+        for d in sorted(issue_dockets - marked - pending)
     )
     return mismatches
