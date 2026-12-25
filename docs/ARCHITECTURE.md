@@ -181,9 +181,11 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
   default onboarding exits `10` (`EXIT_WAITING_GATE`) at `issue_spine`
   (required) and `pilot_eval` (skippable via `--skip-pilot`). Passing `--auto`
   auto-approves `issue_spine` and skips `pilot_extract` to run Stages 0–8 in a
-  single zero-pause invocation (while keeping all quality, backup, `20/20`
-  graph-invariant, and `:8005` checks active, and marking `v2_enriched: true`
-  in `dockets.yaml` when `--enroll` is set). If issue-spine extraction was
+  single zero-pause invocation (while keeping all quality, backup, `23/23`
+  graph-invariant, and `:8005` checks active, passing `--pending-v2-enriched`
+  during W20 validation, restoring curated `MAPS_TO_TOPIC` edges via
+  `load/load_topics.py` after `--replace-docket`, and marking `v2_enriched: true`
+  in `dockets.yaml` only after all checks pass). If issue-spine extraction was
   truncated or covered <100% of the anchor (`issues_meta.json`), `--auto`
   approval is revoked and the stage pauses at the `issue_spine` gate. Once
   onboarded, `--incremental` re-runs delta ingestion, `--reuse-vectors` Qdrant
@@ -197,24 +199,40 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
   issue-count target. `--no-chunk` refuses silent truncation unless
   `--allow-truncation` is passed. Audits land in `issues_meta.json` and
   `issue_candidates_map.json`.
+- **Truncation hardening & window-level audits (`lib/llm.py`, `tools/extract_positions.py`, `tools/extract_issues.py`, `tools/run_docket_pipeline.py`):**
+  `chat()` returns `finish_reason`; `parse_json()` refuses to descend inside
+  unclosed/truncated outer JSON objects so length-truncated arrays can never
+  silently degrade to a single inner position. Both extractors reject
+  `finish_reason="length"` and auto-escalate token budgets up to `131,072`
+  (defaults `--max-tokens 65536`, `--reasoning-effort high` for positions)
+  before stepping down reasoning effort on fallback. `audit_extractions()`
+  inspects window subfiles (`*/w*.json`) as well as top-level `<sid>.json`,
+  failing the quality gate if `window_parse_errors > 0`.
+- **Bulk re-enrichment & surgical healing (`tools/reenrich_dockets.py`, `tools/heal_truncated_windows.py`):**
+  resumable tools supporting OpenRouter (`mistralai/mistral-5-nano`, key read
+  at runtime from `pass show openrouter/hermes`, scoped to child processes so
+  `.env` stays on local `:8011`) or `--backend local`. Both archive prior
+  extractions before re-running, retry parse errors at filing/window granularity,
+  canonicalize with `--fresh`, restore `MAPS_TO_TOPIC`, and run `validate_graph.py`.
 - **LLM client (`lib/llm.py`):** default `LLM_MODEL` is
-  `nemochonk-nano-95b` on GPU host `:8011` (1M ctx; Mistral tokenizer rejects
-  `chat_template_kwargs`; `reasoning_effort` supports `low`/`high`/`max`);
-  a process-wide startup ramp staggers the first `ECFS_LLM_RAMP_CALLS=8` calls by
-  `ECFS_LLM_RAMP_INTERVAL=1.0` seconds to warm vLLM prefix cache.
+  `nemochonk-nano-95b` on GPU host `:8011` (vLLM TP2, 1M ctx, `--max-num-seqs 48`,
+  MTP×3; Mistral tokenizer rejects `chat_template_kwargs`; `reasoning_effort`
+  supports `low`/`high`/`max`); a process-wide startup ramp staggers the first
+  `ECFS_LLM_RAMP_CALLS=8` calls by `ECFS_LLM_RAMP_INTERVAL=1.0` seconds to warm
+  vLLM prefix cache.
 - **Embeddings (`:8003`):** GPU host `stella_server.py` requires bidirectional
   `Qwen2Model` attention (patched 2026-12-14; `docs/embedding.md` §3B). All
-  `*_trx` collections are rebuilt in that bidirectional vector space.
+  `*_trx` collections are built in that bidirectional vector space.
 
-## Test + validation gates (D48, D53, D73–D83)
+## Test + validation gates (D48, D53, D73–D90)
 
 - `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py --ignore=tests/test_mcp_service.py` —
-  322 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
+  343 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
   `is_commission_document`, `identity_key`, Research API Cypher/GDS contracts,
   MCP sidecar auth/rate-limit/truncation/CLI tests, OBQC validator, taxonomy & § 2.106 parsers, Brave/Wikipedia/Firecrawl
   guardrails, lossless ER merge, multi-attachment salvage, composite anchor
   discovery, stratified pilot sampling, map-reduce issue extraction, LLM startup
-  ramp, and pipeline orchestrator). Fast (~5s).
+  ramp & truncation guards, and pipeline orchestrator). Fast (~5s).
 - `venv/bin/python -m pytest tests/test_service.py tests/test_mcp_service.py -q` — 10 live Research API
   smoke tests against `:8005` + 2 live Streamable HTTP MCP smoke tests against `:8006`.
 - `venv/bin/python tools/validate_graph.py` — 23 graph invariants (W1–W3,

@@ -17,15 +17,15 @@ This repo automates that work in **three layers**:
    - Automatically pulls standard party filings from ECFS (stripping out mass form-letter Express spam completely), plus official Federal Register notices, eCFR rule text, and the FCC's own U.S. Table of Frequency Allocations (§ 2.106).
    - Cleans up messy filer and law-firm names without erasing the original ECFS text, tracks joint industry coalitions separately from solo filings, and maps corporate mergers and rebrands with effective dates (e.g., Sprint → T-Mobile, Tribune → Nexstar, DISH → EchoStar) so you can see both historical and combined footprints.
    - Maps Federal Register labels ("Proposed Rule", "Final Rule") into real FCC vocabulary (`NPRM`, `FNPRM`, `NOI`, `R&O`, `Public Notice`).
-   - Currently tracks **20,508 proceedings**, **75,448 standard filings**, **33,305 filers**, **21,586 official documents**, and **1,039 § 2.106 spectrum allocation slices**.
+   - Currently tracks **20,514 proceedings**, **76,361 standard filings**, **33,711 filers**, **21,637 official documents**, and **1,039 § 2.106 spectrum allocation slices**.
 
 2. **Concept Search Over Filing Text (Layer 2 — Semantic Retrieval)**
    - Splits filing PDFs and Word docs (including scanned PDFs rescued via OCR) into page-numbered passages and indexes them by meaning — so you can search for ideas like *"non-terrestrial satellite sharing below 1 GHz"* rather than guessing exact keywords.
 
 3. **Issue-by-Issue Stance & Quote Tracking (Layer 3 — Deep Analysis on Priority Dockets)**
    - Reads the FCC's anchor document (the NOI, NPRM, or Petition + Public Notice) to build a structured list of every policy question the Commission asked.
-   - Uses an AI pipeline to read every party filing on those dockets and extract each filer's **stance** (support, oppose, conditional, mixed), **specific remedy requested**, and **supporting arguments** — with a strict rule that every claim must carry a **verbatim quote, exact filing ID, and page number** (no unsupported AI summaries).
-   - Currently deeply analyzed across **9 priority dockets** — including 5G Broadcast / LPTV (`26-263`, `25-168`), NextGen TV / ATSC 3.0 (`16-142`), Quadrennial Review (`22-459`), Nexstar/TEGNA (`25-331`), Network–Affiliate dynamics (`25-322`), PNT (`25-110`), Space Modernization (`25-306`), and 2.3 GHz / Weird Space Stuff (`26-54`) — producing **252 issues, 42,373 stances, and 83,233 page-cited quotes**.
+   - Uses an AI pipeline (Mistral 5 Nano, with strict truncation & verbatim-quote validation) to read every party filing on those dockets and extract each filer's **stance** (support, oppose, conditional, mixed), **specific remedy requested**, and **supporting arguments** — with a strict rule that every claim must carry a **verbatim quote, exact filing ID, and page number** (no unsupported AI summaries).
+   - Currently deeply analyzed across **13 priority dockets** — including 5G Broadcast / LPTV (`26-263`, `25-168`), NextGen TV / ATSC 3.0 (`16-142`), Quadrennial Review (`22-459`), Nexstar/TEGNA (`25-331`), Network–Affiliate dynamics (`25-322`), PNT (`25-110`), NextNav Lower 900 MHz (`24-240`), 900 MHz Broadband (`24-99`, `17-200`), Space Modernization (`25-306`), 2.3 GHz / Weird Space Stuff (`26-54`), and Mountain Communications § 214 (`25-240`) — producing **455 issues, 17,446 stances, 37,458 page-cited quotes, and 11,338 canonical recommendations**.
 
 **What does it actually produce?**
 - **Automated daily radar digests** watching priority dockets for new filings, stance shifts, coalition changes, and FCC actions.
@@ -86,8 +86,8 @@ loader is idempotent (`MERGE`), and failures are loud.
 | `taxonomy/` | Human- & Hermes-governed certified YAML vocabularies + `REVIEW_PROTOCOL.md` |
 | `fetch/` | Resumable ECFS/FR/eCFR workers (incl. `fetch_ecfr_allocations.py`) + `etl_daily.sh` / `etl_weekly.sh` |
 | `load/` | Idempotent Neo4j loaders (incl. `load_taxonomy.py`, `load_topics.py`, `load_band_mentions.py`, `load_lineage.py`, `load_agency_signals.py`, `load_enrichment.py`) + read-only FastAPI `research_api.py` (`:8005`) + Streamable HTTP MCP sidecar `mcp_server.py` (`:8006`) + `backup_db.sh` |
-| `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), MCP token CLI (`mcp_tokens.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
-| `tests/` | Automated test suite (`322` offline unit/regression tests + live `:8005` Research API, `:8006` MCP, & loader suites) |
+| `tools/` | End-to-end orchestrator (`run_docket_pipeline.py`), bulk re-enrichment (`reenrich_dockets.py`) & truncation healer (`heal_truncated_windows.py`), validation (`validate_graph.py`), § 2.106 DOCX parser (`parse_allocation_docs.py`), radar digest (`radar_digest.py`), MCP token CLI (`mcp_tokens.py`), salvage (`ocr_salvage.py`, `docx_salvage.py`), pilot sampler (`select_pilot_sids.py`), ER/identity, and v2 chunk/index/extract/eval tooling |
+| `tests/` | Automated test suite (`343` offline unit/regression tests + live `:8005` Research API, `:8006` MCP, & loader suites) |
 | `/mnt/data/_ECFS_/` | Separate data volume (`ECFS_DATA_ROOT`): `raw/` (append-only, incl. `allocations/` & `ecfr_allocations/`), `chunks/`, `neo4j/`, `backups/`, `logs/`, `enrichment/`, `identity/`, `gold/` |
 
 ## Services & schedules
@@ -128,12 +128,15 @@ venv/bin/python tools/run_docket_pipeline.py <docket> --enroll --auto
 # Autonomous delta sync for already-onboarded dockets (ECFS monitor)
 venv/bin/python tools/run_docket_pipeline.py <docket> --incremental
 
+# Re-enrich existing dockets (OpenRouter mistralai/mistral-5-nano default, or --backend local for :8011 vLLM)
+./tools/reenrich_dockets.py --dockets <docket>
+
 # Refresh live node/edge counts in docs/DATA_MODEL.md
 venv/bin/python tools/sync_doc_counts.py
 ```
 
 Secrets (`NEO4J_PASSWORD`, `ECFS_API_KEY`, `BEDROCK_API_KEY`, plus lazy-resolved
-`brave_api` and `firecrawl`) live in `pass` (`lib/secrets.py` / `lib/brave_search.py`),
+`brave_api`, `firecrawl`, and `openrouter/hermes`) live in `pass` (`lib/secrets.py` / `lib/brave_search.py`),
 never in `.env`. Before modifying any ECFS fetcher, read `NOTES.md` D1, D5, D25,
 and D26 (Akamai headers, date-filter syntax, pacing, and watermark walk).
 

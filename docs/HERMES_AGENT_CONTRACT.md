@@ -1,10 +1,8 @@
 # Hermes Research Agent Contract
 
-Status: **active** (v1.4 — updated after D78 Brave/Firecrawl guardrails, D79
-full `25-110` standard-filing V2 enrichment, D80 composite Petition+PN
-`:Issue` provenance `source_doc` / `anchor_ref` + `run_docket_pipeline.py`,
-D82 `25-306` + map-reduce issue spine, and D83 `25-322` + bidirectional
-Stella re-index).
+Status: **active** (v1.5 — updated 2026-12-25 after full 13-docket Mistral 5 Nano
+migration & truncation hardening, `24-240`/`24-99`/`17-200`/`25-240` onboarding,
+Topic crosswalk & spectrum mention evidence D85–D89, and `:8006` MCP sidecar D90).
 
 This document is the read-only consumption contract for Hermes research agents
 and automated daily cron reports querying the ECFS warehouse. For schema and
@@ -31,7 +29,7 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | Commission anchor document (NOI/NPRM/PN) text & paragraph search | Research API (`:8005`) | `GET /docket/{bureau_id}/anchor?query=...&start_line=...&end_line=...` |
 | Ontology pre-check for ad-hoc read-only Cypher (OBQC) | Research API (`:8005`) | `POST /cypher/validate` (`{cypher}`) — always run before custom Cypher |
 | Active Regulatory-Radar daily/periodic digest | CLI (`P3.2`) | `venv/bin/python tools/radar_digest.py --days 7` |
-| Full-text / technical concept search (direct) | Qdrant (`:6333`) | `*_trx` collections (`fcc_docs_trx`, `fcc_25_110_trx`, `fcc_26_263_trx`, `fcc_25_168_trx`, `fcc_25_306_trx`, `fcc_25_322_trx`) + GPU host reranker (`:8004`) |
+| Full-text / technical concept search (direct) | Qdrant (`:6333`) | 15 active `*_trx` collections (`fcc_docs_trx` + 13 V2-enriched dockets + `fcc_25_180_trx`; see `ecfs://dockets` for exact names) + GPU host reranker (`:8004`) |
 | Custom relational questions | Neo4j (`bolt://127.0.0.1:7687`) | Read-only sessions; validate via `/cypher/validate` first; start from `queries/*.cypher` |
 
 Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
@@ -70,36 +68,23 @@ remains available as an immediate fallback if MCP registration stays unavailable
 
 ## 3. Data coverage & known caveats
 
-- **Curated Topic crosswalk (D86, 2026-12-19):** certified `policy_topics` vocabulary (4 topics under `video-market-structure`) and curated `MAPS_TO_TOPIC` edges (`match`, `primary`, `confidence`, `rationale`, `method='curated'`, `review_status='certified'`, reviewer/date/version) cover a priority-docket pilot (5 issues: `25-331:I07`, `25-168:I14`, `25-322:I02/I04/I11`); 247 of 252 pooled Issues remain explicitly unmapped. Use `GET /topic/{topic_id}/positions`; local `Issue` nodes remain docket-scoped evidence anchors and are never merged/deleted.
-- **V2 enrichment live for 9 dockets (D85 registry parity, 2026-12-19):** `16-142`, `22-459`, `25-110`, `25-168`, `25-306`, `25-322`, `25-331`, `26-263`, `26-54` — **252** Issues, **42,373** Positions, **83,233** Arguments, **9,777** Recommendations. Detailed per-docket onboarding notes below cover the original five; `docs/DATA_MODEL.md` holds the live counts snapshot and `dockets.yaml` mirrors the enriched set (`W20`).
-  - **`25-110` (*PNT*):** **38** Issues, **3,825** Positions, **9,077**
-    verbatim-quoted Arguments, and **1,698** canonical Recommendations across
-    **265/269** standard party filings (Qdrant `fcc_25_110_trx` = `7,875` points).
-  - **`26-263` (*5G Broadcast Television*, XGN/Tyche Petition + `DA-26-1000`):**
-    **23** Issues (`source_doc` + `anchor_ref` provenance), **325** Positions
-    (`99.4%` valid), **608** Arguments, and **132** Recommendations across
-    **29/29** party filings (Qdrant `fcc_26_263_trx` = `473` points).
-  - **`25-168` (*5G Broadcast for LPTV*, HC2 Petition + `DA-25-382`):**
-    **24** Issues, **365** Positions (`99.2%` valid), **685** Arguments, and
-    **126** Recommendations across **50/50** party filings (`3` OCR + `2` DOCX
-    salvaged; Qdrant `fcc_25_168_trx` = `713` points).
-  - **`25-306` (*Space Modernization*, `FCC-25-69` NPRM):** **35** map-reduce
-    Issues, **1,894** Positions (`95.3%` valid), **5,753** Arguments, and
-    **1,463** Recommendations across **252/252** party filings (Qdrant
-    `fcc_25_306_trx` = `8,437` points).
-  - **`25-322` (*Network/Affiliate Public Notice*, `DA-25-961`):** **23**
-    Issues, **471** Positions (`95.3%` valid), **1,226** Arguments, and **296**
-    Recommendations across **42/42** party filings (Qdrant `fcc_25_322_trx` =
-    `972` points).
-  - Cross-docket `/filer/{name}/trajectory` rollups span all onboarded
-    proceedings (`HC2` `113` pos, `XGN GLOBAL` `112` pos, `NAB` `110` pos,
-    `Sinclair` `49` pos, `LPTVBA` `48` pos, `One Ministries` `42` pos, `5GBC`
-    `38` pos). Other dockets return empty on v2 endpoints until onboarded via
-    `tools/run_docket_pipeline.py`.
-  - **Retrieval vector space:** all `*_trx` collections were re-embedded on
-    2026-12-14 after the GPU host `stella_server.py` bidirectional-attention fix
-    (see `docs/embedding.md` §3B) — dense retrieval and `/search/graphrag`
-    depend on that fixed server.
+- **Curated Topic crosswalk (D86):** certified `policy_topics` vocabulary (4 topics under `video-market-structure`) and curated `MAPS_TO_TOPIC` edges (`match`, `primary`, `confidence`, `rationale`, `method='curated'`, `review_status='certified'`, reviewer/date/version) cover a priority-docket pilot (5 issues: `25-331:I07`, `25-168:I14`, `25-322:I02/I04/I11`); 450 of 455 pooled Issues remain explicitly unmapped. Use `GET /topic/{topic_id}/positions`; local `Issue` nodes remain docket-scoped evidence anchors and are never merged/deleted.
+- **V2 enrichment live for 13 dockets (100% Mistral 5 Nano, verified 2026-12-25):** `16-142`, `17-200`, `22-459`, `24-99`, `24-240`, `25-110`, `25-168`, `25-240`, `25-306`, `25-322`, `25-331`, `26-54`, `26-263` — **455** Issues, **17,446** Positions, **37,458** verbatim-quoted Arguments, **11,338** canonical Recommendations (`dockets.yaml` mirrors the enriched set, pinned by `W20`; see `docs/DATA_MODEL.md` for live counts):
+  - `16-142` (*NextGen TV / ATSC 3.0*): 42 Issues · 4,822 Positions · 9,632 Arguments · 3,129 Recs (`fcc_16_142_trx`: 265,655 pts)
+  - `25-110` (*PNT*): 38 Issues · 3,394 Positions · 6,525 Arguments · 1,804 Recs (`fcc_25_110_trx`: 7,875 pts)
+  - `17-200` (*896–901/935–940 MHz Band*): 65 Issues · 1,964 Positions · 3,881 Arguments · 1,348 Recs (`fcc_17_200_trx`: 8,918 pts)
+  - `24-240` (*NextNav Lower 900 MHz Petition*): 25 Issues · 1,800 Positions · 4,326 Arguments · 1,133 Recs (`fcc_24_240_trx`: 10,727 pts)
+  - `25-306` (*Space Modernization*): 35 Issues · 1,783 Positions · 4,303 Arguments · 1,517 Recs (`fcc_25_306_trx`: 8,437 pts)
+  - `22-459` (*2022 Quadrennial Review*): 24 Issues · 1,111 Positions · 3,748 Arguments · 731 Recs (`fcc_22_459_trx`: 12,103 pts)
+  - `24-99` (*900 MHz Band Broadband*): 104 Issues · 754 Positions · 1,139 Arguments · 540 Recs (`fcc_24_99_trx`: 2,050 pts)
+  - `25-331` (*Nexstar/TEGNA Transfer*): 26 Issues · 484 Positions · 1,556 Arguments · 281 Recs (`fcc_25_331_trx`: 3,954 pts)
+  - `26-54` (*Weird Space Stuff / 2.3 GHz*): 17 Issues · 379 Positions · 863 Arguments · 321 Recs (`fcc_26_54_trx`: 2,933 pts)
+  - `25-322` (*Network/Affiliate PN*): 23 Issues · 360 Positions · 671 Arguments · 226 Recs (`fcc_25_322_trx`: 972 pts)
+  - `25-168` (*5G Broadcast for LPTV*): 24 Issues · 341 Positions · 441 Arguments · 147 Recs (`fcc_25_168_trx`: 713 pts)
+  - `26-263` (*5G Broadcast Television*): 23 Issues · 245 Positions · 364 Arguments · 157 Recs (`fcc_26_263_trx`: 473 pts)
+  - `25-240` (*Mountain Comms § 214*): 9 Issues · 9 Positions · 9 Arguments · 4 Recs (`fcc_25_240_trx`: 63 pts)
+  - Other dockets return empty on v2 endpoints until onboarded via `tools/run_docket_pipeline.py`.
+  - **Retrieval vector space:** all `*_trx` collections are embedded in the GPU host `stella_server.py` bidirectional-attention space (patched 2026-12-14; see `docs/embedding.md` §3B) — dense retrieval and `/search/graphrag` depend on that fixed server.
 - **Law-firm identity cleaned (P1.1/P1.2):** Blank/junk law-firm noise removed
   (W12), dotted legal suffixes + `PLLC` folded, and 73 verified duplicate/M&A
   firms merged into modern successors (e.g. Dow Lohnes → Cooley LLP), with
@@ -124,9 +109,9 @@ remains available as an immediate fallback if MCP registration stays unavailable
   `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,318` `TOUCHES_BAND` and
   `733` `SIGNALS_PHILOSOPHY` edges carrying verbatim `evidence_span` and
   explicit `review_status` (`certified` vs. `heuristic`).
-- **Filing spectrum mention evidence (D88/D89):** `47,830`
-  `(:Filing)-[:MENTIONS_SPECTRUM_TERM]->(:SpectrumBand)` edges over 1,617
-  filings in all 9 processed dockets (deterministic certified matcher over
+- **Filing spectrum mention evidence (D88/D89):** `64,240`
+  `(:Filing)-[:MENTIONS_SPECTRUM_TERM]->(:SpectrumBand)` edges over 2,249
+  filings across 12 processed dockets (deterministic certified matcher over
   chunks; `numeric_range` / `channel_alias` / `synonym_alias`). Edges carry
   `matched_text`, verbatim `evidence_span`, `chunk_id`, `page`, `confidence`,
   `review_status='heuristic'`, `extractor_version`, and `docket`; the separate

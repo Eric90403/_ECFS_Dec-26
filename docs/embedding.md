@@ -64,19 +64,14 @@ measured a large offset (roughly 0.60-0.92 over its sample), so this is a
 real index/query compatibility boundary, not a rounding difference.
 
   - Index and query an existing collection through the SAME endpoint family.
-  - Active production collections (migrated 2026-12-05 to the GPU host path,
-    expanded 2026-12-13; all rebuilt in bidirectional vector space 2026-12-14):
+  - Active production collections (bidirectional GPU-host Stella vector space;
+    15 `_trx` collections totaling 330,419 points as of 2026-12-25):
     * fcc_docs_trx (3,230 points — FCC orders/notices)
-    * fcc_25_110_trx (7,875 points as of D79 across 269 WT 25-110 PNT party
-      filings; was 8,879 pre-paragraph)
-    * fcc_26_263_trx (473 points as of D80 across 29 MB 26-263 5G Broadcast TV
-      party filings)
-    * fcc_25_168_trx (713 points as of D80/D81 across 50 MB 25-168 HC2 5G
-      Broadcast LPTV party filings, incl. 3 OCR + 2 DOCX salvaged filings)
-    * fcc_25_306_trx (8,437 points as of 2026-12-14 across 252 SB 25-306 Space
-      Modernization party filings)
-    * fcc_25_322_trx (972 points as of 2026-12-14/15 across 42 MB 25-322
-      network/affiliate party filings)
+    * fcc_16_142_trx (265,655) · fcc_22_459_trx (12,103) · fcc_24_240_trx (10,727)
+    * fcc_17_200_trx (8,918)   · fcc_25_306_trx (8,437)  · fcc_25_110_trx (7,875)
+    * fcc_25_331_trx (3,954)   · fcc_26_54_trx (2,933)   · fcc_25_180_trx (2,316)
+    * fcc_24_99_trx (2,050)    · fcc_25_322_trx (972)    · fcc_25_168_trx (713)
+    * fcc_26_263_trx (473)     · fcc_25_240_trx (63)
     Project defaults point at the local GPU embedder/reranker endpoints
     (override via `ECFS_EMBED_URL` / `ECFS_RERANK_URL`), docket
     collection names get the _trx suffix (ECFS_COLLECTION_SUFFIX overrides it),
@@ -235,7 +230,7 @@ Notes:
   - Each (query, document) pair is truncated to 512 tokens.
   - GPU reranking measured from the client host: 50 docs = 0.35s, 200 docs = 1.03s.
     A 500-doc request FAILED with CUDA OOM because GPU1 is shared with the
-    qwen vLLM. Keep requests at or below the verified 200-doc level until the
+    vLLM server (`nemochonk-nano-95b` on :8011). Keep requests at or below the verified 200-doc level until the
     server implements mini-batching or more VRAM is available. "Hundreds+"
     is not unlimited.
   - results[].index = position in the request's documents array.
@@ -288,7 +283,7 @@ Services: systemd USER units, lingering enabled (survive reboot):
            stella-embeddings.service  -> <GPU_HOST>:8003
            reranker-server.service    -> <GPU_HOST>:8004
 Runtime:  GPU0 = stella_en_1.5B_v5 bf16, GPU1 =
-          BAAI/bge-reranker-large bf16; both share cards with qwen4 vLLM
+          BAAI/bge-reranker-large bf16; both share cards with nemochonk-nano-95b vLLM (:8011)
           (vLLM virtualenv, FastAPI/uvicorn + torch)
 Binding:  unit drop-ins pass `--host <GPU_HOST>`; both scripts now default
           to 127.0.0.1 for ad-hoc/manual starts
