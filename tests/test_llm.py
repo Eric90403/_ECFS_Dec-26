@@ -33,6 +33,21 @@ def test_garbage_raises():
     with pytest.raises(ValueError):
         parse_json('no json at all')
 
+
+@pytest.mark.parametrize("payload", [
+    '{"positions": [{"issue_id": "24-99:I01", "stance": "support"}, {"issue_id": "24-99:I02", "st',
+    '{"positions": [{"issue_id": "24-99:I01", "stance": "support"},',
+    '{"positions": [{"issue_id": "24-99:I01", "stance": "support"}',
+    '[{"issue_id": "24-99:I01", "stance": "support"}, {"issue_id": "24-99:I02"',
+])
+def test_truncated_outer_json_never_returns_inner_object(payload):
+    with pytest.raises(ValueError, match="truncated JSON"):
+        parse_json(payload)
+
+
+def test_leading_prose_brace_still_parses_following_json():
+    assert parse_json('Note {see section 2}: {"positions": []}') == {"positions": []}
+
 def test_bedrock_payload_system_and_messages():
     body = bedrock_payload([
         {"role": "system", "content": "You extract."},
@@ -140,6 +155,27 @@ def test_chat_body_omits_chat_template_kwargs_and_maps_effort(monkeypatch):
 
     llm.chat([{"role": "user", "content": "hi"}], reasoning_effort="high")
     assert bodies[-1]["reasoning_effort"] == "high"
+
+
+def test_chat_returns_finish_reason(monkeypatch):
+    monkeypatch.setattr(llm.config, "LLM_PROVIDER", "openai")
+    monkeypatch.setattr(llm, "_wait_startup_ramp", lambda: 0.0)
+
+    def fake_urlopen(req, timeout=None):
+        payload = {
+            "choices": [{
+                "message": {"content": "", "reasoning": "thinking"},
+                "finish_reason": "length",
+            }],
+            "usage": {"completion_tokens_details": {"reasoning_tokens": 8192}},
+        }
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    result = llm.chat([{"role": "user", "content": "hi"}])
+    assert result["finish_reason"] == "length"
+    assert result["content"] == ""
+    assert result["usage"]["completion_tokens_details"]["reasoning_tokens"] == 8192
 
 
 def test_startup_ramp_skips_sleep_for_naturally_spaced_calls(monkeypatch):

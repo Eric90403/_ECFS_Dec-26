@@ -306,3 +306,26 @@ def test_stage_issue_spine_blocks_auto_on_adversarial_petitions(tmp_path, monkey
     res2 = rdp.stage_issue_spine(ctx)
     assert res2.paused_gate is None
 
+
+def test_audit_extractions_catches_window_parse_errors(tmp_path):
+    import pytest
+    ext_dir = tmp_path / "extractions"
+    win_dir = ext_dir / "S1"
+    win_dir.mkdir(parents=True)
+    (ext_dir / "S1.json").write_text(json.dumps({
+        "positions": [{"issue_id": "25-110:I01", "stance": "support", "arguments": []}],
+        "valid_position_indices": [0],
+        "validation_errors": [],
+    }))
+    (win_dir / "w000.json").write_text(json.dumps({"positions": [], "validation_errors": []}))
+    (win_dir / "w001.json").write_text(json.dumps({
+        "positions": [],
+        "parse_error": "truncated completion (finish_reason='length')",
+        "validation_errors": ["parse_error: truncated completion"],
+    }))
+    stats = rdp.audit_extractions(ext_dir)
+    assert stats["parse_errors"] == 0
+    assert stats["window_parse_errors"] == 1
+    with pytest.raises(RuntimeError, match="window\\(s\\) hit unrecovered parse_error"):
+        rdp.check_extraction_quality(stats)
+

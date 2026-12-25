@@ -73,6 +73,7 @@ class PipelineContext:
     max_inflight: int = 52
     window_threshold: int = 20
     window_concurrency: int = 6
+    max_tokens: int = 65536
     reasoning_effort: str = "high"
     max_pos_error_rate: float = 0.15
     allow_high_errors: bool = False
@@ -132,11 +133,12 @@ def _csv_data_rows(path: Path) -> int:
 
 
 def audit_extractions(ext_dir: Path) -> dict[str, Any]:
-    """Compute both filing-level and position-level validation metrics."""
+    """Compute filing-level, window-level, and position-level validation metrics."""
     files = sorted(ext_dir.glob("*.json")) if ext_dir.exists() else []
     total_filings = len(files)
     filings_with_errors = 0
     parse_errors = 0
+    window_parse_errors = 0
     total_positions = 0
     valid_positions = 0
     for fpath in files:
@@ -153,12 +155,19 @@ def audit_extractions(ext_dir: Path) -> dict[str, Any]:
             valid_positions += 0 if errs else len(positions)
         else:
             valid_positions += len(valid_idx)
+    if ext_dir.exists():
+        for wpath in sorted(ext_dir.glob("*/w*.json")):
+            wdata = json.loads(wpath.read_text())
+            werrs = wdata.get("validation_errors") or []
+            if wdata.get("parse_error") or any(str(e).startswith("parse_error:") for e in werrs):
+                window_parse_errors += 1
     invalid_positions = max(0, total_positions - valid_positions)
     return {
         "total_filings": total_filings,
         "filings_with_errors": filings_with_errors,
         "filing_error_rate": round(filings_with_errors / total_filings, 4) if total_filings else 0.0,
         "parse_errors": parse_errors,
+        "window_parse_errors": window_parse_errors,
         "total_positions": total_positions,
         "valid_positions": valid_positions,
         "invalid_positions": invalid_positions,
@@ -177,6 +186,10 @@ def check_extraction_quality(
     if stats["parse_errors"] > 0:
         raise RuntimeError(
             f"extraction quality guard failed: {stats['parse_errors']} filing(s) hit unrecovered parse_error"
+        )
+    if stats.get("window_parse_errors", 0) > 0:
+        raise RuntimeError(
+            f"extraction quality guard failed: {stats['window_parse_errors']} window(s) hit unrecovered parse_error"
         )
     if stats["valid_positions"] == 0:
         raise RuntimeError(
@@ -540,6 +553,7 @@ def stage_pilot_extract(ctx: PipelineContext) -> StageResult:
             "--max-inflight", str(ctx.max_inflight),
             "--window-threshold", str(ctx.window_threshold),
             "--window-concurrency", str(ctx.window_concurrency),
+            "--max-tokens", str(ctx.max_tokens),
             "--reasoning-effort", ctx.reasoning_effort,
         ),
         dry_run=ctx.dry_run,
@@ -591,6 +605,7 @@ def stage_full_extract(ctx: PipelineContext) -> StageResult:
             "--max-inflight", str(ctx.max_inflight),
             "--window-threshold", str(ctx.window_threshold),
             "--window-concurrency", str(ctx.window_concurrency),
+            "--max-tokens", str(ctx.max_tokens),
             "--reasoning-effort", ctx.reasoning_effort,
         )
         if ctx.force_stage == "full_extract":
@@ -670,6 +685,10 @@ def stage_load_and_verify(ctx: PipelineContext) -> StageResult:
         _py("tools/extract_band_mentions.py", ctx.docket, "--load"),
         dry_run=ctx.dry_run,
     )
+    if not ctx.incremental:
+        # --replace-docket detaches/recreates :Issue nodes; restore curated
+        # (:Issue)-[:MAPS_TO_TOPIC]->(:Topic) crosswalk edges immediately.
+        _run_cmd(_py("load/load_topics.py"), dry_run=ctx.dry_run)
     # W20 compares live :Issue dockets against dockets.yaml. The newly loaded
     # spine is already in Neo4j, but the registry flag must only persist after
     # load + validation + live API verification all succeed; allow this docket
@@ -805,13 +824,15 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Explicit ROLE:PATH_OR_URL anchor override (repeatable)")
     ap.add_argument("--pilot-size", type=int, default=15)
     ap.add_argument("--skip-pilot", action="store_true")
-    ap.add_argument("--workers", type=int, default=52,
-                    help="Filing worker threads (default 52 -> 32 running + 20 queued on local vLLM)")
-    ap.add_argument("--max-inflight", type=int, default=52,
-                    help="Global cap on concurrent LLM HTTP calls (default 52 = 32 running + 20 queued)")
+    ap.add_argument("--workers", type=int, default=16,
+                    help="Filing worker threads (default 16 running on local vLLM)")
+    ap.add_argument("--max-inflight", type=int, default=16,
+                    help="Global cap on concurrent LLM HTTP calls (default 16)")
     ap.add_argument("--window-threshold", type=int, default=20,
                     help="Window filings exceeding N chunks (default 20, D79/D80 anti-bail setting)")
     ap.add_argument("--window-concurrency", type=int, default=6)
+    ap.add_argument("--max-tokens", type=int, default=65536,
+                    help="Max completion tokens for position extraction (default 65536)")
     ap.add_argument("--reasoning-effort", default="high",
                     help="Reasoning effort for :8011 (low/high/max; default high)")
     ap.add_argument("--max-pos-error-rate", type=float, default=0.15)
@@ -852,6 +873,7 @@ def main(argv: list[str] | None = None) -> int:
         max_inflight=args.max_inflight,
         window_threshold=args.window_threshold,
         window_concurrency=args.window_concurrency,
+        max_tokens=args.max_tokens,
         reasoning_effort=args.reasoning_effort,
         max_pos_error_rate=args.max_pos_error_rate,
         allow_high_errors=args.allow_high_errors,

@@ -370,6 +370,33 @@ def chunk_anchor_docs(
     return raw_chunks
 
 
+def _parse_issue_response(response: dict) -> dict | None:
+    if response.get("finish_reason") == "length":
+        return None
+    try:
+        parsed = parse_json(response.get("content") or "")
+    except Exception:
+        return None
+    if isinstance(parsed, dict) and isinstance(parsed.get("issues"), list):
+        return parsed
+    return None
+
+
+def _response_diagnostics(response: dict, max_tokens: int) -> str:
+    usage = response.get("usage") or {}
+    reasoning_tokens = (
+        (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+    )
+    content = (response.get("content") or "")[:120]
+    return (
+        f"finish_reason={response.get('finish_reason')!r}, "
+        f"content_chars={len(response.get('content') or '')}, "
+        f"reasoning_chars={len(response.get('reasoning') or '')}, "
+        f"reasoning_tokens={reasoning_tokens!r}, max_tokens={max_tokens}, "
+        f"content={content!r}"
+    )
+
+
 def _call_llm_with_fallback(prompt: str, max_tokens: int, reasoning_effort: str | None):
     messages = [
         {"role": "system", "content": "You extract structured regulatory ontologies."},
@@ -380,26 +407,42 @@ def _call_llm_with_fallback(prompt: str, max_tokens: int, reasoning_effort: str 
         else reasoning_effort
     )
     primary_thinking = effort is not None
-    response = chat(
-        messages,
-        max_tokens=max_tokens,
-        thinking=primary_thinking,
-        reasoning_effort=effort,
-    )
-    try:
-        parsed = parse_json(response["content"])
-        if isinstance(parsed, dict) and isinstance(parsed.get("issues"), list):
+    response: dict = {}
+    token_budget = max_tokens
+    primary_budget = max_tokens
+
+    # Reasoning models count hidden reasoning tokens against max_tokens. On large
+    # map prompts a high-effort call can finish with finish_reason='length' and
+    # an empty content field; retry the same call with an expanded budget before
+    # falling back to a different reasoning mode.
+    for _ in range(3):
+        primary_budget = token_budget
+        response = chat(
+            messages,
+            max_tokens=primary_budget,
+            thinking=primary_thinking,
+            reasoning_effort=effort,
+        )
+        parsed = _parse_issue_response(response)
+        if parsed is not None:
             return parsed, response
-    except Exception:
-        pass
+        if response.get("finish_reason") != "length":
+            break
+        token_budget = min(token_budget * 2, 131_072)
+
+    fallback_budget = max(primary_budget, token_budget)
     response2 = chat(
         messages,
-        max_tokens=max_tokens,
+        max_tokens=fallback_budget,
         thinking=not primary_thinking,
     )
-    parsed2 = parse_json(response2["content"])
-    if not (isinstance(parsed2, dict) and isinstance(parsed2.get("issues"), list)):
-        raise ValueError("LLM JSON missing 'issues' list")
+    parsed2 = _parse_issue_response(response2)
+    if parsed2 is None:
+        raise ValueError(
+            "LLM JSON missing 'issues' list after fallback "
+            f"(primary: {_response_diagnostics(response, primary_budget)}; "
+            f"fallback: {_response_diagnostics(response2, fallback_budget)})"
+        )
     return parsed2, response2
 
 
@@ -604,7 +647,9 @@ def parse_args(argv=None):
                         help="disable map-reduce chunking (fails on oversized sources unless --allow-truncation)")
     parser.add_argument("--allow-truncation", action="store_true",
                         help="with --no-chunk, explicitly permit truncating oversized sources")
-    parser.add_argument("--max-tokens", type=int, default=16384)
+    parser.add_argument("--max-tokens", type=int, default=32768,
+                        help="completion budget (includes reasoning tokens); "
+                             "automatically expanded on finish_reason=length")
     return parser.parse_args(argv)
 
 
