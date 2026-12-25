@@ -146,4 +146,6 @@ defaults point at localhost.
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE)
+
+**MIT + No Capture License (`MITNC-1.1`)** (`SPDX-License-Identifier: LicenseRef-MITNC-1.1`, source-available) — see [`LICENSE`](LICENSE).
