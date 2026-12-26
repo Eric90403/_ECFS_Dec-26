@@ -105,11 +105,11 @@ remains available as an immediate fallback if MCP registration stays unavailable
   `LicensingPhilosophy` nodes are live and pinned by `W14–W16`. Level-3 inline
   children include 470–608 MHz `T-Band`/`512–608` TV sub-bands and Docket
   26-54 SDARS/WCS blocks (`band-sdars-2320-2345`, WCS A/B/C/D blocks).
-- **Temporal corporate lineage & FCC agency signals (P3.B / D76):** `11`
+- **Temporal corporate lineage & FCC agency signals (P3.B / D76, D91):** `11`
   certified `SUCCEEDED_BY` M&A edges (`Sprint→T-Mobile`, `Tribune→Nexstar`,
-  `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,318` `TOUCHES_BAND` and
-  `733` `SIGNALS_PHILOSOPHY` edges carrying verbatim `evidence_span` and
-  explicit `review_status` (`certified` vs. `heuristic`).
+  `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,325` `TOUCHES_BAND`
+  (`1,318` FR/FAHF + `7` EDOCS) and `733` `SIGNALS_PHILOSOPHY` edges carrying
+  verbatim `evidence_span` and explicit `review_status` (`certified` vs. `heuristic`).
 - **Filing spectrum mention evidence (D88/D89):** `64,240`
   `(:Filing)-[:MENTIONS_SPECTRUM_TERM]->(:SpectrumBand)` edges over 2,249
   filings across 12 processed dockets (deterministic certified matcher over
