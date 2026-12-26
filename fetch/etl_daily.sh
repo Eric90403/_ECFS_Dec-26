@@ -36,6 +36,20 @@ fi
 "$PYTHON" "$ROOT/load/load_filings.py" \
   >> "$LOG/etl-load-filings.log" 2>&1 || fail load-filings "$?"
 
+# 4b. FCC EDOCS Bureau RSS + trailing Daily Digest sync & offline Neo4j load (D91, Issue #16).
+#     Exit code 2 = transient Akamai/rate-limit warnings — WARN and continue (D31 doctrine).
+"$PYTHON" "$ROOT/fetch/fetch_edocs.py" --daily \
+  >> "$LOG/etl-edocs-fetch.log" 2>&1
+rc=$?
+if [ "$rc" -eq 2 ]; then
+  echo "WARN $stamp: edocs fetch had transient warnings (see etl-edocs-fetch.log) — continuing" >> "$LOG/etl-run.log"
+elif [ "$rc" -ne 0 ]; then
+  fail edocs-fetch "$rc"
+fi
+
+"$PYTHON" "$ROOT/load/load_edocs.py" \
+  >> "$LOG/etl-load-edocs.log" 2>&1 || fail load-edocs "$?"
+
 # 5. campaigns recompute — DISABLED (D38: express detail fetches are out of
 #    scope; no new text_data arrives, so there is nothing to aggregate).
 #    load/compute_campaigns.py remains as an on-demand tool for the

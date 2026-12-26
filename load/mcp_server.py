@@ -1,7 +1,7 @@
 """ECFS Read-Only MCP Sidecar Server (Streamable HTTP on 127.0.0.1:8006).
 
 Thin HTTP sidecar wrapping the local ECFS Research API (`load/research_api.py`
-on `127.0.0.1:8005`). Exposes all 16 research routes + health (17 read-only MCP
+on `127.0.0.1:8005`). Exposes all 18 research routes + health (19 read-only MCP
 tools) and 4 static discovery resources, protected by per-user SHA-256 Bearer
 tokens, sliding-window rate limits, heavy-tool concurrency caps, and JSONL audit
 logging (`lib/mcp_auth.py`).
@@ -53,8 +53,9 @@ SERVER_INSTRUCTIONS = (
     "Read-only MCP interface to the ECFS FCC regulatory knowledge graph and corpus. "
     "All tools are strictly read-only. Follow these citation and coverage rules:\n"
     "1. Every filing reference MUST cite submission_id, docket, date_submission (or date_received), and filer name.\n"
-    "2. Every rule or FCC agency action MUST cite 47 CFR <section> or Federal Register citation / fr_document_number.\n"
-    "3. Every quoted claim MUST cite doc_id, page, and chunk_id.\n"
+    "2. Every rule or FCC agency action MUST cite 47 CFR <section>, Federal Register citation / fr_document_number, "
+    "or canonical EDOCS doc_number (DA-YY-NNN / FCC-YY-NN / DOC-NNNNNN) with ULS file_number(s) when docket-less.\n"
+    "3. Every quoted claim MUST cite doc_id, page, and chunk_id (or doc_number + attachment_sha256 for EDOCS excerpts).\n"
     "4. Standard party filings only (express mass comments are excluded from the warehouse).\n"
     "5. V2 extracted Issues/Positions/Arguments/Recommendations currently cover 9 enriched dockets "
     "(read ecfs://dockets for exact docket & Qdrant collection IDs; read ecfs://taxonomy/spectrum "
@@ -474,7 +475,7 @@ def create_mcp_server(
     http_transport: httpx.AsyncBaseTransport | None = None,
     code_root: Path | None = None,
 ) -> tuple[MCPServer, dict[str, httpx.AsyncClient | None]]:
-    """Construct the `MCPServer` with all 17 read-only tools and 4 discovery resources."""
+    """Construct the `MCPServer` with all 19 read-only tools and 4 discovery resources."""
     base_url = (
         research_api_url
         or os.environ.get("ECFS_RESEARCH_API_URL")
@@ -549,7 +550,7 @@ def create_mcp_server(
     )
 
     # -----------------------------------------------------------------------
-    # Tools (16 research routes + health = 17 read-only tools)
+    # Tools (18 research routes + health = 19 read-only tools)
     # -----------------------------------------------------------------------
 
     @server.tool(annotations=READ_ONLY_ANNOTATIONS)
@@ -799,6 +800,68 @@ def create_mcp_server(
             json_body=body,
             heavy=True,
         )
+
+    @server.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def search_edocs_documents(
+        file_number: str | None = None,
+        doc_number: str | None = None,
+        bureau: str | None = None,
+        docket: str | None = None,
+        q: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        include_excerpt: bool = False,
+        limit: int = 25,
+    ) -> dict[str, Any]:
+        """Search docket-less and EDOCS-enriched FCC Bureau releases (MO&Os, Orders, NALs, Consent Decrees, WTB Transaction PNs).
+
+        Args:
+            file_number: Optional 10-digit ULS file number filter (e.g. '0011022019').
+            doc_number: Optional FCC/DA/DOC document number (e.g. 'DA-25-535', 'FCC-25-20', 'DOC-412634').
+            bureau: Optional FCC Bureau code filter (e.g. 'WTB', 'SB', 'OET', 'AU', 'EB', 'MB', 'PSHSB').
+            docket: Optional explicit FCC docket bureau ID filter (e.g. '25-110').
+            q: Optional case-insensitive substring match over title/synopsis.
+            since: Optional inclusive start release date YYYY-MM-DD.
+            until: Optional inclusive end release date YYYY-MM-DD.
+            include_excerpt: Include verbatim ordering-clause or matched excerpt from cached `.txt` attachment.
+            limit: Maximum documents to return (1..100, default 25).
+        """
+        if not 1 <= limit <= 100:
+            raise ToolError("limit must be between 1 and 100.")
+        params: dict[str, Any] = {
+            "file_number": file_number,
+            "doc_number": doc_number,
+            "bureau": bureau,
+            "docket": docket,
+            "q": q,
+            "since": since,
+            "until": until,
+            "include_excerpt": str(bool(include_excerpt)).lower(),
+            "limit": limit,
+        }
+        return await _request("GET", "/documents/edocs", params=params)
+
+    @server.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_edocs_document(
+        doc_number: str,
+        include_excerpt: bool = True,
+        q: str | None = None,
+        file_number: str | None = None,
+    ) -> dict[str, Any]:
+        """Fetch a single FCC EDOCS release by DA/FCC/DOC number with optional verbatim cached `.txt` excerpt.
+
+        Args:
+            doc_number: Canonical FCC/DA/DOC number (e.g. 'DA-25-535', 'FCC-25-20', 'DOC-412634').
+            include_excerpt: Include verbatim ordering-clause / matched excerpt from cached `.txt` (default True).
+            q: Optional substring query to center the verbatim excerpt around.
+            file_number: Optional 10-digit ULS file number to center tabular PN excerpts around.
+        """
+        params: dict[str, Any] = {
+            "include_excerpt": str(bool(include_excerpt)).lower(),
+            "q": q,
+            "file_number": file_number,
+        }
+        return await _request("GET", f"/documents/edocs/{_q(doc_number)}", params=params)
 
     # -----------------------------------------------------------------------
     # Discovery Resources (4 static/file-backed read-only resources)

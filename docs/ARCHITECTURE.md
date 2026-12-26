@@ -53,17 +53,20 @@ point to its decision number.
                  ┌──────────────────────┐         ecfr.gov
                  │ ecfsapi.fcc.gov      │         (open APIs)
                  │ publicapi.fcc.gov/ecfs│
+                 │ api2.fcc.gov (RSS)   │
+                 │ www.fcc.gov/edocs    │
                  │ docs.fcc.gov         │
                  └──────────┬───────────┘
                             │  lib/fetch.py
                             │  - pinned browser headers (D1)
-                            │  - token-bucket pacing 0.5s (D25)
+                            │  - token-bucket pacing 0.5s + x-ratelimit awareness (D25/D91)
                             │  - Akamai cooldown ladder 60→900s
                             ▼
  /mnt/data/_ECFS_/raw/      APPEND-ONLY RAW CACHE
    ecfs-proceedings/{date}/proceedings.jsonl (+COMPLETE)
    ecfs-filings/{docket}/{date}.jsonl (+.state.json watermark)
    ecfs-filing-text/{date}.jsonl (+.errors.jsonl sidecar, D29)
+   edocs/{rss,daily-digest,file-search,doc-search,doc-pages,attachments}/ (+SHA-256 manifests, D91)
    fr/{date}/fr-docs.jsonl (+.manifest.json per-year counts, D28)
    ecfr/{date}/sections.jsonl
    ecfr_allocations/{date}/     (Title 47 structure JSON + § 2.106 XML footnotes, D75)
@@ -90,10 +93,11 @@ point to its decision number.
    /cypher/validate            /search/graphrag          (D77 OBQC & GraphRAG)
    /topic/{topic_id}/positions /spectrum/term/{id}/filings
    /docket/{id}/anchor         /docket/{id}/topic-census
+   /documents/edocs            /documents/edocs/{doc_number}   (D91 docket-less EDOCS)
                              │ HTTP loopback (127.0.0.1:8005)
                              ▼
- Streamable HTTP MCP sidecar :8006 — ecfs-mcp.service (D90)
-   POST /mcp (17 read-only tools + 4 discovery resources; Bearer auth, rate limits, JSONL audit)
+ Streamable HTTP MCP sidecar :8006 — ecfs-mcp.service (D90/D91)
+   POST /mcp (19 read-only tools + 4 discovery resources; Bearer auth, rate limits, JSONL audit)
    GET  /healthz (unauthenticated liveness probe)
 ```
 
@@ -131,9 +135,9 @@ point to its decision number.
 | Unit | Kind | When | What |
 |---|---|---|---|
 | `neo4j-ecfs.service` | service | always | Neo4j 5.26 + GDS 2.20, bind 127.0.0.1 |
-| `ecfs-research.service` | service | always | read-only Research API :8005 (16 research routes + `/health`) |
-| `ecfs-mcp.service` | service | always | read-only Streamable HTTP MCP sidecar :8006 (`load/mcp_server.py`, D90) |
-| `ecfs-etl-daily.timer` → `.service` | oneshot | 05:30 | filings walk (resumable), FR sync, load_filings, validation suite (campaign step disabled, D38) |
+| `ecfs-research.service` | service | always | read-only Research API :8005 (18 research routes + `/health`) |
+| `ecfs-mcp.service` | service | always | read-only Streamable HTTP MCP sidecar :8006 (`load/mcp_server.py`, D90/D91) |
+| `ecfs-etl-daily.timer` → `.service` | oneshot | 05:30 | filings walk (resumable), FR sync, load_filings, EDOCS RSS/Daily Digest sync & load (D91), validation suite (campaign step disabled, D38) |
 | `ecfs-radar-daily.timer` → `.service` | oneshot | 06:30 | daily regulatory-radar digest (`tools/radar_daily.sh`, Priority Docket Watch `26-263` + `25-168`, D81) |
 | `ecfs-etl-weekly.timer` → `.service` | oneshot | Mon 04:30 | proceedings refresh, eCFR section sync, truth-spine reload |
 | `ecfs-backup.timer` → `.service` | oneshot | 03:30 | stop neo4j → `neo4j-admin dump` → start; keep 14 |
@@ -235,12 +239,12 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
   ramp & truncation guards, and pipeline orchestrator). Fast (~5s).
 - `venv/bin/python -m pytest tests/test_service.py tests/test_mcp_service.py -q` — 10 live Research API
   smoke tests against `:8005` + 2 live Streamable HTTP MCP smoke tests against `:8006`.
-- `venv/bin/python tools/validate_graph.py` — 23 graph invariants (W1–W3,
+- `venv/bin/python tools/validate_graph.py` — 24 graph invariants (W1–W3,
   schema, raw-subset reconciliation, hash determinism, W9–W11 v2 provenance,
   W12 empty/junk filer+lawfirm hygiene, W13 zero express filings, W14–W16
   certified taxonomy/§ 2.106/W6 crosswalk, W17–W19 W5 trust metadata, temporal
   corporate lineage, agency-signal provenance, W20–W22 registry/topic/spectrum
-  mention provenance).
+  mention provenance, W23 EDOCS document integrity & zero-duplicate dedup).
 - `validate_graph.py` runs nightly at the end of `etl_daily.sh` (blocking) — a
   red gate means the run's loads are NOT to be trusted.
 

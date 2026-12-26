@@ -24,7 +24,7 @@ LABELS = ["Proceeding", "Filing", "Filer", "Document", "Rulemaking",
           "AllocationSlice", "RadioService", "AllocationFootnote",
           "Technology", "LicensingPhilosophy", "Experiment"]
 EDGES = ["FILED_IN", "FILED_BY", "REPRESENTED_BY", "SUBMITTED_IN",
-         "ADMINISTERED_BY", "JOINT_MEMBER",
+         "ADMINISTERED_BY", "ISSUED_BY", "JOINT_MEMBER",
          "COMPRISES", "IN_PROCEEDING", "CITES", "AMENDED_BY", "REVIEW_PAIR",
          "ESTABLISHED_BY", "HAS_POSITION", "TAKES_POSITION", "ON_ISSUE",
          "MAPS_TO_TOPIC", "HAS_ARGUMENT", "PROPOSES", "DISCUSSES", "DUPLICATE_OF",

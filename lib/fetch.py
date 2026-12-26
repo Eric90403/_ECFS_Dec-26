@@ -149,6 +149,106 @@ def fetch_json(url: str, **kw) -> dict | list:
     except json.JSONDecodeError as e:
         raise FetchError(f"bad JSON from {url}: {out[:120]!r}", url=url) from e
 
+def _parse_response_headers(raw_stderr: bytes) -> dict[str, str]:
+    """Parse HTTP response headers dumped by curl `-D /dev/stderr` (last hop wins)."""
+    headers: dict[str, str] = {}
+    for line in raw_stderr.decode("latin-1", errors="replace").splitlines():
+        s = line.strip()
+        if s.upper().startswith("HTTP/"):
+            headers.clear()
+            continue
+        if ":" in s:
+            k, _, v = s.partition(":")
+            headers[k.strip().lower()] = v.strip()
+    return headers
+
+
+def _honor_ratelimit(headers: dict[str, str]) -> None:
+    """Conservatively back off when api2.fcc.gov / docs.fcc.gov reports low remaining quota."""
+    rem_s = headers.get("x-ratelimit-remaining")
+    if rem_s is None:
+        return
+    try:
+        rem = int(rem_s)
+    except ValueError:
+        return
+    if rem <= 2:
+        reset_s = headers.get("x-ratelimit-reset", "0")
+        try:
+            reset = float(reset_s)
+        except ValueError:
+            reset = 0.0
+        # Cap accidental epoch timestamps; sleep modest cooldown for rolling window reset
+        wait = reset if 0.0 < reset <= 30.0 else 2.0
+        time.sleep(max(1.5, wait))
+
+
+def fetch_with_headers(
+    url: str,
+    *,
+    headers: dict | None = None,
+    timeout: int = 90,
+    retries: int = RETRY_LIMIT,
+    backoff: float = 2.0,
+    raw: bool = False,
+) -> tuple[bytes | str, dict[str, str]]:
+    """Like `fetch()`, but captures final HTTP response headers via `-D /dev/stderr`
+    and honors `x-ratelimit-remaining` / `x-ratelimit-reset` on api2.fcc.gov & docs.fcc.gov."""
+    hdr = dict(BASE_HEADERS)
+    if headers:
+        hdr.update(headers)
+    config = _curl_config(url, hdr)
+    argv = [
+        "curl", "-s", "-D", "/dev/stderr", "-m", str(timeout), "--compressed",
+        "-L", "-w", "\\n%{http_code}", "-o", "/dev/stdout", "-K", "-",
+    ]
+    last_err: Exception | None = None
+    denial = 0
+    degrade = 0
+    for attempt in range(retries):
+        _pace()
+        proc = subprocess.run(argv, input=config, capture_output=True, text=False)
+        resp_headers = _parse_response_headers(proc.stderr or b"")
+        body, sep, tail = proc.stdout.rpartition(b"\n")
+        tail = tail.strip()
+        status = int(tail) if sep and tail.isdigit() else None
+        out = body if sep else proc.stdout
+        text = out.decode("utf-8", errors="replace")
+        if (status == 200 or status == 400) and not text.lstrip().startswith(("{", "[")):
+            if _degrade_sleep(text, degrade):
+                degrade += 1
+                last_err = FetchError(
+                    f"API degradation (attempt {attempt + 1}): {text[:80]!r}", url=url)
+                continue
+        if status == 403 and b"Access Denied" in out:
+            cooldown = AKAMAI_COOLDOWNS[min(denial, len(AKAMAI_COOLDOWNS) - 1)]
+            denial += 1
+            time.sleep(cooldown)
+            last_err = AkamaiDenied(f"Akamai denied (attempt {attempt + 1}): {url}",
+                                    status=403, url=url)
+            continue
+        if status is not None and 200 <= status < 300:
+            _honor_ratelimit(resp_headers)
+            return (out if raw else text), resp_headers
+        if status == 403 and b"API_KEY_MISSING" in out:
+            raise FetchError("API key missing/rejected", status=403, url=url)
+        if status == 429:
+            retry_after = resp_headers.get("retry-after")
+            try:
+                wait = min(max(float(retry_after), 5.0), 120.0) if retry_after else RATE_CAP_SLEEP
+            except ValueError:
+                wait = RATE_CAP_SLEEP
+            time.sleep(wait)
+            last_err = FetchError(f"HTTP 429 rate cap (attempt {attempt + 1})",
+                                  status=429, url=url)
+            continue
+        if status is not None and 400 <= status < 500 and status != 429:
+            raise FetchError(f"HTTP {status}", status=status, url=url)
+        last_err = FetchError(f"HTTP {status} (attempt {attempt + 1})", status=status, url=url)
+        time.sleep(backoff * (attempt + 1))
+    raise last_err or FetchError("fetch failed", url=url)
+
+
 def save(url: str, dest: Path, **kw) -> Path:
     """fetch and write raw bytes; dest parent created. Returns dest."""
     dest = Path(dest)

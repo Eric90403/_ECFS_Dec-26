@@ -17,6 +17,8 @@ Endpoints:
   POST /search/graphrag             one-step Qdrant semantic search + Neo4j hydration
   POST /docket/{bureau_id}/topic-census one-call Qdrant census + v2 positions + anchor check
   GET /docket/{bureau_id}/anchor    Commission anchor document (NOI/NPRM/PN) text & search
+  GET /documents/edocs              search/filter FCC EDOCS Bureau releases (docket-less & enriched)
+  GET /documents/edocs/{doc_number} single EDOCS document detail + cached ordering-clause excerpt
 All queries are read-only (open a default READ session; no writes are
 executed by this service). GDS projections are created with
 gds.graph.project and dropped after use (in-memory only).
@@ -36,15 +38,16 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from neo4j import GraphDatabase
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
+from lib.edocs import extract_edocs_excerpt, normalize_bureau_code, normalize_doc_number
 from lib.llm import embed as embed_texts
 from lib.normalize import normalize_name
 from lib.obqc import validate_cypher
@@ -1431,6 +1434,284 @@ def docket_topic_census(bureau_id: str, req: TopicCensusRequest):
         "matched_filings": matched_filings_list,
         "provenance": "Qdrant full-text payload census + Neo4j v1/v2/taxonomy graph + local Commission anchor text",
     }
+
+# ---------------------------------------------------------------------------
+# Read-only FCC EDOCS / Bureau RSS document lookup (D91, Issue #16)
+# ---------------------------------------------------------------------------
+FILE_NUMBER_PARAM_RE = re.compile(r"^\d{1,12}$")
+BUREAU_PARAM_RE = re.compile(r"^[A-Za-z]{2,10}$")
+
+
+def _parse_iso_date_param(value: str | None, name: str) -> str | None:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise HTTPException(400, f"invalid {name} date {value!r}; expected YYYY-MM-DD")
+
+
+def _read_edocs_excerpt(
+    local_txt_path: str | None,
+    *,
+    query: str | None = None,
+    file_number: str | None = None,
+    max_chars: int = 1800,
+) -> str | None:
+    """Path-traversal-guarded read of a cached local EDOCS `.txt` attachment."""
+    if not local_txt_path:
+        return None
+    allowed_root = (config.RAW_ROOT / "edocs" / "attachments").resolve()
+    try:
+        candidate = Path(local_txt_path).resolve()
+    except (OSError, ValueError):
+        return None
+    if not candidate.is_relative_to(allowed_root) or not candidate.is_file():
+        return None
+    text = candidate.read_text(encoding="utf-8", errors="replace")
+    return extract_edocs_excerpt(text, query=query, file_number=file_number, max_chars=max_chars)
+
+
+def _format_edocs_row(
+    row: dict[str, Any],
+    *,
+    include_excerpt: bool = False,
+    query: str | None = None,
+    file_number: str | None = None,
+) -> dict[str, Any]:
+    released = row.get("released_date")
+    if not released and row.get("date"):
+        released = str(row["date"])[:10]
+    bureaus = sorted({b for b in (row.get("bureaus") or []) if b})
+    dockets = sorted({d for d in (row.get("dockets") or []) if d})
+    file_numbers = sorted({str(fn) for fn in (row.get("file_numbers") or []) if fn})
+    doc = {
+        "document_key": row.get("document_key"),
+        "doc_number": row.get("doc_number"),
+        "doc_source": row.get("doc_source"),
+        "doc_type": row.get("doc_type"),
+        "fcc_doc_type": row.get("fcc_doc_type"),
+        "bureaus": bureaus,
+        "adopted_date": row.get("adopted_date"),
+        "released_date": released,
+        "digest_date": row.get("digest_date"),
+        "file_numbers": file_numbers,
+        "dockets": dockets,
+        "report_number": row.get("report_number"),
+        "citation": row.get("citation"),
+        "title": row.get("title"),
+        "synopsis": row.get("synopsis"),
+        "url": row.get("url"),
+        "pdf_url": row.get("pdf_url"),
+        "txt_url": row.get("txt_url"),
+        "attachment_sha256": row.get("attachment_sha256"),
+        "excerpt": (
+            _read_edocs_excerpt(
+                row.get("local_txt_path"),
+                query=query,
+                file_number=file_number,
+            )
+            if include_excerpt
+            else None
+        ),
+    }
+    return doc
+
+
+@app.get("/documents/edocs")
+def search_edocs_documents(
+    file_number: str | None = None,
+    doc_number: str | None = None,
+    bureau: str | None = None,
+    docket: str | None = None,
+    query: Annotated[str | None, Query(alias="q")] = None,
+    since: str | None = None,
+    until: str | None = None,
+    include_excerpt: bool = False,
+    limit: int = 25,
+):
+    """Strictly read-only search over FCC EDOCS Bureau releases (docket-less & enriched ECFS)."""
+    if not 1 <= limit <= 100:
+        raise HTTPException(422, "limit must be between 1 and 100")
+    if file_number is not None:
+        file_number = file_number.strip()
+        if not FILE_NUMBER_PARAM_RE.fullmatch(file_number):
+            raise HTTPException(400, f"invalid file_number: {file_number!r}")
+    norm_doc_num: str | None = None
+    if doc_number is not None:
+        norm_doc_num = normalize_doc_number(doc_number)
+        if not norm_doc_num:
+            raise HTTPException(400, f"invalid doc_number: {doc_number!r}")
+    bureau_codes: list[str] | None = None
+    if bureau is not None:
+        b_clean = bureau.strip().upper()
+        if not BUREAU_PARAM_RE.fullmatch(b_clean):
+            raise HTTPException(400, f"invalid bureau code: {bureau!r}")
+        mapped = normalize_bureau_code(b_clean)
+        bureau_codes = sorted({b_clean, *( [mapped] if mapped else [] )})
+    if docket is not None and not DOCKET_ID_RE.fullmatch(docket):
+        raise HTTPException(400, f"invalid docket id: {docket!r}")
+    since_d = _parse_iso_date_param(since, "since")
+    until_d = _parse_iso_date_param(until, "until")
+    if since_d and until_d and since_d > until_d:
+        raise HTTPException(400, "since must be on or before until")
+    q_low = query.strip().lower() if (query and query.strip()) else None
+
+    rows = q(
+        """
+        MATCH (d:Document)
+        WHERE (d.doc_source = 'edocs' OR d.edocs_enriched = true)
+          AND ($file_number IS NULL OR $file_number IN coalesce(d.file_numbers, []))
+          AND ($doc_number IS NULL OR d.doc_number = $doc_number)
+          AND ($since IS NULL OR coalesce(d.released_date, substring(d.date, 0, 10)) >= $since)
+          AND ($until IS NULL OR coalesce(d.released_date, substring(d.date, 0, 10)) <= $until)
+          AND (
+              $q_low IS NULL
+              OR toLower(coalesce(d.title, '')) CONTAINS $q_low
+              OR toLower(coalesce(d.synopsis, '')) CONTAINS $q_low
+              OR toLower(coalesce(d.doc_number, '')) CONTAINS $q_low
+          )
+        OPTIONAL MATCH (d)-[:ISSUED_BY]->(b:Bureau)
+        OPTIONAL MATCH (d)-[:IN_PROCEEDING]->(p:Proceeding)
+        WITH d,
+             collect(DISTINCT coalesce(b.edocs_bureau_code, b.code)) AS bureaus,
+             collect(DISTINCT toUpper(b.code)) + collect(DISTINCT toUpper(coalesce(b.edocs_bureau_code, ''))) AS match_bureaus,
+             collect(DISTINCT p.bureau_id) AS dockets
+        WHERE ($bureau_codes IS NULL OR any(bc IN $bureau_codes WHERE bc IN match_bureaus))
+          AND ($docket IS NULL OR $docket IN dockets)
+        RETURN d.document_key AS document_key,
+               d.doc_number AS doc_number,
+               d.doc_source AS doc_source,
+               d.doc_type AS doc_type,
+               d.fcc_doc_type AS fcc_doc_type,
+               d.adopted_date AS adopted_date,
+               d.released_date AS released_date,
+               d.digest_date AS digest_date,
+               d.date AS date,
+               d.file_numbers AS file_numbers,
+               d.report_number AS report_number,
+               d.citation AS citation,
+               d.title AS title,
+               d.synopsis AS synopsis,
+               d.url AS url,
+               d.pdf_url AS pdf_url,
+               d.txt_url AS txt_url,
+               d.local_txt_path AS local_txt_path,
+               d.attachment_sha256 AS attachment_sha256,
+               bureaus,
+               dockets
+        ORDER BY CASE WHEN $file_number IS NOT NULL THEN
+                     CASE WHEN d.doc_number STARTS WITH 'FCC-' THEN 0
+                          WHEN d.doc_number STARTS WITH 'DA-' THEN 1
+                          ELSE 2 END
+                 ELSE 0 END ASC,
+                 coalesce(d.released_date, substring(d.date, 0, 10)) DESC,
+                 CASE WHEN d.doc_number STARTS WITH 'FCC-' THEN 0
+                      WHEN d.doc_number STARTS WITH 'DA-' THEN 1
+                      ELSE 2 END ASC,
+                 d.doc_number ASC
+        LIMIT $limit
+        """,
+        file_number=file_number,
+        doc_number=norm_doc_num,
+        bureau_codes=bureau_codes,
+        docket=docket,
+        q_low=q_low,
+        since=since_d,
+        until=until_d,
+        limit=limit,
+    )
+
+    docs = [
+        _format_edocs_row(
+            r,
+            include_excerpt=bool(include_excerpt),
+            query=query,
+            file_number=file_number,
+        )
+        for r in rows
+    ]
+    return {
+        "filters": {
+            "file_number": file_number,
+            "doc_number": norm_doc_num,
+            "bureau": bureau.strip().upper() if bureau else None,
+            "docket": docket,
+            "q": query,
+            "since": since_d,
+            "until": until_d,
+            "include_excerpt": bool(include_excerpt),
+            "limit": limit,
+        },
+        "count": len(docs),
+        "documents": docs,
+        "provenance": "EDOCS Daily Digest / Bureau RSS / file-search cache; strictly read-only, zero outbound network calls",
+    }
+
+
+@app.get("/documents/edocs/{doc_number}")
+def get_edocs_document(
+    doc_number: str,
+    include_excerpt: bool = True,
+    query: Annotated[str | None, Query(alias="q")] = None,
+    file_number: str | None = None,
+):
+    """Fetch a single FCC EDOCS document by normalized DA/FCC/DOC number + optional cached `.txt` excerpt."""
+    norm = normalize_doc_number(doc_number)
+    if not norm:
+        raise HTTPException(400, f"invalid EDOCS doc_number: {doc_number!r}")
+    if file_number is not None:
+        file_number = file_number.strip()
+        if not FILE_NUMBER_PARAM_RE.fullmatch(file_number):
+            raise HTTPException(400, f"invalid file_number: {file_number!r}")
+
+    rows = q(
+        """
+        MATCH (d:Document)
+        WHERE d.doc_source IN ['edocs', 'ecfs'] AND d.doc_number = $doc_number
+        OPTIONAL MATCH (d)-[:ISSUED_BY]->(b:Bureau)
+        OPTIONAL MATCH (d)-[:IN_PROCEEDING]->(p:Proceeding)
+        OPTIONAL MATCH (d)-[tb:TOUCHES_BAND]->(sb:SpectrumBand)
+        RETURN d.document_key AS document_key,
+               d.doc_number AS doc_number,
+               d.doc_source AS doc_source,
+               d.doc_type AS doc_type,
+               d.fcc_doc_type AS fcc_doc_type,
+               d.adopted_date AS adopted_date,
+               d.released_date AS released_date,
+               d.digest_date AS digest_date,
+               d.date AS date,
+               d.file_numbers AS file_numbers,
+               d.report_number AS report_number,
+               d.citation AS citation,
+               d.title AS title,
+               d.synopsis AS synopsis,
+               d.url AS url,
+               d.pdf_url AS pdf_url,
+               d.txt_url AS txt_url,
+               d.local_txt_path AS local_txt_path,
+               d.attachment_sha256 AS attachment_sha256,
+               collect(DISTINCT coalesce(b.edocs_bureau_code, b.code)) AS bureaus,
+               collect(DISTINCT p.bureau_id) AS dockets,
+               collect(DISTINCT {band_id: sb.band_id, evidence_span: tb.evidence_span, method: tb.method}) AS spectrum_bands
+        LIMIT 1
+        """,
+        doc_number=norm,
+    )
+    if not rows:
+        raise HTTPException(404, f"EDOCS document {norm} not found")
+
+    row = rows[0]
+    out = _format_edocs_row(
+        row,
+        include_excerpt=bool(include_excerpt),
+        query=query,
+        file_number=file_number,
+    )
+    out["spectrum_bands"] = [b for b in (row.get("spectrum_bands") or []) if b.get("band_id")]
+    out["provenance"] = "EDOCS Daily Digest / Bureau RSS / file-search cache; strictly read-only, zero outbound network calls"
+    return out
+
 
 if __name__ == "__main__":
     import uvicorn
