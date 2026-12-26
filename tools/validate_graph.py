@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
+from lib.edocs import EDOCS_DOC_NUMBER_RE, ISO_DATE_RE, SHA256_HEX_RE, normalize_doc_number, sha256_file
 from lib.graph import driver, run
 from lib.normalize import is_junk_lawfirm
 from lib.registry import v2_parity_mismatches
@@ -309,6 +310,93 @@ def main(argv: list[str] | None = None) -> int:
           mention_bad == 0 and mention_express == 0,
           f"{mention_edges} MENTIONS_SPECTRUM_TERM edges; {mention_bad} bad provenance, "
           f"{mention_express} on non-standard filings")
+
+    # W23: EDOCS document integrity (D91, Issue #16):
+    #   1. Every Document with doc_source='edocs' has valid doc_number regex, ISO date, and >=1 ISSUED_BY->Bureau.
+    #   2. Zero case/whitespace-normalized duplicate doc_number across doc_source IN ['ecfs', 'edocs'].
+    #   3. Every cached local_txt_path & local_pdf_path exists under raw/edocs/attachments,
+    #      primary matches attachment_sha256, and every cached file matches manifest.json SHA-256 when present.
+    edocs_rows = run(
+        """
+        MATCH (d:Document {doc_source:'edocs'})
+        OPTIONAL MATCH (d)-[:ISSUED_BY]->(b:Bureau)
+        RETURN d.document_key AS k, d.doc_number AS dn, d.date AS dt, count(DISTINCT b) AS bureaus
+        """
+    )
+    edocs_meta_bad = sum(
+        1
+        for r in edocs_rows
+        if not r["dn"]
+        or not EDOCS_DOC_NUMBER_RE.fullmatch(str(r["dn"]))
+        or not r["dt"]
+        or not ISO_DATE_RE.fullmatch(str(r["dt"]))
+        or (r["bureaus"] or 0) < 1
+    )
+    all_dn_rows = run(
+        """
+        MATCH (d:Document)
+        WHERE d.doc_source IN ['ecfs', 'edocs']
+          AND d.doc_number IS NOT NULL AND trim(d.doc_number) <> ''
+        RETURN d.doc_number AS dn
+        """
+    )
+    dn_counts: dict[str, int] = {}
+    for r in all_dn_rows:
+        raw_dn = str(r["dn"]).strip()
+        key = normalize_doc_number(raw_dn) or raw_dn.upper()
+        dn_counts[key] = dn_counts.get(key, 0) + 1
+    edocs_dupes = sum(1 for c in dn_counts.values() if c > 1)
+    cached_rows = run(
+        """
+        MATCH (d:Document)
+        WHERE d.local_txt_path IS NOT NULL OR d.local_pdf_path IS NOT NULL
+        RETURN d.document_key AS k, d.local_txt_path AS txt, d.local_pdf_path AS pdf,
+               d.attachment_sha256 AS sha
+        """
+    )
+    att_root = (config.RAW_ROOT / "edocs" / "attachments").resolve()
+    att_manifest: dict[str, dict] = {}
+    att_manifest_path = att_root / "manifest.json"
+    if att_manifest_path.is_file():
+        try:
+            loaded_m = json.loads(att_manifest_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_m, dict):
+                att_manifest = loaded_m
+        except Exception:
+            att_manifest = {}
+    att_bad = 0
+    for r in cached_rows:
+        sha = r["sha"]
+        if not sha or not SHA256_HEX_RE.fullmatch(str(sha)):
+            att_bad += 1
+            continue
+        paths_ok = True
+        primary_sha: str | None = None
+        for p_str in (r["txt"], r["pdf"]):
+            if not p_str:
+                continue
+            try:
+                p = Path(p_str).resolve()
+            except (OSError, ValueError):
+                paths_ok = False
+                break
+            if not p.is_relative_to(att_root) or not p.is_file() or p.stat().st_size == 0:
+                paths_ok = False
+                break
+            actual_sha = sha256_file(p)
+            m_entry = att_manifest.get(p.name)
+            if isinstance(m_entry, dict) and m_entry.get("sha256") and m_entry["sha256"] != actual_sha:
+                paths_ok = False
+                break
+            if primary_sha is None:
+                primary_sha = actual_sha
+        if not paths_ok or primary_sha != sha:
+            att_bad += 1
+    check("W23 edocs-document-integrity",
+          edocs_meta_bad == 0 and edocs_dupes == 0 and att_bad == 0,
+          f"{len(edocs_rows)} edocs Documents, {len(cached_rows)} cached attachments; "
+          f"{edocs_meta_bad} bad metadata/bureau, {edocs_dupes} duplicate doc_numbers, "
+          f"{att_bad} bad cached files/sha256")
 
     print()
     if FAILURES:

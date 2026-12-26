@@ -1855,6 +1855,17 @@ produced 25 issues only from ¶ 16–98 of the 210-page `FCC-25-69` NPRM.
 - **Deferred:** SQL read-model/semantic-layer (PostgreSQL or SQLite only if
   revived) and unmapped non-priority dockets for the Topic crosswalk.
 
+### D91 (2026-12-26) — Upstream FCC EDOCS / Bureau RSS / Daily Digest & ULS File-Number Ingestion (Issue #16)
+
+- **Closes docket-less Bureau blind spot (supersedes v1 EDOCS deferral in D12 while preserving D12 history):**
+  v1 sourced `:Document` nodes solely from ECFS docketed staff uploads (`doc_source='ecfs'`) and Federal Register (`doc_source='fr'`), leaving docket-less delegated-authority Bureau releases (e.g., WTB MO&O `DA-25-535`, *Telesaurus Holdings GB LLC → Progeny LMS, LLC*, ULS File No. `0011022019`, 40 FCC Rcd 4170) invisible.
+- **Live-verified FCC endpoints (`lib/fetch.py:fetch_with_headers`, `fetch/fetch_edocs.py`):**
+  reuses pinned Akamai headers/pacing/cooldowns plus `x-ratelimit-remaining` awareness across `api2.fcc.gov/api/exp/v1.0.0/edocspublic/rss[/bureaus/{WTB,SB,OET,AU,MB,EB,PSHSB}]`, `www.fcc.gov/edocs/daily-digest/{YYYY/MM/DD,latest}` (rejecting HTTP-200 Drupal `Page Not Found` holiday shells and covering 3-business-day Addenda lag), `www.fcc.gov/edocs/search-results?t=quick&fileNumber=<10-digit>` / `fccda=<da|fcc>&fccdaNo=<YY-NNN>`, `www.fcc.gov/edoc/<guid>`, and official UTF-8 `docs.fcc.gov/public/attachments/*A1.{txt,pdf}` (HTML error-shell guarded). Append-only raw cache under `/mnt/data/_ECFS_/raw/edocs/` with SHA-256 manifests; D31 exit code `2` on transient Akamai/rate-limit warnings.
+- **Offline-replayable parser & non-destructive Neo4j loader (`lib/edocs.py`, `load/load_edocs.py`):**
+  merges Daily Digest (including Addenda), search cards, `/edoc/<guid>` pages, RSS bureau tags, and `.txt` file-number extractions (header/para-1 for Orders/MO&Os so discussion footnotes never leak; full structured `PurposeFile Number` tables for WTB Transaction Actions PNs). Matches existing `ecfs` `:Document` nodes by normalized `doc_number` / `edocs:<id>` BEFORE creating new nodes so docketed actions (`DA-24-776` → `edocs:404505`, `FCC-25-20` → `edocs:410458`) enrich in place with **0 duplicate `:Document` nodes**, while docket-less actions create `(:Document {document_key:'fcc:DA-...'|'edocs:<id>', doc_source:'edocs'})` with `(:Document)-[:ISSUED_BY {source:'edocs'}]->(:Bureau)`. Strict Principle 6: `IN_PROCEEDING` created ONLY from explicit `(Dkt No ...)` / `Docket/RM:` tokens (never fabricated from ULS file numbers). W19-compliant `TOUCHES_BAND` edges with bare-`PCS` company-name/Narrowband guard.
+- **Read-only Research API (`:8005`), MCP sidecar (`:8006`), OBQC, ETL, Radar & Gate `W23`:**
+  added `GET /documents/edocs` and `GET /documents/edocs/{doc_number}` (`load/research_api.py`, strictly `READ` session + `.resolve().is_relative_to()` path-guarded local `.txt` ordering-clause/query/file-number excerpting), read-only MCP tools `search_edocs_documents` and `get_edocs_document` (`load/mcp_server.py`, 19 tools total), `ISSUED_BY` + new `Document` properties in `lib/obqc.py` & `tools/sync_doc_counts.py`, daily wiring in `fetch/etl_daily.sh`, Section 6 **"Docket-Less Bureau Actions (EDOCS Daily Digest — WTB / SB / OET / AU)"** in `tools/radar_digest.py`, and **Gate `W23` (`edocs-document-integrity`)** in `tools/validate_graph.py` (`24/24` invariants green).
+
 ### D90 (2026-12-21) — Read-only Streamable HTTP MCP sidecar (`:8006`) over Research API (`:8005`)
 
 - **Sidecar architecture (`load/mcp_server.py`, `ecfs-mcp.service`):** thin

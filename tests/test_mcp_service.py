@@ -84,7 +84,7 @@ def test_live_mcp_protocol_end_to_end(live_bearer_token: str):
                     assert init.server_info.name == "ecfs-research"
 
                     tools_res = await session.list_tools()
-                    assert len(tools_res.tools) == 17
+                    assert len(tools_res.tools) == 19
 
                     resources_res = await session.list_resources()
                     assert len(resources_res.resources) == 4
@@ -138,7 +138,27 @@ def test_live_mcp_protocol_end_to_end(live_bearer_token: str):
                     assert census["docket"] == "25-110"
                     assert census["corpus_stats"]["total_chunks"] > 0
 
-                    # 7. Clean MCP tool error on upstream 404
+                    # 7. search_edocs_documents & get_edocs_document
+                    edocs_search = _extract_tool_json(
+                        await session.call_tool(
+                            "search_edocs_documents",
+                            {"file_number": "0011022019", "include_excerpt": True},
+                        )
+                    )
+                    assert edocs_search["count"] >= 1
+                    assert edocs_search["documents"][0]["doc_number"] == "DA-25-535"
+                    assert "IT IS ORDERED" in (edocs_search["documents"][0]["excerpt"] or "")
+
+                    edocs_single = _extract_tool_json(
+                        await session.call_tool(
+                            "get_edocs_document",
+                            {"doc_number": "DA-25-535"},
+                        )
+                    )
+                    assert edocs_single["document_key"] == "fcc:DA-25-535"
+                    assert edocs_single["bureaus"] == ["WTB"]
+
+                    # 8. Clean MCP tool error on upstream 404
                     err_res = await session.call_tool("get_docket_dossier", {"bureau_id": "99-999"})
                     assert err_res.is_error is True
                     assert "404" in err_res.content[0].text

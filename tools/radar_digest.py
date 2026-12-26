@@ -12,6 +12,7 @@ for daily cron or periodic lookbacks:
   4. New Standard Filings in priority/active dockets with canonical Filer & counsel.
   5. Filer Stance Shifts across filing dates/stages (v2 Position deltas).
   6. Coalition / Joint-Filing Activity (JOINT_MEMBER rollups).
+  7. Docket-Less Bureau Actions (EDOCS Daily Digest — WTB / SB / OET / AU, D91).
 
 Usage:
   venv/bin/python tools/radar_digest.py --days 7
@@ -196,6 +197,52 @@ def query_stance_shifts(since: str) -> list[dict[str, Any]]:
     return shifts
 
 
+def query_edocs_bureau_actions(since: str) -> list[dict[str, Any]]:
+    """Substantive docket-less Bureau actions from EDOCS Daily Digest / Bureau RSS since `since`."""
+    rows = run(
+        """
+        MATCH (d:Document)-[:ISSUED_BY]->(b:Bureau)
+        WHERE (d.doc_source = 'edocs' OR d.edocs_enriched = true)
+          AND coalesce(d.released_date, substring(d.date, 0, 10)) >= $since
+          AND d.fcc_doc_type IN $types
+          AND NOT (d)-[:IN_PROCEEDING]->(:Proceeding)
+        WITH d,
+             collect(DISTINCT coalesce(b.edocs_bureau_code, b.code)) AS bureaus
+        WITH d, bureaus,
+             any(bc IN bureaus WHERE bc IN ['WTB', 'SB', 'OET', 'AU']) AS is_focus_bureau
+        WHERE (
+            d.doc_number STARTS WITH 'DA-'
+            OR d.doc_number STARTS WITH 'FCC-'
+            OR d.fcc_doc_type IN ['R&O', 'MO&O / Recon', 'NPRM', 'FNPRM', 'NOI']
+            OR (
+                is_focus_bureau
+                AND (
+                    toUpper(coalesce(d.title, '')) CONTAINS 'ASSIGNMENT OF LICENSE'
+                    OR toUpper(coalesce(d.title, '')) CONTAINS 'TRANSFER OF CONTROL'
+                )
+                AND toUpper(coalesce(d.title, '')) CONTAINS 'ACTION'
+                AND NOT toUpper(coalesce(d.title, '')) CONTAINS 'ACCEPTED FOR'
+            )
+        )
+        RETURN coalesce(d.released_date, substring(d.date, 0, 10)) AS released_date,
+               d.doc_number AS doc_number,
+               d.doc_type AS doc_type,
+               d.fcc_doc_type AS fcc_doc_type,
+               d.report_number AS report_number,
+               d.title AS title,
+               d.synopsis AS synopsis,
+               coalesce(d.file_numbers, []) AS file_numbers,
+               bureaus,
+               is_focus_bureau
+        ORDER BY is_focus_bureau DESC, released_date DESC, d.doc_number ASC
+        LIMIT 30
+        """,
+        since=since,
+        types=SUBSTANTIVE_FCC_TYPES,
+    )
+    return [r.data() for r in rows]
+
+
 def query_coalition_activity(since: str) -> list[dict[str, Any]]:
     """Recent joint filings by coalitions (rolled up to JOINT_MEMBER parties)."""
     rows = run(
@@ -321,6 +368,30 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"(Dockets `{dks}`): **{c['coalition']}** — members: {members}"
             )
 
+    edocs_actions = report.get("edocs_bureau_actions") or []
+    lines += [
+        f"",
+        f"## 6. Docket-Less Bureau Actions (EDOCS Daily Digest — WTB / SB / OET / AU) ({len(edocs_actions)})",
+        f"",
+    ]
+    if not edocs_actions:
+        lines.append("_No substantive docket-less EDOCS Bureau actions in this window._")
+    else:
+        for ea in edocs_actions:
+            burs = ", ".join(ea.get("bureaus") or []) or "FCC"
+            rep = f" · Report No. `{ea['report_number']}`" if ea.get("report_number") else ""
+            fns = ea.get("file_numbers") or []
+            fn_str = ""
+            if fns:
+                shown = ", ".join(fns[:4])
+                more = f" (+{len(fns) - 4} more)" if len(fns) > 4 else ""
+                fn_str = f" · ULS File Nos: `{shown}`{more}"
+            syn = f"\n  - {ea['synopsis']}" if ea.get("synopsis") else ""
+            lines.append(
+                f"- **{ea['released_date']}** `{ea['doc_number']}` (`{ea['doc_type']}`, {burs}){rep}{fn_str}: "
+                f"{ea['title']}{syn}"
+            )
+
     return "\n".join(lines) + "\n"
 
 
@@ -340,6 +411,7 @@ def generate_report(since: str, skip_validate: bool = False) -> dict[str, Any]:
         "new_filings": query_new_filings(since),
         "stance_shifts": query_stance_shifts(since),
         "coalition_activity": query_coalition_activity(since),
+        "edocs_bureau_actions": query_edocs_bureau_actions(since),
     }
 
 

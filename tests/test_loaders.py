@@ -52,3 +52,22 @@ def test_express_text_hashes_conform_d48():
             assert g[0]["h"] == text_hash(d["text_data"]), f"stale hash {d['id_submission']}"
             checked += 1
     assert checked > 0
+
+
+def test_edocs_loader_rerun_is_noop_and_zero_duplicates():
+    """Re-running load_edocs must not change node/edge counts, and DA-24-776/FCC-25-20/DA-25-535 have 1 node each."""
+    import subprocess
+    before = snapshot()
+    res = subprocess.run(
+        [sys.executable, str(Path(__file__).parent.parent / "load" / "load_edocs.py")],
+        capture_output=True, text=True, timeout=300)
+    assert res.returncode == 0, res.stderr[-400:]
+    after = snapshot()
+    assert before == after, f"load_edocs mutated the graph: {before} -> {after}"
+
+    for dn in ("DA-25-535", "DOC-412634", "DA-24-776", "FCC-25-20"):
+        c = run(
+            "MATCH (d:Document {doc_number:$dn}) WHERE d.doc_source IN ['ecfs','edocs'] RETURN count(d) AS c",
+            dn=dn,
+        )[0]["c"]
+        assert c == 1, f"expected exactly 1 Document for {dn}, got {c}"

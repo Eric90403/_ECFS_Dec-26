@@ -92,10 +92,52 @@ def test_docket_topic_census_and_anchor():
     assert len(anc["query_hits"]) >= 1
 
 
+def test_edocs_documents_live():
+    d = get("/documents/edocs?file_number=0011022019&include_excerpt=true")
+    assert d["count"] >= 1
+    by_num = {doc["doc_number"]: doc for doc in d["documents"]}
+    assert "DA-25-535" in by_num
+    da = by_num["DA-25-535"]
+    assert d["documents"][0]["doc_number"] == "DA-25-535"
+    assert da["doc_source"] == "edocs"
+    assert da["doc_type"] == "MO&O"
+    assert da["fcc_doc_type"] == "MO&O / Recon"
+    assert da["bureaus"] == ["WTB"]
+    assert da["adopted_date"] == "2025-06-20"
+    assert da["released_date"] == "2025-06-20"
+    assert da["digest_date"] == "2025-06-23"
+    assert "0011022019" in da["file_numbers"]
+    assert da["dockets"] == []
+    assert da["attachment_sha256"] and len(da["attachment_sha256"]) == 64
+    assert "IT IS ORDERED" in (da["excerpt"] or "")
+
+    # Weekly WTB Transaction Actions PN Report No. 19674
+    if "DOC-412634" in by_num:
+        assert by_num["DOC-412634"]["report_number"] == "19674"
+        assert "0011022019" in (by_num["DOC-412634"]["excerpt"] or "")
+
+    # Single-doc endpoint + enriched docketed ECFS uploads (zero duplicates)
+    s_da = get("/documents/edocs/DA-25-535")
+    assert s_da["document_key"] == "fcc:DA-25-535"
+    assert "IT IS ORDERED" in (s_da["excerpt"] or "")
+
+    s_776 = get("/documents/edocs/DA-24-776?include_excerpt=false")
+    assert s_776["document_key"] == "edocs:404505"
+    assert s_776["doc_source"] == "ecfs"
+    assert "24-240" in s_776["dockets"]
+    assert "WTB" in s_776["bureaus"]
+
+    s_20 = get("/documents/edocs/FCC-25-20?include_excerpt=false")
+    assert s_20["document_key"] == "edocs:410458"
+    assert s_20["doc_source"] == "ecfs"
+    assert "25-110" in s_20["dockets"]
+
+
 def test_404s():
     for path in [
         "/docket/99-999/dossier", "/filer/ZZZZNOPE/profile",
         "/rule/99.9999/history", "/spectrum/term/no-such-term/filings",
+        "/documents/edocs/DA-99-99999",
     ]:
         try:
             get(path)

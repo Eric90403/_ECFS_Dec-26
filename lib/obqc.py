@@ -39,6 +39,9 @@ VALID_LABELS: dict[str, set[str]] = {
         "fcc_doc_type", "fcc_doc_type_id", "fcc_doc_type_rule", "date",
         "citation", "title", "url", "action", "cfr_parts", "rin", "doc_number",
         "amends_allocation_table", "fahf_title", "fahf_edition",
+        "adopted_date", "released_date", "digest_date", "file_numbers",
+        "report_number", "synopsis", "pdf_url", "txt_url", "local_txt_path",
+        "local_pdf_path", "attachment_sha256", "edocs_enriched", "edocs_id",
     },
     "Rulemaking": {"key", "rin", "name"},
     "RuleSection": {
@@ -105,6 +108,7 @@ VALID_RELATIONS: dict[str, set[tuple[str, str]]] = {
     "REVIEW_PAIR": {("Filer", "Filer")},
     "JOINT_MEMBER": {("Filer", "Filer")},
     "ADMINISTERED_BY": {("Proceeding", "Bureau")},
+    "ISSUED_BY": {("Document", "Bureau")},
     "HAS_POSITION": {("Filing", "Position")},
     "TAKES_POSITION": {("Filer", "Position")},
     "ON_ISSUE": {("Position", "Issue"), ("Recommendation", "Issue")},

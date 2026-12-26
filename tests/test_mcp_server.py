@@ -41,6 +41,8 @@ EXPECTED_TOOLS = {
     "search_graphrag",
     "get_docket_anchor",
     "run_docket_topic_census",
+    "search_edocs_documents",
+    "get_edocs_document",
 }
 
 EXPECTED_RESOURCES = {
@@ -125,12 +127,12 @@ def _make_mock_app(
 # ---------------------------------------------------------------------------
 
 
-def test_all_17_tools_registered_with_readonly_annotations_and_schemas():
+def test_all_19_tools_registered_with_readonly_annotations_and_schemas():
     server, _ = create_mcp_server()
     tools = asyncio.run(server.list_tools())
     names = {t.name for t in tools}
     assert names == EXPECTED_TOOLS
-    assert len(tools) == 17
+    assert len(tools) == 19
     for tool in tools:
         assert tool.description and len(tool.description.strip()) > 10, f"empty description on {tool.name}"
         assert isinstance(tool.input_schema, dict)
@@ -213,6 +215,14 @@ def test_path_url_encoding_and_route_forwarding(tmp_path: Path):
                 "run_docket_topic_census",
                 {"bureau_id": "25-110", "terms": ["BPS"], "max_filings": 10},
             ),
+            (
+                "search_edocs_documents",
+                {"file_number": "0011022019", "bureau": "WTB", "include_excerpt": True},
+            ),
+            (
+                "get_edocs_document",
+                {"doc_number": "DA-25-535", "include_excerpt": True},
+            ),
         ]
         for idx, (tool_name, args) in enumerate(calls, 1):
             r = _rpc(client, "tools/call", {"name": tool_name, "arguments": args}, token=raw_token, req_id=idx)
@@ -220,7 +230,21 @@ def test_path_url_encoding_and_route_forwarding(tmp_path: Path):
             payload = _parse_mcp_response(r)
             assert payload["result"].get("isError") is not True
 
+        # Blank doc_number raises clean MCP ToolError before hitting FastAPI 307 redirect
+        r_blank = _rpc(
+            client,
+            "tools/call",
+            {"name": "get_edocs_document", "arguments": {"doc_number": "   "}},
+            token=raw_token,
+            req_id=99,
+        )
+        assert r_blank.status_code == 200
+        err_body = _parse_mcp_response(r_blank)
+        assert err_body["result"]["isError"] is True
+        assert "non-empty" in err_body["result"]["content"][0]["text"]
+
     raw_paths = [p for _, p, _ in seen]
+    assert len(raw_paths) == 10
     assert raw_paths[0] == "/filer/National%20Association%20of%20Broadcasters/profile"
     assert raw_paths[1] == "/filer/AT%26T%20%2F%20BellSouth/positions"
     assert raw_paths[2] == "/rulemaking/rin%3A3060-AK00/dossier"
@@ -233,6 +257,12 @@ def test_path_url_encoding_and_route_forwarding(tmp_path: Path):
     assert json.loads(seen[6][2]) == {"cypher": "MATCH (p:Proceeding) RETURN p LIMIT 1"}
     assert seen[7][0] == "POST" and seen[7][1] == "/docket/25-110/topic-census"
     assert json.loads(seen[7][2])["terms"] == ["BPS"]
+    assert raw_paths[8].startswith("/documents/edocs?")
+    assert "file_number=0011022019" in raw_paths[8]
+    assert "bureau=WTB" in raw_paths[8]
+    assert "include_excerpt=true" in raw_paths[8]
+    assert raw_paths[9].startswith("/documents/edocs/DA-25-535?")
+    assert "include_excerpt=true" in raw_paths[9]
 
 
 # ---------------------------------------------------------------------------
