@@ -2,10 +2,11 @@
 
 **Purpose:** This directory (`taxonomy/`) is the human-governed, version-controlled
 source of truth for the ECFS Knowledge Graph's cross-docket regulatory taxonomy
-(`docs/NORTH_STAR.md`, Axis 1). **All 7 YAML files (6 taxonomy facets + curated
-`Issue → Topic` map) are currently `certified` and loaded in Neo4j
-(`D75`/`D76`/`D80`/`D86`/`D87`, pinned by `W14`–`W18` & `W21`); any new or edited
-terms require `status: certified` before reload.**
+(`docs/NORTH_STAR.md`, Axis 1). **All 7 YAML files (5 term-based taxonomy facets
++ 2 curated mapping files: `corporate_lineage.yaml` and `issue_topic_map.yaml`)
+are currently `certified` and loaded in Neo4j (`D75`/`D76`/`D80`/`D86`/`D87`,
+pinned by `W14`–`W18` & `W21`); any new or edited terms/mappings require
+`status: certified` before reload.**
 
 ---
 
@@ -53,10 +54,16 @@ Spectrum band entries additionally carry `min_mhz`, `max_mhz` (numeric MHz bound
 2. **Check boundaries (`does_not_include`):** Tighten any overlap between adjacent terms (e.g., `shared-use-coordinated` vs. `dynamic-spectrum-sharing`, or `scs-d2d` vs. `mss-mobile-satellite`).
 3. **Add missing synonyms & bands:** Append acronyms, docket shorthand, or sub-bands directly to `synonyms` or `terms`. Keep hierarchy depth **≤ 3 levels**—put extra specificity in `scope_note` or `examples`, not deeper branches.
 4. **Record comments in `review_notes`:** If a term needs follow-up against live ECFS dockets or § 2.106 footnotes, set `status: needs_revision` and note the question in `review_notes`.
-5. **Validate after any edit:** Run the deterministic validator (read-only, zero Neo4j writes):
+5. **Validate after any edit:** Run the deterministic read-only validators (zero Neo4j writes):
    ```bash
+   # Validates the 5 term-based facets (fr_doc_types, spectrum_bands, services_technologies,
+   # licensing_philosophy, policy_topics — 92 terms, max depth <= 3)
    venv/bin/python -m lib.taxonomy validate
+
+   # Validates issue_topic_map.yaml against policy_topics.yaml (offline)
+   venv/bin/python -c "from lib.topics import validate_issue_topic_map; errs = validate_issue_topic_map(require_certified=True); assert not errs, errs; print('ISSUE-TOPIC MAP VALIDATION PASSED')"
    ```
+   `corporate_lineage.yaml` is validated by `load/load_lineage.py` and pinned by `W18` (and `issue_topic_map.yaml` by `load/load_topics.py` + `W21`) in `tools/validate_graph.py`.
    To preview how the `W6` crosswalk classifies sample FR records:
    ```bash
    venv/bin/python -m lib.taxonomy status

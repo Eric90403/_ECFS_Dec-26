@@ -138,7 +138,7 @@ point to its decision number.
 | `ecfs-research.service` | service | always | read-only Research API :8005 (18 research routes + `/health`) |
 | `ecfs-mcp.service` | service | always | read-only Streamable HTTP MCP sidecar :8006 (`load/mcp_server.py`, D90/D91) |
 | `ecfs-etl-daily.timer` → `.service` | oneshot | 05:30 | filings walk (resumable), FR sync, load_filings, EDOCS RSS/Daily Digest sync & load (D91), validation suite (campaign step disabled, D38) |
-| `ecfs-radar-daily.timer` → `.service` | oneshot | 06:30 | daily regulatory-radar digest (`tools/radar_daily.sh`, Priority Docket Watch `26-263` + `25-168`, D81) |
+| `ecfs-radar-daily.timer` → `.service` | oneshot | 06:30 | daily regulatory-radar digest (`tools/radar_daily.sh`, Priority Docket Watch `26-263` + `25-168` [D81] & Docket-Less EDOCS Bureau Actions Section 6 [D91]) |
 | `ecfs-etl-weekly.timer` → `.service` | oneshot | Mon 04:30 | proceedings refresh, eCFR section sync, truth-spine reload |
 | `ecfs-backup.timer` → `.service` | oneshot | 03:30 | stop neo4j → `neo4j-admin dump` → start; keep 14 |
 
