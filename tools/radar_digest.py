@@ -12,6 +12,7 @@ for daily cron or periodic lookbacks:
   4. New Standard Filings in priority/active dockets with canonical Filer & counsel.
   5. Filer Stance Shifts across filing dates/stages (v2 Position deltas).
   6. Coalition / Joint-Filing Activity (JOINT_MEMBER rollups).
+  7. Docket-Less Bureau Actions (EDOCS Daily Digest — WTB / SB / OET / AU, D91).
 
 Usage:
   venv/bin/python tools/radar_digest.py --days 7

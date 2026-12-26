@@ -43,7 +43,7 @@ ECFS Research API (load/research_api.py — ecfs-research.service, :8005)
 
 ---
 
-## 3. Exposed Tools (17) & Discovery Resources (4)
+## 3. Exposed Tools (19) & Discovery Resources (4)
 
 ### Tools
 
@@ -66,6 +66,8 @@ ECFS Research API (load/research_api.py — ecfs-research.service, :8005)
 | `search_graphrag` | `POST /search/graphrag` | **Yes** |
 | `get_docket_anchor` | `GET /docket/{bureau_id}/anchor` | No |
 | `run_docket_topic_census` | `POST /docket/{bureau_id}/topic-census` | **Yes** |
+| `search_edocs_documents` | `GET /documents/edocs` | No |
+| `get_edocs_document` | `GET /documents/edocs/{doc_number}` | No |
 
 ### Discovery Resources
 

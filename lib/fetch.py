@@ -178,8 +178,13 @@ def _honor_ratelimit(headers: dict[str, str]) -> None:
             reset = float(reset_s)
         except ValueError:
             reset = 0.0
-        # Cap accidental epoch timestamps; sleep modest cooldown for rolling window reset
-        wait = reset if 0.0 < reset <= 30.0 else 2.0
+        if reset > 1_000_000_000:
+            # Unix epoch timestamp
+            wait = min(max(reset - time.time(), 1.5), 30.0)
+        elif 0.0 < reset <= 30.0:
+            wait = reset
+        else:
+            wait = 2.0
         time.sleep(max(1.5, wait))
 
 
@@ -191,9 +196,11 @@ def fetch_with_headers(
     retries: int = RETRY_LIMIT,
     backoff: float = 2.0,
     raw: bool = False,
+    check_ecfs_degrade: bool = False,
 ) -> tuple[bytes | str, dict[str, str]]:
-    """Like `fetch()`, but captures final HTTP response headers via `-D /dev/stderr`
-    and honors `x-ratelimit-remaining` / `x-ratelimit-reset` on api2.fcc.gov & docs.fcc.gov."""
+    """Like `fetch()`, but captures final HTTP response headers via `-D /dev/stderr`,
+    guards against truncated curl transfers (`proc.returncode != 0`), and honors
+    `x-ratelimit-remaining` / `x-ratelimit-reset` on api2.fcc.gov & docs.fcc.gov."""
     hdr = dict(BASE_HEADERS)
     if headers:
         hdr.update(headers)
@@ -209,12 +216,25 @@ def fetch_with_headers(
         _pace()
         proc = subprocess.run(argv, input=config, capture_output=True, text=False)
         resp_headers = _parse_response_headers(proc.stderr or b"")
+        if proc.returncode != 0:
+            last_err = FetchError(
+                f"curl failed with exit code {proc.returncode} (attempt {attempt + 1})",
+                status=None,
+                url=url,
+            )
+            time.sleep(backoff * (attempt + 1))
+            continue
         body, sep, tail = proc.stdout.rpartition(b"\n")
         tail = tail.strip()
         status = int(tail) if sep and tail.isdigit() else None
         out = body if sep else proc.stdout
         text = out.decode("utf-8", errors="replace")
-        if (status == 200 or status == 400) and not text.lstrip().startswith(("{", "[")):
+        if (
+            check_ecfs_degrade
+            and (status == 200 or status == 400)
+            and len(out) < 1024
+            and not text.lstrip().startswith(("{", "["))
+        ):
             if _degrade_sleep(text, degrade):
                 degrade += 1
                 last_err = FetchError(

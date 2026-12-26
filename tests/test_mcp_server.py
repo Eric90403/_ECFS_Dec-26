@@ -230,7 +230,21 @@ def test_path_url_encoding_and_route_forwarding(tmp_path: Path):
             payload = _parse_mcp_response(r)
             assert payload["result"].get("isError") is not True
 
+        # Blank doc_number raises clean MCP ToolError before hitting FastAPI 307 redirect
+        r_blank = _rpc(
+            client,
+            "tools/call",
+            {"name": "get_edocs_document", "arguments": {"doc_number": "   "}},
+            token=raw_token,
+            req_id=99,
+        )
+        assert r_blank.status_code == 200
+        err_body = _parse_mcp_response(r_blank)
+        assert err_body["result"]["isError"] is True
+        assert "non-empty" in err_body["result"]["content"][0]["text"]
+
     raw_paths = [p for _, p, _ in seen]
+    assert len(raw_paths) == 10
     assert raw_paths[0] == "/filer/National%20Association%20of%20Broadcasters/profile"
     assert raw_paths[1] == "/filer/AT%26T%20%2F%20BellSouth/positions"
     assert raw_paths[2] == "/rulemaking/rin%3A3060-AK00/dossier"

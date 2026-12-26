@@ -3,6 +3,7 @@
 Pure, offline, stdlib-only module shared across:
   - `fetch/fetch_edocs.py`
   - `load/load_edocs.py`
+  - `load/load_truth_spine.py`
   - `load/research_api.py`
   - `tools/validate_graph.py`
 
@@ -18,14 +19,15 @@ from __future__ import annotations
 import hashlib
 import html as html_lib
 import re
+import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-# Canonical W23 document number format
-EDOCS_DOC_NUMBER_RE = re.compile(r"^(DA|FCC|DOC)-(\d{2}-\d+|\d+)$")
+# Canonical W23 document number format (strict: DA/FCC use YY-N+, DOC uses digits only)
+EDOCS_DOC_NUMBER_RE = re.compile(r"^(?:(?:DA|FCC)-\d{2}-\d+|DOC-\d+)$")
 FILE_NUMBER_10_RE = re.compile(r"^\d{10}$")
 DOCKET_TOKEN_RE = re.compile(r"\b(\d{2}-\d{1,4})\b")
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -44,6 +46,8 @@ SUBSTANTIVE_FCC_TYPES: frozenset[str] = frozenset({
 })
 
 # Canonical EDOCS bureau code -> (Neo4j Bureau.code, display name, canonical edocs_bureau_code)
+# Matches canonical ECFS Bureau.code nodes (e.g. CG/WC/GC/MR/CB/OSEC) so
+# (Proceeding)-[:ADMINISTERED_BY]->(Bureau)<-[:ISSUED_BY]-(Document) joins stay unified.
 EDOCS_BUREAU_MAP: dict[str, tuple[str, str, str]] = {
     "WTB": ("WTB", "Wireless Telecommunications Bureau", "WTB"),
     "WT": ("WTB", "Wireless Telecommunications Bureau", "WTB"),
@@ -59,8 +63,8 @@ EDOCS_BUREAU_MAP: dict[str, tuple[str, str, str]] = {
     "OIA": ("OIA", "Office of International Affairs", "OIA"),
     "WCB": ("WC", "Wireline Competition Bureau", "WCB"),
     "WC": ("WC", "Wireline Competition Bureau", "WCB"),
-    "CGB": ("CGB", "Consumer and Governmental Affairs Bureau", "CGB"),
-    "CG": ("CGB", "Consumer and Governmental Affairs Bureau", "CGB"),
+    "CGB": ("CG", "Consumer and Governmental Affairs Bureau", "CGB"),
+    "CG": ("CG", "Consumer and Governmental Affairs Bureau", "CGB"),
     "OGC": ("GC", "Office of General Counsel", "OGC"),
     "GC": ("GC", "Office of General Counsel", "OGC"),
     "OMD": ("OMD", "Office of Managing Director", "OMD"),
@@ -73,7 +77,8 @@ EDOCS_BUREAU_MAP: dict[str, tuple[str, str, str]] = {
     "OL": ("OL", "Office of Legislative Affairs", "OLA"),
     "IB": ("IB", "International Bureau", "IB"),
     "FCC": ("FCC", "Federal Communications Commission", "FCC"),
-    "OS": ("OS", "Office of the Secretary", "OS"),
+    "OS": ("OSEC", "Office of the Secretary", "OS"),
+    "OSEC": ("OSEC", "Office of the Secretary", "OS"),
     "OIG": ("OIG", "Office of Inspector General", "OIG"),
     "OALJ": ("OALJ", "Office of Administrative Law Judges", "OALJ"),
     "OWD": ("OWD", "Office of Workplace Diversity", "OWD"),
@@ -172,20 +177,24 @@ def normalize_doc_number(raw: str | None) -> str | None:
     """Normalize FCC/DA/DOC document numbers to canonical W23 form.
 
     Examples:
-      'DA 25-535'         -> 'DA-25-535'
-      'da-25-535A1.pdf'   -> 'DA-25-535'
-      'FCC 26-96'         -> 'FCC-26-96'
-      'DOC-412634A1.txt'  -> 'DOC-412634'
-      'FCC-25-20A2.docx'  -> 'FCC-25-20'
+      'DA 25-535'              -> 'DA-25-535'
+      'da-25-535A1.pdf'        -> 'DA-25-535'
+      'DA-18-253A1_Rcd.pdf'    -> 'DA-18-253'
+      'FCC 26-96'              -> 'FCC-26-96'
+      'DOC-412634A1.txt?x=1'   -> 'DOC-412634'
+      'FCC-25-20A2.docx'       -> 'FCC-25-20'
     """
     if not raw:
         return None
     s = raw.strip()
-    # If given a URL or path, isolate basename first
-    if "/" in s:
+    # Strip URL query/fragment before isolating basename
+    if "://" in s or "/" in s:
+        s = urllib.parse.urlsplit(s).path
         s = s.rsplit("/", 1)[-1]
-    # Strip attachment suffix like A1.txt, A2.pdf, A1
-    s = re.sub(r"A\d+(?:\.[A-Za-z0-9]+)?$", "", s, flags=re.I)
+    else:
+        s = s.split("?", 1)[0].split("#", 1)[0]
+    # Strip attachment suffix like A1.txt, A2.pdf, A1_Rcd.pdf, A1
+    s = re.sub(r"A\d+(?:_Rcd)?(?:\.[A-Za-z0-9]+)?$", "", s, flags=re.I)
     s = re.sub(r"\.[A-Za-z0-9]+$", "", s)
     s = re.sub(r"\s+", "-", s.strip().upper())
     # Handle "DA-NO.-25-535" or "FCC-NO.-26-96"
@@ -234,8 +243,8 @@ def normalize_bureau_code(raw: str | None) -> str | None:
     low2 = re.sub(r"\s+bureau$", "", low2).strip()
     if low2 in EDOCS_DISPLAY_TO_CODE:
         return EDOCS_DISPLAY_TO_CODE[low2]
-    if COMMISSIONER_OFFICE_RE.fullmatch(up):
-        return None  # Commissioner office tag (paired with OMR); not a separate Bureau
+    if COMMISSIONER_OFFICE_RE.fullmatch(up) or low.startswith(("office of chairman", "office of commissioner")):
+        return None  # Commissioner office tag (paired with OMR/Bureau); not a separate Bureau
     return None
 
 
@@ -257,6 +266,11 @@ def map_edocs_doc_type(
 
     Returns `(fcc_doc_type, fcc_doc_type_id, fcc_doc_type_rule)`.
     Never overwrites raw `doc_type`.
+
+    Note: Title-based `Sunshine` matching is intentionally scoped to Notices /
+    generic doc types (matching `taxonomy/fr_doc_types.yaml` w6-03) so substantive
+    Orders, MO&Os, NPRMs, FNPRMs, and NOIs mentioning an advisory committee or
+    open meeting in their title are never misclassified as Sunshine.
     """
     raw = (doc_type_raw or "").strip()
     rl = raw.lower()
@@ -265,13 +279,11 @@ def map_edocs_doc_type(
 
     if any(k in rl for k in ("errat", "correct")) or re.search(r"\berrat(?:um|a)\b", tl):
         return ("Correction", "fcc-correction", "edocs-correction")
-    if any(k in rl for k in ("sunshine",)) or any(
-        k in tl for k in ("sunshine act", "open commission meeting", "open meeting", "advisory committee")
-    ):
+    if "sunshine" in rl:
         return ("Sunshine", "fcc-sunshine", "edocs-sunshine")
     if any(k in rl for k in ("mo&o", "memorandum opinion", "reconsideration", "recon")):
         return ("MO&O / Recon", "fcc-moo-recon", "edocs-moo-recon")
-    if "fnprm" in rl or "further notice of proposed" in rl or "further notice of proposed" in tl:
+    if "fnprm" in rl or "further notice of proposed" in rl:
         return ("FNPRM", "fcc-fnprm", "edocs-fnprm")
     if "nprm" in rl or "notice of proposed rulemaking" in rl:
         return ("NPRM", "fcc-nprm", "edocs-nprm")
@@ -286,6 +298,10 @@ def map_edocs_doc_type(
         or rl in ("pn", "pub notice")
         or sl == "public notices"
     ):
+        if any(
+            k in tl for k in ("sunshine act", "open commission meeting", "open meeting", "advisory committee")
+        ):
+            return ("Sunshine", "fcc-sunshine", "edocs-pn-sunshine")
         if "ex parte presentations" in tl or "information collection" in tl or "paperwork reduction" in tl:
             return ("Admin Notice", "fcc-admin-notice", "edocs-pn-admin")
         return ("PN", "fcc-pn", "edocs-pn")
@@ -308,6 +324,10 @@ def map_edocs_doc_type(
         )
     ) or sl == "texts":
         return ("R&O", "fcc-ro", "edocs-order")
+    if any(
+        k in tl for k in ("sunshine act", "open commission meeting", "open meeting", "advisory committee")
+    ):
+        return ("Sunshine", "fcc-sunshine", "edocs-title-sunshine")
     return ("Admin Notice", "fcc-admin-notice", "edocs-fallback")
 
 
@@ -403,14 +423,26 @@ def parse_rss_xml(xml_data: bytes | str, *, bureau_hint: str | None = None) -> l
                 guid = m.group(1)
         raw_title = re.sub(r"\s+", " ", (item.findtext("title") or "")).strip()
         raw_desc = re.sub(r"\s+", " ", (item.findtext("description") or "")).strip()
-        # FCC RSS splits long titles into <title> + <description>; '.' means empty description
-        if raw_desc and raw_desc != ".":
-            full_title = f"{raw_title} {raw_desc}".strip()
-        else:
-            full_title = raw_title
+        desc = None if (not raw_desc or raw_desc == ".") else raw_desc
+        # FCC RSS splits very long WTB/PSHSB PN titles mid-phrase into <description>
+        # (e.g. "...Accepted for" + "Filing", "...Reportable Eligibility" + "Event Applications..."),
+        # while on orders/releases <description> is a prose synopsis (e.g. Lumen Technologies).
+        is_title_continuation = bool(
+            desc
+            and raw_title
+            and not raw_title.endswith((".", "!", "?"))
+            and (
+                len(raw_title) >= 210
+                or raw_title.upper().endswith(("REPORTABLE ELIGIBILITY", "REPORTABLE", "ACCEPTED FOR", "ACCEPTED"))
+                or desc.lower() in ("filing", "for filing")
+            )
+        )
+        full_title = f"{raw_title} {desc}".strip() if is_title_continuation else raw_title
         items.append({
             "edocs_id": guid or None,
+            "raw_title": raw_title,
             "title": full_title,
+            "synopsis": None if is_title_continuation else desc,
             "link": link or (f"https://www.fcc.gov/edoc/{guid}" if guid else None),
             "bureaus": [norm_bureau] if norm_bureau else [],
             "rss_pub_date": pub_date,
@@ -505,36 +537,46 @@ class _DailyDigestHTMLParser(HTMLParser):
 
 
 def _pick_primary_attachment_urls(links: list[str]) -> tuple[str | None, str | None, str | None]:
-    """Select primary (A1 preferred) pdf, txt, docx URLs from docs.fcc.gov attachment links."""
-    att_links = [u for u in links if "docs.fcc.gov/public/attachments/" in u]
+    """Select primary (A1 preferred, ties broken by document order) pdf, txt, docx URLs."""
+    att_links = [
+        (idx, u)
+        for idx, u in enumerate(links)
+        if "docs.fcc.gov/public/attachments/" in u
+    ]
 
     def _pick(ext: str) -> str | None:
-        cands = [u for u in att_links if u.lower().endswith(f".{ext}")]
+        cands = [
+            (idx, u)
+            for idx, u in att_links
+            if urllib.parse.urlsplit(u).path.lower().endswith(f".{ext}")
+        ]
         if not cands:
             return None
-        # Prefer A1, then A2, etc.
-        def _rank(u: str) -> tuple[int, str]:
-            m = re.search(r"A(\d+)\.[A-Za-z0-9]+$", u, re.I)
-            return (int(m.group(1)) if m else 999, u)
+
+        def _rank(item: tuple[int, str]) -> tuple[int, int, int]:
+            idx, u = item
+            path = urllib.parse.urlsplit(u).path
+            is_rcd = 1 if re.search(r"_Rcd\.[A-Za-z0-9]+$", path, re.I) else 0
+            m = re.search(r"A(\d+)(?:_Rcd)?\.[A-Za-z0-9]+$", path, re.I)
+            att_no = int(m.group(1)) if m else 999
+            return (is_rcd, att_no, idx)
 
         cands.sort(key=_rank)
-        return cands[0]
+        return cands[0][1]
 
     return _pick("pdf"), _pick("txt"), _pick("docx")
 
 
 def _extract_bureaus_from_digest_text(text: str) -> tuple[list[str], str]:
-    """Extract period-delimited bureau code tokens from a Daily Digest paragraph.
+    """Extract trailing period-delimited bureau code tokens from a Daily Digest paragraph.
 
+    Takes the LAST matching bureau segment so abbreviations inside an ALL-CAPS
+    title (e.g. '. FCC.' or '. MR.') never shadow the trailing bureau tag (e.g. '. WTB.').
     Returns `(canonical_edocs_codes, text_with_bureau_segment_removed)`.
     """
-    # Split on '. ' or '.' boundaries while preserving positions
-    # Look for a segment like ". WTB." or ". WTB PSHSB." or ". OMR OCAG."
-    bureaus: list[str] = []
-    # Match dot-bounded standalone uppercase code groups
+    best_match: tuple[re.Match[str], list[str]] | None = None
     for m in re.finditer(r"(?:^|\.\s+)([A-Z]{2,6}(?:\s+[A-Z]{2,6})*)\s*\.(?=\s|$)", text):
         tokens = m.group(1).split()
-        # Reject single-word prose titles like "ACTIONS", "PLEADINGS", "APPLICATIONS"
         if all(
             (tok in EDOCS_BUREAU_MAP or COMMISSIONER_OFFICE_RE.fullmatch(tok))
             for tok in tokens
@@ -545,11 +587,12 @@ def _extract_bureaus_from_digest_text(text: str) -> tuple[list[str], str]:
                 if c and c not in matched_codes:
                     matched_codes.append(c)
             if matched_codes:
-                bureaus = matched_codes
-                # Remove this exact bureau segment while keeping sentence boundary
-                cleaned = (text[: m.start()] + ". " + text[m.end() :]).strip()
-                return bureaus, re.sub(r"\s+", " ", cleaned)
-    return bureaus, text
+                best_match = (m, matched_codes)
+    if best_match is not None:
+        m, bureaus = best_match
+        cleaned = (text[: m.start()] + ". " + text[m.end() :]).strip()
+        return bureaus, re.sub(r"\s+", " ", cleaned)
+    return [], text
 
 
 def extract_digest_date(html: str) -> str | None:
@@ -596,14 +639,17 @@ def parse_daily_digest_html(
             if "THE FOLLOWING ITEMS ARE DATED AND RELEASED TODAY" in up:
                 block = "main"
                 block_released_date = digest_date
+                section = ""
                 continue
             m_add = re.search(r"ADDENDA:.*RELEASED\s+([A-Z]+\s+\d{1,2},\s+\d{4})", up)
             if m_add:
                 block = "addenda"
                 block_released_date = _parse_month_day_year(m_add.group(1)) or digest_date
+                section = ""
                 continue
             if up.startswith("ADDENDA"):
                 block = "addenda"
+                section = ""
                 continue
             # Section banner (PUBLIC NOTICES, TEXTS, STATEMENT, SPEECHES, NEWS RELEASES, ...)
             if len(up) <= 40 and re.fullmatch(r"[A-Z0-9\s&/-]+", up):
@@ -662,7 +708,7 @@ def parse_daily_digest_html(
                     dockets.append(tok)
         text = re.sub(r"\(\s*Dkt\s+Nos?\.?\s+[^)]+\)\.?", ". ", text, flags=re.I)
 
-        # 5. Adopted date & doc_type_raw
+        # 5. Adopted date & doc_type_raw (handles both "Adopted: YYYY-MM-DD by <type>." and bare "Adopted: YYYY-MM-DD.")
         adopted_date: str | None = None
         doc_type_raw: str | None = None
         m_ad = re.search(r"\bAdopted:\s*(\d{4}-\d{2}-\d{2})\s+by\s+([^.()]+?)\.", text, re.I)
@@ -671,6 +717,10 @@ def parse_daily_digest_html(
             doc_type_raw = re.sub(r"\s+", " ", m_ad.group(2)).strip()
             text = (text[: m_ad.start()] + ". " + text[m_ad.end() :]).strip()
         else:
+            m_ad_only = re.search(r"\bAdopted:\s*(\d{4}-\d{2}-\d{2})\.?", text, re.I)
+            if m_ad_only:
+                adopted_date = m_ad_only.group(1)
+                text = (text[: m_ad_only.start()] + ". " + text[m_ad_only.end() :]).strip()
             m_by = re.search(r"(?:^|\.\s+)by\s+([A-Za-z0-9&/\s-]{2,40}?)\.", text)
             if m_by:
                 doc_type_raw = re.sub(r"\s+", " ", m_by.group(1)).strip()
@@ -689,7 +739,7 @@ def parse_daily_digest_html(
                 doc_type_raw = "Order"
 
         # 6. Strip Contact / News Media Contact / Action by / Comments Due metadata
-        #    (preserve bureau tokens first!)
+        #    (extract trailing bureau tokens first!)
         text = re.sub(r"\.{2,}", ".", re.sub(r"\s+", " ", text)).strip()
         bureaus, text_wo_bureaus = _extract_bureaus_from_digest_text(text)
 
@@ -906,47 +956,161 @@ def parse_edocs_search_html(
     return records
 
 
+_TRACKED_EDOC_FIELD_CLASSES = frozenset({
+    "edoc__full-title",
+    "edoc__doctype",
+    "edoc__field-bureau-office-category",
+    "edoc__short-desc",
+    "edoc__id",
+    "edoc__report-no",
+    "edoc__docket-no",
+    "edoc__docket",
+    "edoc__file-no",
+    "edoc__file-number",
+    "edoc__fcc-record-citation",
+    "edoc__release-dt",
+    "edoc__publish-dt",
+    "edoc__adopted-dt",
+})
+
+
+class _EdocFullPageParser(HTMLParser):
+    """Depth-aware HTML parser for `<article class="node edoc edoc--full">`.
+
+    Handles nested `<article class="node edoc edoc--primary-document">` inside
+    `<div class="edoc__grouped-documents">` without truncating the outer article
+    (preserving the Document Dates sidebar) and isolates primary attachment links
+    from grouped/related document attachments.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.found_article = False
+        self.article_depth = 0
+        self.div_depth = 0
+        self.grouped_div_depth: int | None = None
+        self.primary_att_div_depth: int | None = None
+        self.field_stack: list[tuple[int, str]] = []  # (div_depth, field_cls)
+        self.item_div_depth: int | None = None
+        self.item_buf: list[str] = []
+
+        self.fields: dict[str, list[str]] = {}
+        self.dates: dict[str, str] = {}
+        self.primary_links: list[str] = []
+        self.fallback_links: list[str] = []
+
+    def _in_grouped(self) -> bool:
+        return self.grouped_div_depth is not None or self.article_depth > 1
+
+    def _active_field(self) -> str | None:
+        return self.field_stack[-1][1] if self.field_stack else None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        attr_map = dict(attrs)
+        classes = set((attr_map.get("class") or "").split())
+
+        if t == "article":
+            if self.article_depth == 0:
+                if "edoc--full" in classes and not self.found_article:
+                    self.found_article = True
+                    self.article_depth = 1
+            else:
+                self.article_depth += 1
+            return
+
+        if self.article_depth == 0:
+            return
+
+        if t == "div":
+            self.div_depth += 1
+            if "edoc__grouped-documents" in classes and self.grouped_div_depth is None:
+                self.grouped_div_depth = self.div_depth
+            if not self._in_grouped():
+                if "edoc__attachment" in classes and self.primary_att_div_depth is None:
+                    self.primary_att_div_depth = self.div_depth
+                matched_fields = classes & _TRACKED_EDOC_FIELD_CLASSES
+                if matched_fields:
+                    self.field_stack.append((self.div_depth, next(iter(matched_fields))))
+                elif "field__item" in classes and self._active_field() and self.item_div_depth is None:
+                    self.item_div_depth = self.div_depth
+                    self.item_buf = []
+        elif t == "time" and not self._in_grouped():
+            af = self._active_field()
+            dt_attr = attr_map.get("datetime") or ""
+            if af in ("edoc__release-dt", "edoc__publish-dt", "edoc__adopted-dt"):
+                m = re.match(r"(\d{4}-\d{2}-\d{2})", dt_attr)
+                if m and af not in self.dates:
+                    self.dates[af] = m.group(1)
+        elif t == "a" and not self._in_grouped():
+            href = (attr_map.get("href") or "").strip()
+            if "docs.fcc.gov/public/attachments/" in href:
+                if self.primary_att_div_depth is not None:
+                    self.primary_links.append(href)
+                else:
+                    self.fallback_links.append(href)
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t == "article" and self.article_depth > 0:
+            self.article_depth -= 1
+            return
+
+        if self.article_depth == 0:
+            return
+
+        if t == "div" and self.div_depth > 0:
+            if self.item_div_depth == self.div_depth:
+                af = self._active_field()
+                txt = re.sub(r"\s+", " ", "".join(self.item_buf)).strip()
+                if af and txt:
+                    self.fields.setdefault(af, []).append(txt)
+                    if af in ("edoc__release-dt", "edoc__publish-dt", "edoc__adopted-dt") and af not in self.dates:
+                        parsed_dt = _parse_month_day_year(txt)
+                        if parsed_dt:
+                            self.dates[af] = parsed_dt
+                self.item_div_depth = None
+                self.item_buf = []
+            if self.field_stack and self.field_stack[-1][0] == self.div_depth:
+                self.field_stack.pop()
+            if self.primary_att_div_depth == self.div_depth:
+                self.primary_att_div_depth = None
+            if self.grouped_div_depth == self.div_depth:
+                self.grouped_div_depth = None
+            self.div_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self.article_depth == 1 and self.item_div_depth is not None and not self._in_grouped():
+            self.item_buf.append(data)
+
+
 def parse_edoc_full_page_html(html: str, *, guid: str | None = None) -> dict[str, Any] | None:
     """Parse canonical `<article class="node edoc edoc--full">` from `/edoc/<guid>`."""
-    m_art = re.search(
-        r'<article\s+class="[^"]*edoc--full[^"]*"[^>]*>(.*?)</article>',
-        html,
-        re.S | re.I,
-    )
-    if not m_art:
+    parser = _EdocFullPageParser()
+    parser.feed(html)
+    if not parser.found_article:
         return None
-    art = m_art.group(1)
 
-    def _div_items(cls: str) -> list[str]:
-        m = re.search(rf'<div\s+class="{re.escape(cls)}[^"]*"[^>]*>(.*?)</li>', art, re.S | re.I)
-        if not m:
-            return []
-        return [_strip_tags(x) for x in re.findall(r'<div\s+class="field__item"[^>]*>(.*?)</div>', m.group(1), re.S | re.I)]
-
-    full_titles = _div_items("edoc__full-title")
+    full_titles = parser.fields.get("edoc__full-title") or []
     title = full_titles[0] if full_titles else ""
-    doc_types = _div_items("edoc__doctype")
+    doc_types = parser.fields.get("edoc__doctype") or []
     doc_type_raw = doc_types[0] if doc_types else "Order"
-    bureau_names = _div_items("edoc__field-bureau-office-category")
+    bureau_names = parser.fields.get("edoc__field-bureau-office-category") or []
     bureaus = sorted({c for b in bureau_names if (c := normalize_bureau_code(b))}) or ["FCC"]
-    descs = _div_items("edoc__short-desc")
+    descs = parser.fields.get("edoc__short-desc") or []
     synopsis = descs[0] if descs else None
-    da_ids = _div_items("edoc__id")
-    rep_nos = _div_items("edoc__report-no")
+    da_ids = parser.fields.get("edoc__id") or []
+    rep_nos = parser.fields.get("edoc__report-no") or []
     report_number = rep_nos[0] if rep_nos else None
-    dkt_items = _div_items("edoc__docket-no") + _div_items("edoc__docket")
-    file_items = _div_items("edoc__file-no") + _div_items("edoc__file-number")
-    cite_items = _div_items("edoc__fcc-record")
+    dkt_items = (parser.fields.get("edoc__docket-no") or []) + (parser.fields.get("edoc__docket") or [])
+    file_items = (parser.fields.get("edoc__file-no") or []) + (parser.fields.get("edoc__file-number") or [])
+    cite_items = parser.fields.get("edoc__fcc-record-citation") or []
 
-    # Dates
-    def _date_div(cls: str) -> str | None:
-        m = re.search(rf'<div\s+class="{re.escape(cls)}[^"]*"[^>]*>(.*?)</li>', art, re.S | re.I)
-        return _extract_time_iso(m.group(1)) if m else None
+    released_date = parser.dates.get("edoc__release-dt") or parser.dates.get("edoc__publish-dt")
+    adopted_date = parser.dates.get("edoc__adopted-dt")
 
-    released_date = _date_div("edoc__release-dt") or _date_div("edoc__publish-dt")
-    adopted_date = _date_div("edoc__adopted-dt")
-
-    links = re.findall(r'href="(https://docs\.fcc\.gov/public/attachments/[^"]+)"', art, re.I)
+    # Prefer explicit primary attachment links (never grouped/related docs); fall back to non-grouped links
+    links = parser.primary_links or parser.fallback_links
     pdf_url, txt_url, docx_url = _pick_primary_attachment_urls(links)
 
     doc_number = normalize_doc_number(da_ids[0]) if da_ids else None

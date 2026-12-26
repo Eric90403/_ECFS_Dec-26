@@ -1,7 +1,7 @@
 # Hermes Research Agent Contract
 
-Status: **active** (v1.5 — updated 2026-12-25 after full 13-docket Mistral 5 Nano
-migration & truncation hardening, `24-240`/`24-99`/`17-200`/`25-240` onboarding,
+Status: **active** (v1.6 — updated 2026-12-26 with docket-less FCC EDOCS / Bureau RSS
+ingestion D91 on `:8005`/`:8006`, following the 13-docket Mistral 5 Nano baseline,
 Topic crosswalk & spectrum mention evidence D85–D89, and `:8006` MCP sidecar D90).
 
 This document is the read-only consumption contract for Hermes research agents
@@ -27,6 +27,7 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 | One-step Graph-Enhanced Vector Search (Qdrant ↔ Neo4j) | Research API (`:8005`) | `POST /search/graphrag` (`{query, collection, top_k, rerank}`) |
 | Single-call docket topic census (Qdrant + v2 + band mentions + anchor) | Research API (`:8005`) | `POST /docket/{bureau_id}/topic-census` (`{terms, literal_checks, exclude_terms, max_filings}`) |
 | Commission anchor document (NOI/NPRM/PN) text & paragraph search | Research API (`:8005`) | `GET /docket/{bureau_id}/anchor?query=...&start_line=...&end_line=...` |
+| Docket-less & enriched FCC Bureau/EDOCS releases (MO&Os, Orders, WTB Transaction PNs) | Research API (`:8005`) | `GET /documents/edocs?file_number=...&doc_number=...&bureau=...&docket=...&q=...&since=...&until=...&include_excerpt=false&limit=25` and `GET /documents/edocs/{doc_number}` |
 | Ontology pre-check for ad-hoc read-only Cypher (OBQC) | Research API (`:8005`) | `POST /cypher/validate` (`{cypher}`) — always run before custom Cypher |
 | Active Regulatory-Radar daily/periodic digest | CLI (`P3.2`) | `venv/bin/python tools/radar_digest.py --days 7` |
 | Full-text / technical concept search (direct) | Qdrant (`:6333`) | 15 active `*_trx` collections (`fcc_docs_trx` + 13 V2-enriched dockets + `fcc_25_180_trx`; see `ecfs://dockets` for exact names) + GPU host reranker (`:8004`) |
@@ -34,7 +35,7 @@ system internals, see `DATA_MODEL.md` and `ARCHITECTURE.md`.
 
 Base URL: `http://127.0.0.1:8005` (`GET /health` verifies Neo4j connectivity).
 For MCP clients (Hermes, Claude Code, Cursor, VS Code, or remote collaborators),
-all 16 research routes + `/health` plus 4 discovery resources (`ecfs://contract`,
+all 18 research routes + `/health` (19 tools) plus 4 discovery resources (`ecfs://contract`,
 `ecfs://dockets`, `ecfs://taxonomy/spectrum`, `ecfs://taxonomy/topics`) are also
 exposed over Streamable HTTP via the read-only MCP sidecar (`:8006`,
 `load/mcp_server.py` — see `docs/MCP_SERVER.md`).
@@ -130,15 +131,27 @@ remains available as an immediate fallback if MCP registration stays unavailable
   `Document` nodes carry dual `fcc_doc_type` (`R&O`, `NPRM`, `FNPRM`, `NOI`,
   `PN`, `MO&O / Recon`, `Procedural`, `Effective Date`, `Correction`,
   `Sunshine`, `Admin Notice`) without altering raw `Document.doc_type`.
+- **Docket-less FCC Bureau/EDOCS releases (W23 resolved D91):** Daily Bureau RSS
+  (`WTB`, `SB`, `OET`, `AU`, `MB`, `EB`, `PSHSB`), Daily Digest (including
+  Addenda), and deterministic ULS `file_number` lookup ingest docket-less Bureau
+  orders/MO&Os/Transaction Actions PNs as `(:Document {doc_source:'edocs'})-[:ISSUED_BY]->(:Bureau)`
+  while enriching existing ECFS staff uploads in place (`edocs_enriched=true`,
+  0 duplicate `doc_number`s). Query via `GET /documents/edocs` /
+  `GET /documents/edocs/{doc_number}` (MCP: `search_edocs_documents`,
+  `get_edocs_document`); verbatim excerpts are served strictly from locally
+  cached official UTF-8 `.txt` attachments with zero outbound network calls.
 
 ## 4. Citation & reporting rules (interactive + daily cron)
 
 - Every filing reference must include **`submission_id`**, **`docket`**,
   **`date_submission`** (UTC), and raw/canonical filer name.
-- Every rule or agency-action reference must include **`47 CFR <section>`** or
-  Federal Register **`citation`** / **`fr_document_number`**.
+- Every rule or agency-action reference must include **`47 CFR <section>`**,
+  Federal Register **`citation`** / **`fr_document_number`**, or canonical EDOCS
+  **`doc_number`** (`DA-YY-NNN` / `FCC-YY-NN` / `DOC-NNNNNN`) with ULS
+  **`file_numbers`** when docket-less.
 - Every quoted claim (from Qdrant chunks or v2 `Argument` nodes) must include
-  **`doc_id`**, **`page`**, and **`chunk_id`**.
+  **`doc_id`**, **`page`**, and **`chunk_id`** (or `doc_number` + `attachment_sha256`
+  for cached EDOCS `.txt` excerpts).
 - Daily cron reports should lead with deltas since the prior run (new standard
   filings in priority dockets, notable filers/counsel, new FR/eCFR actions) and
   flag any `ecfs-research.service` health or `validate_graph.py` failure loudly.

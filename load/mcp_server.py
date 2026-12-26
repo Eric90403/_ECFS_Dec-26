@@ -856,12 +856,14 @@ def create_mcp_server(
             q: Optional substring query to center the verbatim excerpt around.
             file_number: Optional 10-digit ULS file number to center tabular PN excerpts around.
         """
+        if not doc_number or not doc_number.strip():
+            raise ToolError("doc_number must be non-empty.")
         params: dict[str, Any] = {
             "include_excerpt": str(bool(include_excerpt)).lower(),
             "q": q,
             "file_number": file_number,
         }
-        return await _request("GET", f"/documents/edocs/{_q(doc_number)}", params=params)
+        return await _request("GET", f"/documents/edocs/{_q(doc_number.strip())}", params=params)
 
     # -----------------------------------------------------------------------
     # Discovery Resources (4 static/file-backed read-only resources)

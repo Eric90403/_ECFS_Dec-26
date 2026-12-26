@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
+from lib.edocs import normalize_doc_number
 from lib.graph import driver, run
 from lib.normalize import is_commission_document
 
@@ -202,12 +203,15 @@ def collect_staff_doc_rows(docket_filter: str | None = None) -> list[dict]:
                 if docket_filter and not is_commission_document(r):
                     continue
                 seen.add(id_edocs)
+                raw_dn = r.get("delegated_authority_number")
+                norm_dn = normalize_doc_number(raw_dn) if raw_dn else None
                 rows.append({
                     "key": f"edocs:{id_edocs}",
+                    "edocs_id": str(id_edocs),
                     "title": ((r.get("documents") or [{}])[0].get("filename")
                               or None),
                     "date": r.get("date_disseminated"),
-                    "doc_number": r.get("delegated_authority_number"),
+                    "doc_number": norm_dn or raw_dn,
                     "type": (r.get("submissiontype") or {}).get("short"),
                     "dockets": sorted({p.get("name")
                                        for p in (r.get("proceedings") or [])
@@ -217,25 +221,76 @@ def collect_staff_doc_rows(docket_filter: str | None = None) -> list[dict]:
 
 
 def load_staff_docs(docket_filter: str | None = None) -> int:
-    """ECFS staff uploads (id_edocs) -> Document nodes + IN_PROCEEDING."""
+    """ECFS staff uploads (id_edocs) -> Document nodes + IN_PROCEEDING.
+
+    Coexists safely with `load_edocs.py` (D91, Gate W23):
+      - Matches existing `:Document` nodes by normalized `doc_number` first so a release
+        ingested earlier by `--daily` (`fcc:DA-26-XXX`) is never duplicated as `edocs:<id>`.
+      - Preserves EDOCS-enriched `title`/`doc_type`/`date`/`doc_number` when `d.edocs_enriched`
+        or `d.doc_source = 'edocs'` is set, while still linking ECFS `IN_PROCEEDING` edges.
+    """
     all_rows = collect_staff_doc_rows(docket_filter=docket_filter)
+    existing = run(
+        "MATCH (d:Document) WHERE d.doc_source IN ['ecfs', 'edocs'] "
+        "RETURN d.document_key AS k, d.doc_number AS dn "
+        "ORDER BY d.document_key ASC"
+    )
+    by_key: dict[str, str] = {}
+    by_doc_num: dict[str, str] = {}
+    for er in existing:
+        k = er["k"]
+        if not k:
+            continue
+        by_key[k] = k
+        dn = normalize_doc_number(er["dn"])
+        if dn:
+            by_doc_num.setdefault(dn, k)
+
+    resolved_rows = []
+    for row in all_rows:
+        r = dict(row)
+        norm_dn = normalize_doc_number(r.get("doc_number"))
+        target_key = by_key.get(r["key"]) or (by_doc_num.get(norm_dn) if norm_dn else None) or r["key"]
+        r["target_key"] = target_key
+        by_key[target_key] = target_key
+        if norm_dn:
+            by_doc_num.setdefault(norm_dn, target_key)
+        resolved_rows.append(r)
+
     n = 0
     with driver().session() as s:
         def flush(rows):
             s.execute_write(lambda tx: tx.run(
                 """
                 UNWIND $rows AS row
-                MERGE (d:Document {document_key: row.key})
-                  SET d.doc_source = 'ecfs', d.title = row.title,
-                      d.date = row.date, d.doc_number = row.doc_number,
-                      d.doc_type = row.type
+                MERGE (d:Document {document_key: row.target_key})
+                ON CREATE SET
+                    d.doc_source = 'ecfs',
+                    d.title = row.title,
+                    d.date = row.date,
+                    d.doc_number = row.doc_number,
+                    d.doc_type = row.type,
+                    d.edocs_id = row.edocs_id
+                SET d.edocs_id = coalesce(d.edocs_id, row.edocs_id),
+                    d.title = CASE
+                        WHEN d.doc_source = 'edocs' OR coalesce(d.edocs_enriched, false)
+                        THEN d.title ELSE row.title END,
+                    d.date = CASE
+                        WHEN d.doc_source = 'edocs' OR coalesce(d.edocs_enriched, false)
+                        THEN coalesce(d.date, row.date) ELSE row.date END,
+                    d.doc_number = CASE
+                        WHEN d.doc_source = 'edocs' OR coalesce(d.edocs_enriched, false)
+                        THEN coalesce(d.doc_number, row.doc_number) ELSE row.doc_number END,
+                    d.doc_type = CASE
+                        WHEN d.doc_source = 'edocs' OR coalesce(d.edocs_enriched, false)
+                        THEN d.doc_type ELSE row.type END
                 WITH d, row
                 UNWIND row.dockets AS dk
                 MERGE (p:Proceeding {bureau_id: dk})
                 MERGE (d)-[:IN_PROCEEDING]->(p)
                 """, rows=rows))
-        for offset in range(0, len(all_rows), 500):
-            batch = all_rows[offset:offset + 500]
+        for offset in range(0, len(resolved_rows), 500):
+            batch = resolved_rows[offset:offset + 500]
             flush(batch)
             n += len(batch)
     print(f"staff/EDOCS Document nodes: {n}")

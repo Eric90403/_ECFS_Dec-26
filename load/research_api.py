@@ -1438,8 +1438,17 @@ def docket_topic_census(bureau_id: str, req: TopicCensusRequest):
 # ---------------------------------------------------------------------------
 # Read-only FCC EDOCS / Bureau RSS document lookup (D91, Issue #16)
 # ---------------------------------------------------------------------------
-FILE_NUMBER_PARAM_RE = re.compile(r"^\d{1,12}$")
+FILE_NUMBER_PARAM_RE = re.compile(r"^\d{1,10}$")
 BUREAU_PARAM_RE = re.compile(r"^[A-Za-z]{2,10}$")
+
+
+def _normalize_file_number_param(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not FILE_NUMBER_PARAM_RE.fullmatch(cleaned):
+        raise HTTPException(400, f"invalid file_number: {value!r}; expected up to 10 digits")
+    return cleaned.zfill(10)
 
 
 def _parse_iso_date_param(value: str | None, name: str) -> str | None:
@@ -1464,11 +1473,11 @@ def _read_edocs_excerpt(
     allowed_root = (config.RAW_ROOT / "edocs" / "attachments").resolve()
     try:
         candidate = Path(local_txt_path).resolve()
+        if not candidate.is_relative_to(allowed_root) or not candidate.is_file():
+            return None
+        text = candidate.read_text(encoding="utf-8", errors="replace")
     except (OSError, ValueError):
         return None
-    if not candidate.is_relative_to(allowed_root) or not candidate.is_file():
-        return None
-    text = candidate.read_text(encoding="utf-8", errors="replace")
     return extract_edocs_excerpt(text, query=query, file_number=file_number, max_chars=max_chars)
 
 
@@ -1533,10 +1542,7 @@ def search_edocs_documents(
     """Strictly read-only search over FCC EDOCS Bureau releases (docket-less & enriched ECFS)."""
     if not 1 <= limit <= 100:
         raise HTTPException(422, "limit must be between 1 and 100")
-    if file_number is not None:
-        file_number = file_number.strip()
-        if not FILE_NUMBER_PARAM_RE.fullmatch(file_number):
-            raise HTTPException(400, f"invalid file_number: {file_number!r}")
+    file_number = _normalize_file_number_param(file_number)
     norm_doc_num: str | None = None
     if doc_number is not None:
         norm_doc_num = normalize_doc_number(doc_number)
@@ -1562,7 +1568,7 @@ def search_edocs_documents(
         MATCH (d:Document)
         WHERE (d.doc_source = 'edocs' OR d.edocs_enriched = true)
           AND ($file_number IS NULL OR $file_number IN coalesce(d.file_numbers, []))
-          AND ($doc_number IS NULL OR d.doc_number = $doc_number)
+          AND ($doc_number IS NULL OR toUpper(trim(coalesce(d.doc_number, ''))) = $doc_number)
           AND ($since IS NULL OR coalesce(d.released_date, substring(d.date, 0, 10)) >= $since)
           AND ($until IS NULL OR coalesce(d.released_date, substring(d.date, 0, 10)) <= $until)
           AND (
@@ -1660,15 +1666,13 @@ def get_edocs_document(
     norm = normalize_doc_number(doc_number)
     if not norm:
         raise HTTPException(400, f"invalid EDOCS doc_number: {doc_number!r}")
-    if file_number is not None:
-        file_number = file_number.strip()
-        if not FILE_NUMBER_PARAM_RE.fullmatch(file_number):
-            raise HTTPException(400, f"invalid file_number: {file_number!r}")
+    file_number = _normalize_file_number_param(file_number)
 
     rows = q(
         """
         MATCH (d:Document)
-        WHERE d.doc_source IN ['edocs', 'ecfs'] AND d.doc_number = $doc_number
+        WHERE (d.doc_source = 'edocs' OR d.edocs_enriched = true)
+          AND toUpper(trim(coalesce(d.doc_number, ''))) = $doc_number
         OPTIONAL MATCH (d)-[:ISSUED_BY]->(b:Bureau)
         OPTIONAL MATCH (d)-[:IN_PROCEEDING]->(p:Proceeding)
         OPTIONAL MATCH (d)-[tb:TOUCHES_BAND]->(sb:SpectrumBand)
@@ -1694,6 +1698,8 @@ def get_edocs_document(
                collect(DISTINCT coalesce(b.edocs_bureau_code, b.code)) AS bureaus,
                collect(DISTINCT p.bureau_id) AS dockets,
                collect(DISTINCT {band_id: sb.band_id, evidence_span: tb.evidence_span, method: tb.method}) AS spectrum_bands
+        ORDER BY CASE WHEN d.doc_source = 'edocs' THEN 0 ELSE 1 END ASC,
+                 d.document_key ASC
         LIMIT 1
         """,
         doc_number=norm,

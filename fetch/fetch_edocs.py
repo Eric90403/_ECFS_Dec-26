@@ -29,9 +29,9 @@ Modes:
   --doc-number <DA/FCC/DOC-id>    Query EDOCS by DA/FCC/DOC number + cache attachments (repeatable)
 
 Exit codes (D31 doctrine):
-  0 = complete with zero transient warnings
-  2 = partial transient Akamai/rate-limit warnings (non-fatal in daily ETL)
-  1 = hard failure
+  0 = complete with zero errors/warnings
+  2 = partial transient Akamai/rate-limit or optional-attachment warnings (non-fatal in daily ETL)
+  1 = hard failure on core feed/digest/search fetches
 """
 from __future__ import annotations
 
@@ -44,6 +44,7 @@ import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib import config
@@ -68,6 +69,7 @@ RSS_BASE = "https://api2.fcc.gov/api/exp/v1.0.0/edocspublic/rss"
 DAILY_DIGEST_BASE = "https://www.fcc.gov/edocs/daily-digest"
 EDOCS_SEARCH_BASE = "https://www.fcc.gov/edocs/search-results"
 EDOC_PAGE_BASE = "https://www.fcc.gov/edoc"
+FCC_TZ = ZoneInfo("America/New_York")
 
 
 def edocs_raw_root() -> Path:
@@ -76,6 +78,11 @@ def edocs_raw_root() -> Path:
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _fcc_today() -> date:
+    """Current business date in US Eastern Time (FCC Washington, DC)."""
+    return datetime.now(FCC_TZ).date()
 
 
 def _atomic_write_bytes(path: Path, data: bytes) -> None:
@@ -118,10 +125,9 @@ def _validate_attachment_bytes(filename: str, data: bytes) -> bool:
     if low.endswith(".pdf"):
         return data[:5] == b"%PDF-"
     if low.endswith(".txt"):
-        head = data[:512].lstrip().lower()
-        if head.startswith((b"<!doctype html", b"<html")) and (
-            b"page not found" in head or b"access denied" in head or b"404" in head
-        ):
+        # No official FCC UTF-8 .txt attachment starts with <!doctype html / <html
+        head = data.lstrip()[:64].lower()
+        if head.startswith((b"<!doctype html", b"<html")):
             return False
         return True
     return True
@@ -156,6 +162,10 @@ def _business_days_in_range(start: date, end: date) -> list[date]:
     return days
 
 
+def _norm_title_key(text: str | None) -> str:
+    return re.sub(r"\W+", "", (text or "").upper())[:60]
+
+
 class EdocsFetcher:
     """Stateful, append-only EDOCS fetcher with SHA-256 manifest tracking."""
 
@@ -166,15 +176,18 @@ class EdocsFetcher:
         fetch_pdf: bool = False,
         all_attachments: bool = False,
         force: bool = False,
+        cache_empty: bool = False,
         retries: int = 5,
     ) -> None:
         self.root = Path(raw_root) if raw_root is not None else edocs_raw_root()
         self.fetch_pdf = fetch_pdf
         self.all_attachments = all_attachments
         self.force = force
+        self.cache_empty = cache_empty
         self.retries = retries
         self.transient_warnings: list[str] = []
         self.hard_errors: list[str] = []
+        self.attachment_errors: list[str] = []
         self.stats: dict[str, int] = {
             "rss_feeds": 0,
             "digests_fetched": 0,
@@ -182,6 +195,7 @@ class EdocsFetcher:
             "digests_unavailable": 0,
             "searches_fetched": 0,
             "doc_pages_fetched": 0,
+            "doc_pages_cached": 0,
             "attachments_downloaded": 0,
             "attachments_cached": 0,
             "attachments_skipped": 0,
@@ -192,7 +206,14 @@ class EdocsFetcher:
     def _save_att_manifest(self) -> None:
         _atomic_write_json(self._att_manifest_path, self._att_manifest)
 
-    def _get(self, url: str, *, accept: str = "*/*", raw: bool = True) -> bytes | None:
+    def _get(
+        self,
+        url: str,
+        *,
+        accept: str = "*/*",
+        raw: bool = True,
+        optional_attachment: bool = False,
+    ) -> bytes | None:
         try:
             body, _hdrs = fetch_with_headers(
                 url,
@@ -206,14 +227,21 @@ class EdocsFetcher:
             if _is_transient_error(exc):
                 self.transient_warnings.append(msg)
                 print(f"WARN [transient] {msg}", flush=True)
+            elif optional_attachment:
+                self.attachment_errors.append(msg)
+                print(f"WARN [attachment-http] {msg}", flush=True)
             else:
                 self.hard_errors.append(msg)
-                print(f"WARN [http] {msg}", flush=True)
+                print(f"ERROR [http] {msg}", flush=True)
             return None
 
-    def fetch_rss(self, bureaus: tuple[str, ...] = EDOCS_BUREAUS_DEFAULT, run_date: str | None = None) -> list[dict[str, Any]]:
+    def fetch_rss(
+        self,
+        bureaus: tuple[str, ...] = EDOCS_BUREAUS_DEFAULT,
+        run_date: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Poll combined + Bureau RSS XML feeds and archive with SHA-256 manifest."""
-        today = run_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today = run_date or _fcc_today().isoformat()
         rss_dir = self.root / "rss" / today
         manifest_path = rss_dir / "manifest.json"
         manifest = _load_json_dict(manifest_path)
@@ -257,6 +285,8 @@ class EdocsFetcher:
                     existing["bureaus"] = merged_b
                     if len(it.get("title") or "") > len(existing.get("title") or ""):
                         existing["title"] = it["title"]
+                    if not existing.get("raw_title") and it.get("raw_title"):
+                        existing["raw_title"] = it["raw_title"]
 
         if files_meta:
             _atomic_write_json(manifest_path, {"date": today, "updated_at": _utc_now(), "files": files_meta})
@@ -284,7 +314,7 @@ class EdocsFetcher:
             return dest
 
         accept = "application/pdf,*/*" if filename.lower().endswith(".pdf") else "text/plain,*/*"
-        data = self._get(url, accept=accept)
+        data = self._get(url, accept=accept, optional_attachment=True)
         if data is None:
             return None
         if not _validate_attachment_bytes(filename, data):
@@ -345,7 +375,7 @@ class EdocsFetcher:
             print(f"INFO: no Daily Digest published for {label} (holiday/weekend)", flush=True)
             return []
 
-        resolved_date = extract_digest_date(html) or (target_date.isoformat() if target_date else datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+        resolved_date = extract_digest_date(html) or (target_date.isoformat() if target_date else _fcc_today().isoformat())
         dest = digest_dir / f"{resolved_date}.html"
         if not dest.is_file() or refresh_latest or self.force:
             _atomic_write_bytes(dest, data)
@@ -360,27 +390,40 @@ class EdocsFetcher:
         return recs
 
     def fetch_doc_page(self, guid: str) -> dict[str, Any] | None:
-        """Resolve `/edoc/<guid>` into `doc-pages/<guid>.html`."""
+        """Resolve `/edoc/<guid>` into `doc-pages/<guid>.html` (only caching valid edoc--full pages)."""
+        rec, _ = self._fetch_doc_page_with_source(guid)
+        return rec
+
+    def _fetch_doc_page_with_source(self, guid: str) -> tuple[dict[str, Any] | None, bool]:
+        """Return `(parsed_record, fetched_over_network)`."""
         gid = str(guid).strip()
         if not gid.isdigit():
-            return None
+            return None, False
         dest = self.root / "doc-pages" / f"{gid}.html"
         if dest.is_file() and dest.stat().st_size > 0 and not self.force:
             html = dest.read_text(encoding="utf-8", errors="replace")
-        else:
-            url = f"{EDOC_PAGE_BASE}/{gid}"
-            data = self._get(url, accept="text/html,application/xhtml+xml,*/*")
-            if data is None:
-                return None
-            html = data.decode("utf-8", errors="replace")
-            if "<title>Page Not Found" in html:
-                return None
-            _atomic_write_bytes(dest, data)
-            self.stats["doc_pages_fetched"] += 1
+            rec = parse_edoc_full_page_html(html, guid=gid)
+            self.stats["doc_pages_cached"] += 1
+            if rec:
+                self._download_record_attachments([rec])
+            return rec, False
+
+        url = f"{EDOC_PAGE_BASE}/{gid}"
+        data = self._get(url, accept="text/html,application/xhtml+xml,*/*")
+        if data is None:
+            return None, True
+        html = data.decode("utf-8", errors="replace")
+        if "<title>Page Not Found" in html:
+            return None, True
+        # Parse BEFORE caching so soft-200 Drupal maintenance/redirect shells never poison cache
         rec = parse_edoc_full_page_html(html, guid=gid)
-        if rec:
-            self._download_record_attachments([rec])
-        return rec
+        if rec is None:
+            print(f"WARN [invalid-doc-page] {url} lacked <article class='...edoc--full'>; not cached", flush=True)
+            return None, True
+        _atomic_write_bytes(dest, data)
+        self.stats["doc_pages_fetched"] += 1
+        self._download_record_attachments([rec])
+        return rec, True
 
     def fetch_file_number(self, file_number: str) -> list[dict[str, Any]]:
         """Deterministic lookup by 10-digit ULS file number + cache `.txt` and `.pdf`."""
@@ -390,15 +433,19 @@ class EdocsFetcher:
         dest = self.root / "file-search" / f"{fn}.html"
         if dest.is_file() and dest.stat().st_size > 0 and not self.force:
             html = dest.read_text(encoding="utf-8", errors="replace")
+            recs = parse_edocs_search_html(html, query_file_number=fn)
         else:
             url = f"{EDOCS_SEARCH_BASE}?t=quick&fileNumber={urllib.parse.quote(fn, safe='')}"
             data = self._get(url, accept="text/html,application/xhtml+xml,*/*")
             if data is None:
                 return []
             html = data.decode("utf-8", errors="replace")
-            _atomic_write_bytes(dest, data)
-            self.stats["searches_fetched"] += 1
-        recs = parse_edocs_search_html(html, query_file_number=fn)
+            recs = parse_edocs_search_html(html, query_file_number=fn)
+            if recs or self.cache_empty:
+                _atomic_write_bytes(dest, data)
+                self.stats["searches_fetched"] += 1
+            else:
+                print(f"INFO: file-number search {fn} returned 0 results; not cached", flush=True)
         print(f"File-number search {fn}: {len(recs)} matches ({[r['doc_number'] for r in recs]})", flush=True)
         self._download_record_attachments(recs, force_all=True)
         return recs
@@ -420,6 +467,7 @@ class EdocsFetcher:
         dest = self.root / "doc-search" / f"{norm}.html"
         if dest.is_file() and dest.stat().st_size > 0 and not self.force:
             html = dest.read_text(encoding="utf-8", errors="replace")
+            recs = [r for r in parse_edocs_search_html(html) if r["doc_number"] == norm]
         else:
             qs = urllib.parse.urlencode({"t": "quick", "fccda": prefix.lower(), "fccdaNo": num_part})
             url = f"{EDOCS_SEARCH_BASE}?{qs}"
@@ -427,9 +475,12 @@ class EdocsFetcher:
             if data is None:
                 return []
             html = data.decode("utf-8", errors="replace")
-            _atomic_write_bytes(dest, data)
-            self.stats["searches_fetched"] += 1
-        recs = [r for r in parse_edocs_search_html(html) if r["doc_number"] == norm]
+            recs = [r for r in parse_edocs_search_html(html) if r["doc_number"] == norm]
+            if recs or self.cache_empty:
+                _atomic_write_bytes(dest, data)
+                self.stats["searches_fetched"] += 1
+            else:
+                print(f"INFO: doc-number search {norm} returned 0 exact matches; not cached", flush=True)
         print(f"Doc-number search {norm}: {len(recs)} exact matches", flush=True)
         self._download_record_attachments(recs, force_all=True)
         return recs
@@ -444,6 +495,7 @@ class EdocsFetcher:
     ) -> None:
         """Daily pipeline: Bureau RSS + /latest + trailing business-day Daily Digests + gap resolution."""
         rss_items = self.fetch_rss(bureaus=bureaus)
+        priority_set = set(bureaus)
 
         seen_edocs_ids: set[str] = set()
         seen_titles: set[str] = set()
@@ -452,34 +504,42 @@ class EdocsFetcher:
             for r in recs:
                 if r.get("edocs_id"):
                     seen_edocs_ids.add(str(r["edocs_id"]))
-                if r.get("title"):
-                    seen_titles.add(re.sub(r"\W+", "", r["title"].upper())[:60])
+                tk = _norm_title_key(r.get("title"))
+                if tk:
+                    seen_titles.add(tk)
 
         latest_recs = self.fetch_daily_digest(None, refresh_latest=refresh_latest)
         _track(latest_recs)
 
-        today_utc = datetime.now(timezone.utc).date()
-        for day in _trailing_business_days(today_utc, max(1, lookback_business_days)):
+        today_et = _fcc_today()
+        for day in _trailing_business_days(today_et, max(1, lookback_business_days)):
             recs = self.fetch_daily_digest(day)
             _track(recs)
 
-        # Resolve any same-day priority-bureau RSS items not yet present in Daily Digest
-        resolved = 0
+        # Resolve only same-day priority-bureau RSS items not yet present in Daily Digest;
+        # already-cached doc-pages do not consume network resolution slots.
+        network_resolved = 0
         for item in rss_items:
-            if resolved >= max_rss_resolve:
+            if network_resolved >= max_rss_resolve:
                 break
             gid = item.get("edocs_id")
             if not gid or gid in seen_edocs_ids:
                 continue
-            norm_title = re.sub(r"\W+", "", (item.get("title") or "").upper())[:60]
-            if norm_title and norm_title in seen_titles:
+            item_bureaus = set(item.get("bureaus") or [])
+            if not (item_bureaus & priority_set):
                 continue
-            # Skip obvious routine boilerplate PNs in pre-digest RSS resolution
+            candidate_keys = {
+                _norm_title_key(item.get("raw_title")),
+                _norm_title_key(item.get("title")),
+            } - {""}
+            if candidate_keys & seen_titles:
+                continue
             t_up = (item.get("title") or "").upper()
             if any(skip in t_up for skip in ("SITE-BY-SITE", "TERMINATION PENDING", "ACCEPTED FOR FILING", "EX PARTE PRESENTATIONS")):
                 continue
-            self.fetch_doc_page(gid)
-            resolved += 1
+            _rec, fetched_net = self._fetch_doc_page_with_source(gid)
+            if fetched_net:
+                network_resolved += 1
 
 
 def _parse_iso_date(val: str) -> date:
@@ -512,9 +572,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="Also download archival .pdf for all substantive items (not only Orders/MO&Os/R&Os)")
     ap.add_argument("--all-attachments", action="store_true",
                     help="Download .txt attachments for every Daily Digest item (including routine PNs)")
+    ap.add_argument("--cache-empty", action="store_true",
+                    help="Cache 0-result file-search / doc-search HTML pages (off by default)")
     ap.add_argument("--force", action="store_true", help="Re-fetch even when already cached on disk")
     ap.add_argument("--max-rss-resolve", type=int, default=15,
-                    help="Max pre-digest RSS GUID pages to resolve during --daily (default: 15)")
+                    help="Max pre-digest RSS GUID network resolutions during --daily (default: 15)")
     args = ap.parse_args(argv)
 
     file_numbers = list(args.file_number)
@@ -532,6 +594,7 @@ def main(argv: list[str] | None = None) -> int:
         fetch_pdf=args.fetch_pdf,
         all_attachments=args.all_attachments,
         force=args.force,
+        cache_empty=args.cache_empty,
     )
 
     try:
@@ -555,14 +618,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FATAL fetch_edocs: {exc}", file=sys.stderr, flush=True)
         return 1
 
-    print(f"fetch_edocs summary: {json.dumps(fetcher.stats)}", flush=True)
-    if fetcher.transient_warnings:
-        print(f"fetch_edocs completed with {len(fetcher.transient_warnings)} transient warning(s)", flush=True)
-        return 2
-    if fetcher.hard_errors and sum(
-        fetcher.stats[k] for k in ("rss_feeds", "digests_fetched", "digests_cached", "searches_fetched", "attachments_downloaded", "attachments_cached")
-    ) == 0:
+    summary = {
+        **fetcher.stats,
+        "transient_warnings": len(fetcher.transient_warnings),
+        "attachment_errors": len(fetcher.attachment_errors),
+        "hard_errors": len(fetcher.hard_errors),
+    }
+    print(f"fetch_edocs summary: {json.dumps(summary)}", flush=True)
+    if fetcher.hard_errors:
+        print(f"fetch_edocs failed with {len(fetcher.hard_errors)} hard error(s)", file=sys.stderr, flush=True)
         return 1
+    if fetcher.transient_warnings or fetcher.attachment_errors:
+        print(
+            f"fetch_edocs completed with {len(fetcher.transient_warnings)} transient warning(s) "
+            f"and {len(fetcher.attachment_errors)} attachment warning(s)",
+            flush=True,
+        )
+        return 2
     return 0
 
 

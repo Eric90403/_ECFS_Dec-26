@@ -100,10 +100,14 @@ def _merge_record(base: dict[str, Any], incoming: dict[str, Any]) -> dict[str, A
     else:
         out["doc_type_raw"] = b_dt
 
-    # Dates
-    for k in ("adopted_date", "released_date", "digest_date"):
-        if not out.get(k) and incoming.get(k):
+    # Dates: higher-ranked authoritative sources (edocs_search / doc_page <time>)
+    # override Daily Digest fallback dates; otherwise fill blanks.
+    incoming_higher = _source_rank(incoming.get("source_kind")) > _source_rank(base.get("source_kind"))
+    for k in ("adopted_date", "released_date"):
+        if incoming.get(k) and (not out.get(k) or incoming_higher):
             out[k] = incoming[k]
+    if not out.get("digest_date") and incoming.get("digest_date"):
+        out["digest_date"] = incoming["digest_date"]
 
     # Unions
     bureaus = set(base.get("bureaus") or []) | set(incoming.get("bureaus") or [])
@@ -386,30 +390,48 @@ def _ensure_indexes(session) -> None:
 
 
 def _fetch_existing_doc_map() -> tuple[dict[str, str], dict[str, str]]:
-    """Fetch existing ECFS/EDOCS Document keys keyed by normalized doc_number and document_key."""
+    """Fetch existing ECFS/EDOCS Document keys deterministically (two-pass).
+
+    Pass 1 registers explicit `d.doc_number` matches (`ORDER BY d.document_key ASC`).
+    Pass 2 fills `fcc:<doc_number>` fallbacks ONLY when no node already carries that
+    explicit `doc_number` (prevents non-deterministic collisions on WORKSPACE_DOC pairs).
+    """
     rows = run(
         "MATCH (d:Document) WHERE d.doc_source IN ['ecfs', 'edocs'] "
-        "RETURN d.document_key AS k, d.doc_number AS dn"
+        "RETURN d.document_key AS k, d.doc_number AS dn "
+        "ORDER BY d.document_key ASC"
     )
     by_doc_num: dict[str, str] = {}
     by_key: dict[str, str] = {}
+    fcc_fallbacks: list[tuple[str, str]] = []
     for r in rows:
         k = r["k"]
         if not k:
             continue
         by_key[k] = k
         dn = normalize_doc_number(r["dn"])
-        if dn and dn not in by_doc_num:
-            by_doc_num[dn] = k
+        if dn:
+            by_doc_num.setdefault(dn, k)
         elif k.startswith("fcc:"):
             dn_from_key = normalize_doc_number(k.removeprefix("fcc:"))
-            if dn_from_key and dn_from_key not in by_doc_num:
-                by_doc_num[dn_from_key] = k
+            if dn_from_key:
+                fcc_fallbacks.append((dn_from_key, k))
+    for dn_from_key, k in fcc_fallbacks:
+        by_doc_num.setdefault(dn_from_key, k)
     return by_doc_num, by_key
 
 
-def load_edocs_records(records: list[dict[str, Any]]) -> dict[str, int]:
-    """Idempotently MERGE EDOCS records into Neo4j with zero duplicate Document nodes."""
+def load_edocs_records(
+    records: list[dict[str, Any]],
+    *,
+    match_bands: bool = True,
+) -> dict[str, int]:
+    """Idempotently MERGE EDOCS records into Neo4j with zero duplicate Document nodes.
+
+    - Owned `doc_source='edocs'` nodes refresh all EDOCS-owned properties and reconcile
+      `{source:'edocs'}` edges cleanly on offline replay.
+    - Existing `doc_source='ecfs'` nodes are enriched non-destructively in place.
+    """
     if not records:
         return {"records": 0, "created": 0, "enriched": 0, "issued_by": 0, "in_proceeding": 0, "touches_band": 0}
 
@@ -497,7 +519,7 @@ def load_edocs_records(records: list[dict[str, Any]]) -> dict[str, int]:
                 )
             )
 
-        # 2. Non-destructive MERGE of Document nodes
+        # 2. Non-destructive MERGE of Document nodes (owned doc_source='edocs' nodes refresh cleanly)
         for i in range(0, len(doc_rows), 500):
             batch = doc_rows[i : i + 500]
             s.execute_write(
@@ -511,16 +533,29 @@ def load_edocs_records(records: list[dict[str, Any]]) -> dict[str, int]:
                         d.title = row.title,
                         d.doc_type = row.doc_type
                     SET d.doc_number = row.doc_number,
-                        d.edocs_id = coalesce(row.edocs_id, d.edocs_id),
+                        d.edocs_id = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.edocs_id
+                            ELSE coalesce(row.edocs_id, d.edocs_id)
+                        END,
                         d.edocs_enriched = true,
-                        d.adopted_date = coalesce(row.adopted_date, d.adopted_date),
-                        d.released_date = coalesce(row.released_date, d.released_date),
-                        d.digest_date = coalesce(row.digest_date, d.digest_date),
+                        d.adopted_date = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.adopted_date
+                            ELSE coalesce(row.adopted_date, d.adopted_date)
+                        END,
+                        d.released_date = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.released_date
+                            ELSE coalesce(row.released_date, d.released_date)
+                        END,
+                        d.digest_date = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.digest_date
+                            ELSE coalesce(row.digest_date, d.digest_date)
+                        END,
                         d.date = CASE
                             WHEN d.doc_source = 'edocs' THEN row.released_date
                             ELSE coalesce(d.date, row.released_date)
                         END,
                         d.title = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.title
                             WHEN d.title IS NULL OR trim(d.title) = ''
                                  OR d.title =~ '.*\\.(pdf|PDF|txt|TXT|docx|DOCX)$'
                                  OR d.title = row.doc_number
@@ -528,34 +563,86 @@ def load_edocs_records(records: list[dict[str, Any]]) -> dict[str, int]:
                             ELSE d.title
                         END,
                         d.doc_type = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.doc_type
                             WHEN d.doc_type IS NULL OR trim(d.doc_type) = ''
                                  OR toUpper(d.doc_type) = 'OTHER'
                             THEN row.doc_type
                             ELSE d.doc_type
                         END,
-                        d.fcc_doc_type = coalesce(d.fcc_doc_type, row.fcc_doc_type),
-                        d.fcc_doc_type_id = coalesce(d.fcc_doc_type_id, row.fcc_doc_type_id),
-                        d.fcc_doc_type_rule = coalesce(d.fcc_doc_type_rule, row.fcc_doc_type_rule),
-                        d.synopsis = coalesce(row.synopsis, d.synopsis),
-                        d.report_number = coalesce(row.report_number, d.report_number),
-                        d.citation = coalesce(d.citation, row.citation),
-                        d.url = coalesce(d.url, row.url),
-                        d.pdf_url = coalesce(row.pdf_url, d.pdf_url),
-                        d.txt_url = coalesce(row.txt_url, d.txt_url),
-                        d.local_txt_path = coalesce(row.local_txt_path, d.local_txt_path),
-                        d.local_pdf_path = coalesce(row.local_pdf_path, d.local_pdf_path),
-                        d.attachment_sha256 = coalesce(row.attachment_sha256, d.attachment_sha256),
-                        d.file_numbers = reduce(
-                            acc = [],
-                            x IN coalesce(d.file_numbers, []) + row.file_numbers |
-                            CASE WHEN x IS NOT NULL AND NOT x IN acc THEN acc + x ELSE acc END
-                        )
+                        d.fcc_doc_type = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.fcc_doc_type
+                            ELSE coalesce(d.fcc_doc_type, row.fcc_doc_type)
+                        END,
+                        d.fcc_doc_type_id = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.fcc_doc_type_id
+                            ELSE coalesce(d.fcc_doc_type_id, row.fcc_doc_type_id)
+                        END,
+                        d.fcc_doc_type_rule = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.fcc_doc_type_rule
+                            ELSE coalesce(d.fcc_doc_type_rule, row.fcc_doc_type_rule)
+                        END,
+                        d.synopsis = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.synopsis
+                            ELSE coalesce(row.synopsis, d.synopsis)
+                        END,
+                        d.report_number = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.report_number
+                            ELSE coalesce(row.report_number, d.report_number)
+                        END,
+                        d.citation = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.citation
+                            ELSE coalesce(d.citation, row.citation)
+                        END,
+                        d.url = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.url
+                            ELSE coalesce(d.url, row.url)
+                        END,
+                        d.pdf_url = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.pdf_url
+                            ELSE coalesce(row.pdf_url, d.pdf_url)
+                        END,
+                        d.txt_url = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.txt_url
+                            ELSE coalesce(row.txt_url, d.txt_url)
+                        END,
+                        d.local_txt_path = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.local_txt_path
+                            ELSE coalesce(row.local_txt_path, d.local_txt_path)
+                        END,
+                        d.local_pdf_path = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.local_pdf_path
+                            ELSE coalesce(row.local_pdf_path, d.local_pdf_path)
+                        END,
+                        d.attachment_sha256 = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.attachment_sha256
+                            ELSE coalesce(row.attachment_sha256, d.attachment_sha256)
+                        END,
+                        d.file_numbers = CASE
+                            WHEN d.doc_source = 'edocs' THEN row.file_numbers
+                            ELSE reduce(
+                                acc = [],
+                                x IN coalesce(d.file_numbers, []) + row.file_numbers |
+                                CASE WHEN x IS NOT NULL AND NOT x IN acc THEN acc + x ELSE acc END
+                            )
+                        END
                     """,
                     rows=rows,
                 )
             )
 
-        # 3. (:Document)-[:ISSUED_BY]->(:Bureau)
+        loaded_keys = [r["target_key"] for r in doc_rows]
+
+        # 3. Reconcile & MERGE (:Document)-[:ISSUED_BY {source:'edocs'}]->(:Bureau)
+        s.execute_write(
+            lambda tx, keys=loaded_keys: tx.run(
+                """
+                UNWIND $keys AS k
+                MATCH (:Document {document_key: k})-[r:ISSUED_BY {source: 'edocs'}]->()
+                DELETE r
+                """,
+                keys=keys,
+            )
+        )
         for i in range(0, len(issued_edges), 500):
             batch = issued_edges[i : i + 500]
             s.execute_write(
@@ -570,7 +657,17 @@ def load_edocs_records(records: list[dict[str, Any]]) -> dict[str, int]:
                 )
             )
 
-        # 4. Explicit-only (:Document)-[:IN_PROCEEDING]->(:Proceeding)
+        # 4. Reconcile (on owned edocs nodes) & MERGE explicit-only (:Document)-[:IN_PROCEEDING]->(:Proceeding)
+        s.execute_write(
+            lambda tx, keys=loaded_keys: tx.run(
+                """
+                UNWIND $keys AS k
+                MATCH (:Document {document_key: k, doc_source: 'edocs'})-[r:IN_PROCEEDING {source: 'edocs'}]->()
+                DELETE r
+                """,
+                keys=keys,
+            )
+        )
         for i in range(0, len(proc_edges), 500):
             batch = proc_edges[i : i + 500]
             s.execute_write(
@@ -587,35 +684,35 @@ def load_edocs_records(records: list[dict[str, Any]]) -> dict[str, int]:
             )
 
         # 5. W19-compliant (:Document)-[:TOUCHES_BAND]->(:SpectrumBand)
-        #    Reconcile prior heuristic edocs_* edges on loaded keys before MERGE
-        loaded_keys = [r["target_key"] for r in doc_rows]
-        s.execute_write(
-            lambda tx, keys=loaded_keys: tx.run(
-                """
-                UNWIND $keys AS k
-                MATCH (:Document {document_key: k})-[r:TOUCHES_BAND {review_status: 'heuristic'}]->()
-                WHERE r.method STARTS WITH 'edocs_'
-                DELETE r
-                """,
-                keys=keys,
-            )
-        )
-        for i in range(0, len(band_edges), 500):
-            batch = band_edges[i : i + 500]
+        #    Only reconcile heuristic edocs_* edges when match_bands=True (--no-bands leaves existing edges intact)
+        if match_bands:
             s.execute_write(
-                lambda tx, edges=batch: tx.run(
+                lambda tx, keys=loaded_keys: tx.run(
                     """
-                    UNWIND $edges AS e
-                    MATCH (d:Document {document_key: e.k}), (b:SpectrumBand {band_id: e.band_id})
-                    MERGE (d)-[r:TOUCHES_BAND]->(b)
-                    ON CREATE SET r.method = e.method,
-                                  r.confidence = e.confidence,
-                                  r.evidence_span = e.evidence_span,
-                                  r.review_status = e.review_status
+                    UNWIND $keys AS k
+                    MATCH (:Document {document_key: k})-[r:TOUCHES_BAND {review_status: 'heuristic'}]->()
+                    WHERE r.method STARTS WITH 'edocs_'
+                    DELETE r
                     """,
-                    edges=edges,
+                    keys=keys,
                 )
             )
+            for i in range(0, len(band_edges), 500):
+                batch = band_edges[i : i + 500]
+                s.execute_write(
+                    lambda tx, edges=batch: tx.run(
+                        """
+                        UNWIND $edges AS e
+                        MATCH (d:Document {document_key: e.k}), (b:SpectrumBand {band_id: e.band_id})
+                        MERGE (d)-[r:TOUCHES_BAND]->(b)
+                        ON CREATE SET r.method = e.method,
+                                      r.confidence = e.confidence,
+                                      r.evidence_span = e.evidence_span,
+                                      r.review_status = e.review_status
+                        """,
+                        edges=edges,
+                    )
+                )
 
     return {
         "records": len(doc_rows),
@@ -645,7 +742,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
-    stats = load_edocs_records(records)
+    stats = load_edocs_records(records, match_bands=not args.no_bands)
     live_edocs = run("MATCH (d:Document {doc_source:'edocs'}) RETURN count(d) AS c")[0]["c"]
     live_enriched = run("MATCH (d:Document {edocs_enriched:true}) RETURN count(d) AS c")[0]["c"]
     live_issued = run("MATCH ()-[r:ISSUED_BY]->() RETURN count(r) AS c")[0]["c"]

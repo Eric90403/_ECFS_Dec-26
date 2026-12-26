@@ -29,7 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch import fetch_edocs
+from lib import fetch as fetch_mod
 from lib.edocs import (
+    bureau_neo4j_spec,
     document_key_for,
     extract_edocs_excerpt,
     extract_file_numbers_from_txt,
@@ -44,9 +46,9 @@ from lib.edocs import (
     parse_rss_xml,
     sha256_bytes,
 )
-from lib.fetch import AkamaiDenied
+from lib.fetch import AkamaiDenied, FetchError
 from lib.obqc import validate_cypher
-from load import load_edocs
+from load import load_agency_signals, load_edocs, load_truth_spine
 from tools.radar_digest import render_markdown
 
 with patch("lib.secrets.load", return_value=None), \
@@ -59,7 +61,7 @@ SAMPLE_RSS_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
   <title>FCC Recent Releases for Wireless Telecommunications Bureau</title>
   <pubDate>Sat, 26 Dec 2026 20:40:32 GMT</pubDate>
   <item>
-    <title>Wireless Telecommunications Bureau Assignment of License Authorization Applications, Transfer of Control</title>
+    <title>Wireless Telecommunications Bureau Assignment of License Authorization Applications, Transfer of Control of Licensee Applications, De Facto Transfer Lease Applications and Spectrum Manager Lease Notifications, Designated Entity Reportable Eligibility</title>
     <description>Event Applications, And Designated Entity Annual Reports Action</description>
     <link>https://www.fcc.gov/edoc/428575</link>
     <guid isPermaLink="false">428575</guid>
@@ -567,3 +569,343 @@ def test_fetch_edocs_transient_exit_2_and_holiday_shell_skip(tmp_path: Path, mon
     ):
         rc2 = fetch_edocs.main(["--digest-date", "2025-06-23"])
     assert rc2 == 2
+
+
+# ---------------------------------------------------------------------------
+# PR #17 Review Regression Tests (all 18 findings pinned)
+# ---------------------------------------------------------------------------
+
+
+SAMPLE_GROUPED_NEWS_RELEASE_428542_HTML = """
+<article class="node edoc edoc--full">
+  <div class="edoc-detail container"><div class="row">
+    <div class="col-md-8">
+      <ul>
+        <li><div class="edoc__full-title d-flex"><div class="field__item">FCC Announces Fast-Track Spectrum Licensing for Recurring Public Events</div></div></li>
+        <li><div class="edoc__doctype d-flex"><div class="field__items"><div class="field__item">News Release</div></div></div></li>
+        <li><div class="edoc__field-bureau-office-category d-flex"><div class="field__items">
+          <div class="field__item">Office of Chairman Carr</div>
+          <div class="field__item">Engineering &amp; Technology</div>
+          <div class="field__item">Media Relations</div>
+        </div></div></li>
+      </ul>
+      <div class="documents"><div class="edoc">
+        <div class="edoc__attachment"><div class="field__item">
+          <a href="https://docs.fcc.gov/public/attachments/DOC-428542A1.pdf">pdf</a>
+          <a href="https://docs.fcc.gov/public/attachments/DOC-428542A1.txt">txt</a>
+        </div></div>
+        <div class="edoc__grouped-documents"><div class="field__item">
+          <article class="node edoc edoc--primary-document">
+            <div class="edoc__attachment"><div class="field__item">
+              <a href="https://docs.fcc.gov/public/attachments/DA-26-1365A1.pdf">pdf</a>
+              <a href="https://docs.fcc.gov/public/attachments/DA-26-1365A1.txt">txt</a>
+            </div></div>
+          </article>
+        </div></div>
+      </div></div>
+    </div>
+    <div class="col-md-4"><div class="box-shadow"><ul>
+      <li><div class="edoc__release-dt d-flex"><div class="field__item"><time datetime="2026-12-22T12:00:00Z">Dec 22, 2026</time></div></div></li>
+    </ul></div></div>
+  </div></div>
+</article>
+"""
+
+
+def test_parse_edoc_full_page_nested_grouped_article_and_rcd_links():
+    # Regression for Critical #1: nested <article> inside edoc__grouped-documents must NOT
+    # truncate the Document Dates sidebar or let related DA-26-1365 hijack DOC-428542.
+    rec = parse_edoc_full_page_html(SAMPLE_GROUPED_NEWS_RELEASE_428542_HTML, guid="428542")
+    assert rec is not None
+    assert rec["doc_number"] == "DOC-428542"
+    assert rec["document_key"] == "edocs:428542"
+    assert rec["doc_type_raw"] == "News Release"
+    assert rec["fcc_doc_type"] == "Admin Notice"
+    assert rec["released_date"] == "2026-12-22"
+    assert rec["bureaus"] == ["OET", "OMR"]
+    assert rec["pdf_url"] == "https://docs.fcc.gov/public/attachments/DOC-428542A1.pdf"
+    assert rec["txt_url"] == "https://docs.fcc.gov/public/attachments/DOC-428542A1.txt"
+
+    # Regression for edoc__fcc-record-citation vs edoc__fcc-record-link & _Rcd.pdf
+    rcd_html = """
+    <article class="node edoc edoc--full">
+      <ul>
+        <li><div class="edoc__full-title"><div class="field__item">Auction 903 Tutorial</div></div></li>
+        <li><div class="edoc__doctype"><div class="field__item">Public Notice</div></div></li>
+        <li><div class="edoc__field-bureau-office-category"><div class="field__item">Auctions</div></div></li>
+        <li><div class="edoc__id"><div class="field__item">DA-18-253</div></div></li>
+        <li><div class="edoc__fcc-record-citation"><div class="field__item">33 FCC Rcd 2270 (3)</div></div></li>
+        <li><div class="edoc__fcc-record-link"><div class="field__item"><a href="https://docs.fcc.gov/public/attachments/DA-18-253A1_Rcd.pdf">DA-18-253A1_Rcd.pdf</a></div></div></li>
+        <li><div class="edoc__release-dt"><div class="field__item"><time datetime="2018-03-15T12:00:00Z">Mar 15, 2018</time></div></div></li>
+      </ul>
+      <div class="edoc__attachment">
+        <a href="https://docs.fcc.gov/public/attachments/DA-18-253A1.pdf">pdf</a>
+        <a href="https://docs.fcc.gov/public/attachments/DA-18-253A1.txt">txt</a>
+      </div>
+    </article>
+    """
+    rcd_rec = parse_edoc_full_page_html(rcd_html, guid="349722")
+    assert rcd_rec is not None
+    assert rcd_rec["citation"] == "33 FCC Rcd 2270 (3)"
+    assert rcd_rec["pdf_url"] == "https://docs.fcc.gov/public/attachments/DA-18-253A1.pdf"
+
+
+def test_bureau_mapping_canonical_cg_osec_and_strict_doc_number_and_sunshine_guard():
+    # High #5: canonical ECFS Bureau codes CG and OSEC
+    assert bureau_neo4j_spec("CGB") == ("CG", "Consumer and Governmental Affairs Bureau", "CGB")
+    assert bureau_neo4j_spec("CG") == ("CG", "Consumer and Governmental Affairs Bureau", "CGB")
+    assert bureau_neo4j_spec("OS") == ("OSEC", "Office of the Secretary", "OS")
+
+    # Medium #7: *_Rcd.pdf normalization + strict DA/FCC/DOC regex
+    assert normalize_doc_number("DA-18-253A1_Rcd.pdf") == "DA-18-253"
+    assert normalize_doc_number("https://docs.fcc.gov/public/attachments/DA-18-253A1_Rcd.pdf?v=1") == "DA-18-253"
+    assert normalize_doc_number("DA-12345") is None
+    assert normalize_doc_number("DOC-25-535") is None
+
+    # Medium #7: title Sunshine guard must NOT override substantive Orders/NPRMs
+    assert map_edocs_doc_type(
+        "Report and Order",
+        title="Report and Order Implementing Technological Advisory Committee Recommendations",
+    )[0] == "R&O"
+    assert map_edocs_doc_type(
+        "NPRM",
+        title="NPRM on Open Meeting Procedural Rules",
+    )[0] == "NPRM"
+    assert map_edocs_doc_type(
+        "Public Notice",
+        title="Technological Advisory Committee Meeting Notice",
+    )[0] == "Sunshine"
+
+
+def test_daily_digest_last_bureau_section_reset_and_bare_adopted():
+    html = """
+    <head><table><tr><td><strong>Daily Digest</strong></td><td><strong>June 24, 2025</strong></td></tr></table></head>
+    <center><b>THE FOLLOWING ITEMS ARE DATED AND RELEASED TODAY:</b></center>
+    <center><b> STATEMENT </b></center>
+    <p>TEST STATEMENT. by Statement. OMR. <a href="https://docs.fcc.gov/public/attachments/DOC-999001A1.txt">t</a></p>
+    <center><b>ADDENDA: THE FOLLOWING ITEMS, RELEASED JUNE 23, 2025, DID NOT APPEAR IN DIGEST NO. 117:</b></center>
+    <p>MATTER OF ACME. FCC. Adopted: 2025-06-23. (DA No. 25-900). WTB. <a href="https://docs.fcc.gov/public/attachments/DA-25-900A1.txt">t</a></p>
+    """
+    recs = {r["doc_number"]: r for r in parse_daily_digest_html(html)}
+    da = recs["DA-25-900"]
+    # Section reset on ADDENDA -> NOT inherited as STATEMENT
+    assert da["section"] == ""
+    assert da["doc_type_raw"] == "Order"
+    assert da["fcc_doc_type"] == "R&O"
+    # Last bureau token (. WTB.) wins over earlier . FCC.
+    assert da["bureaus"] == ["WTB"]
+    # Bare Adopted: YYYY-MM-DD. extracted cleanly
+    assert da["adopted_date"] == "2025-06-23"
+    assert "Adopted:" not in da["title"]
+
+
+def test_fetch_with_headers_guards_curl_rc_degrade_and_epoch_reset(monkeypatch):
+    sleeps: list[float] = []
+    monkeypatch.setattr(fetch_mod, "_pace", lambda: None)
+    monkeypatch.setattr(fetch_mod.time, "sleep", lambda s: sleeps.append(s))
+
+    # 1. Truncated curl transfer (rc=18 even with 200 status) must NOT return partial bytes
+    class TruncProc:
+        returncode = 18
+        stdout = b"partial body\n200"
+        stderr = b"HTTP/2 200\r\n"
+
+    monkeypatch.setattr(fetch_mod.subprocess, "run", lambda *a, **kw: TruncProc())
+    with pytest.raises(FetchError, match="exit code 18"):
+        fetch_mod.fetch_with_headers("https://docs.fcc.gov/public/attachments/DA-25-535A1.txt", retries=2, backoff=0.01)
+
+    # 2. Normal document mentioning "Failed to get filing" does NOT trigger ECFS degrade retry
+    class DocProc:
+        returncode = 0
+        stdout = b"Notice discussing ECFS 'Failed to get filing' behavior.\n200"
+        stderr = b"HTTP/2 200\r\n"
+
+    monkeypatch.setattr(fetch_mod.subprocess, "run", lambda *a, **kw: DocProc())
+    body, _ = fetch_mod.fetch_with_headers("https://docs.fcc.gov/public/attachments/DOC-1A1.txt", retries=2)
+    assert "Failed to get filing" in body
+
+    # 3. Epoch x-ratelimit-reset computes delta from time.time()
+    sleeps.clear()
+    monkeypatch.setattr(fetch_mod.time, "time", lambda: 1_800_000_000.0)
+    fetch_mod._honor_ratelimit({"x-ratelimit-remaining": "1", "x-ratelimit-reset": "1800000007"})
+    assert sleeps and abs(sleeps[0] - 7.0) < 0.01
+
+
+def test_fetch_edocs_cache_guards_rss_priority_and_hard_error_exit_code(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(fetch_edocs.config, "RAW_ROOT", tmp_path)
+
+    # 1. HTML error shell >512 bytes rejected unconditionally for .txt
+    big_html = b"<!DOCTYPE html>\n<html><head>" + (b"<!-- pad -->" * 80) + b"<title>Page Not Found</title></head></html>"
+    assert fetch_edocs._validate_attachment_bytes("DOC-1A1.txt", big_html) is False
+
+    # 2. Soft-200 invalid doc-page and 0-result search page are NOT cached
+    fetcher = fetch_edocs.EdocsFetcher(raw_root=tmp_path / "edocs", retries=1)
+    with patch.object(fetch_edocs, "fetch_with_headers", return_value=(b"<html><body>Maintenance</body></html>", {})):
+        assert fetcher.fetch_doc_page("428599") is None
+        assert not (tmp_path / "edocs" / "doc-pages" / "428599.html").exists()
+        assert fetcher.fetch_file_number("0011022019") == []
+        assert not (tmp_path / "edocs" / "file-search" / "0011022019.html").exists()
+
+    # 3. RSS title/synopsis split: synopsis stays out of raw_title so Lumen Technologies dedups cleanly
+    lumen_rss = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><item>
+      <title>In the Matter of Lumen Technologies, Inc.</title>
+      <description>FCC imposes a penalty of $867,000 against Lumen Technologies, Inc.</description>
+      <link>https://www.fcc.gov/edoc/428593</link>
+      <guid isPermaLink="false">428593</guid>
+    </item></channel></rss>"""
+    parsed_lumen = parse_rss_xml(lumen_rss, bureau_hint="EB")
+    assert parsed_lumen[0]["title"] == "In the Matter of Lumen Technologies, Inc."
+    assert parsed_lumen[0]["synopsis"] == "FCC imposes a penalty of $867,000 against Lumen Technologies, Inc."
+
+    # 4. Core hard error returns exit code 1 even when cached digests exist on disk
+    dd_dir = tmp_path / "edocs" / "daily-digest"
+    dd_dir.mkdir(parents=True, exist_ok=True)
+    (dd_dir / "2025-06-23.html").write_text(SAMPLE_DAILY_DIGEST_HTML, encoding="utf-8")
+    with patch.object(
+        fetch_edocs,
+        "fetch_with_headers",
+        side_effect=FetchError("HTTP 404", status=404, url="https://www.fcc.gov/edocs/daily-digest/2025/06/24"),
+    ):
+        rc = fetch_edocs.main(["--digest-date", "2025-06-23", "--digest-date", "2025-06-24"])
+    assert rc == 1
+
+
+def test_load_edocs_two_pass_workspace_dedup_date_precedence_and_no_bands_guard():
+    # Critical #2: explicit doc_number node MUST win over fcc:<doc> WORKSPACE_DOC node regardless of order
+    fake_existing = [
+        {"k": "fcc:FCC-14-50", "dn": None},
+        {"k": "edocs:327379", "dn": "FCC-14-50"},
+    ]
+    with patch.object(load_edocs, "run", return_value=fake_existing):
+        by_dn, by_k = load_edocs._fetch_existing_doc_map()
+    assert by_dn["FCC-14-50"] == "edocs:327379"
+    assert "fcc:FCC-14-50" in by_k
+
+    # High #3: authoritative edocs_search released_date overrides daily_digest fallback
+    base = {
+        "source_kind": "daily_digest", "title": "TEST", "doc_type_raw": "Order",
+        "released_date": "2025-06-23", "digest_date": "2025-06-23", "bureaus": ["WTB"],
+        "dockets": [], "file_numbers": [],
+    }
+    incoming = {
+        "source_kind": "edocs_search", "title": "Test Title", "doc_type_raw": "MO&O",
+        "released_date": "2025-06-20", "adopted_date": "2025-06-20", "bureaus": ["WTB"],
+        "dockets": [], "file_numbers": ["0011022019"],
+    }
+    merged = load_edocs._merge_record(base, incoming)
+    assert merged["released_date"] == "2025-06-20"
+    assert merged["digest_date"] == "2025-06-23"
+
+    # High #4: --no-bands (match_bands=False) must NOT delete existing TOUCHES_BAND edges
+    cyphers: list[str] = []
+
+    class FakeTx:
+        def run(self, cypher, **params):
+            cyphers.append(cypher)
+            return MagicMock()
+
+    class FakeSession:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute_write(self, fn): return fn(FakeTx())
+
+    fake_driver = MagicMock()
+    fake_driver.session.return_value = FakeSession()
+    sample_rec = {
+        "document_key": "fcc:DA-25-535", "doc_number": "DA-25-535", "edocs_id": None,
+        "title": "Test", "synopsis": None, "doc_type_raw": "MO&O",
+        "fcc_doc_type": "MO&O / Recon", "fcc_doc_type_id": "fcc-moo-recon",
+        "fcc_doc_type_rule": "edocs-moo-recon", "adopted_date": "2025-06-20",
+        "released_date": "2025-06-20", "digest_date": "2025-06-23", "bureaus": ["WTB"],
+        "dockets": [], "file_numbers": ["0011022019"], "report_number": None,
+        "citation": None, "url": None, "pdf_url": None, "txt_url": None,
+        "local_txt_path": None, "local_pdf_path": None, "attachment_sha256": None,
+        "band_matches": [],
+    }
+    with patch.object(load_edocs, "driver", return_value=fake_driver), \
+         patch.object(load_edocs, "_fetch_existing_doc_map", return_value=({}, {})):
+        load_edocs.load_edocs_records([sample_rec], match_bands=False)
+    assert all("TOUCHES_BAND" not in c for c in cyphers)
+
+    # High #4: load_agency_signals.clear_heuristic_signals() scopes to doc_source='fr' and non-edocs_*
+    sig_cyphers: list[str] = []
+
+    class SigTx:
+        def run(self, cypher, **params):
+            sig_cyphers.append(cypher)
+            m = MagicMock()
+            m.single.return_value = {"c": 0}
+            return m
+
+    class SigSession:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute_write(self, fn): return fn(SigTx())
+
+    sig_driver = MagicMock()
+    sig_driver.session.return_value = SigSession()
+    with patch.object(load_agency_signals, "driver", return_value=sig_driver):
+        load_agency_signals.clear_heuristic_signals()
+    assert any("doc_source:'fr'" in c and "STARTS WITH 'edocs_'" in c for c in sig_cyphers)
+
+
+def test_load_truth_spine_coexists_with_edocs_without_duplicates_or_clobber():
+    # Critical #2: weekly load_staff_docs() must target existing fcc:DA-26-1365 instead of
+    # spawning a duplicate edocs:428510, and preserve edocs_enriched fields.
+    captured: list[tuple[str, dict]] = []
+
+    class FakeTx:
+        def run(self, cypher, **params):
+            captured.append((cypher, params))
+            return MagicMock()
+
+    class FakeSession:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute_write(self, fn): return fn(FakeTx())
+
+    fake_driver = MagicMock()
+    fake_driver.session.return_value = FakeSession()
+    staff_rows = [{
+        "key": "edocs:428510",
+        "edocs_id": "428510",
+        "title": "DA-26-1365A1.pdf",
+        "date": "2026-12-22T17:00:00.000Z",
+        "doc_number": "DA-26-1365",
+        "type": "PUB NOTICE",
+        "dockets": ["26-999"],
+    }]
+    existing_docs = [{"k": "fcc:DA-26-1365", "dn": "DA-26-1365"}]
+
+    with patch.object(load_truth_spine, "collect_staff_doc_rows", return_value=staff_rows), \
+         patch.object(load_truth_spine, "run", return_value=existing_docs), \
+         patch.object(load_truth_spine, "driver", return_value=fake_driver):
+        load_truth_spine.load_staff_docs()
+
+    assert len(captured) == 1
+    cypher, params = captured[0]
+    assert params["rows"][0]["target_key"] == "fcc:DA-26-1365"
+    assert "coalesce(d.edocs_enriched, false)" in cypher
+
+
+def test_research_api_unpadded_file_number_and_single_doc_query_guards():
+    calls: list[tuple[str, dict]] = []
+
+    def fake_q(cypher, **params):
+        calls.append((cypher, params))
+        return []
+
+    with patch.object(research_api, "q", side_effect=fake_q):
+        out = research_api.search_edocs_documents(file_number="11022019")
+        assert out["filters"]["file_number"] == "0011022019"
+        assert calls[-1][1]["file_number"] == "0011022019"
+
+        with pytest.raises(HTTPException) as exc:
+            research_api.get_edocs_document("DA-16-686")
+        assert exc.value.status_code == 404
+        single_cypher = calls[-1][0]
+        assert "d.doc_source = 'edocs' OR d.edocs_enriched = true" in single_cypher
+        assert "toUpper(trim(coalesce(d.doc_number, ''))) = $doc_number" in single_cypher
+        assert "ORDER BY" in single_cypher
+

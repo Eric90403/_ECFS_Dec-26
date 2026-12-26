@@ -263,16 +263,23 @@ def extract_philosophy_signals(text: str, source_tag: str = "title") -> list[dic
 
 
 def clear_heuristic_signals() -> tuple[int, int]:
-    """Delete stale heuristic TOUCHES_BAND / SIGNALS_PHILOSOPHY edges before clean recompute."""
+    """Delete stale FR heuristic TOUCHES_BAND / SIGNALS_PHILOSOPHY edges before clean recompute.
+
+    Scoped strictly to `doc_source='fr'` (and non-`edocs_*` methods) so `load_edocs.py`
+    EDOCS `TOUCHES_BAND` edges are never wiped when FR agency signals refresh.
+    """
     with driver().session() as s:
         r1 = s.execute_write(
             lambda tx: tx.run(
-                "MATCH ()-[r:TOUCHES_BAND {review_status:'heuristic'}]->() DELETE r RETURN count(r) AS c"
+                "MATCH (d:Document {doc_source:'fr'})-[r:TOUCHES_BAND {review_status:'heuristic'}]->() "
+                "WHERE NOT coalesce(r.method, '') STARTS WITH 'edocs_' "
+                "DELETE r RETURN count(r) AS c"
             ).single()
         )
         r2 = s.execute_write(
             lambda tx: tx.run(
-                "MATCH ()-[r:SIGNALS_PHILOSOPHY {review_status:'heuristic'}]->() DELETE r RETURN count(r) AS c"
+                "MATCH (d:Document {doc_source:'fr'})-[r:SIGNALS_PHILOSOPHY {review_status:'heuristic'}]->() "
+                "DELETE r RETURN count(r) AS c"
             ).single()
         )
     return (r1 or {}).get("c", 0), (r2 or {}).get("c", 0)

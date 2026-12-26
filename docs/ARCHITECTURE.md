@@ -237,8 +237,8 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
   guardrails, lossless ER merge, multi-attachment salvage, composite anchor
   discovery, stratified pilot sampling, map-reduce issue extraction, LLM startup
   ramp & truncation guards, and pipeline orchestrator). Fast (~5s).
-- `venv/bin/python -m pytest tests/test_service.py tests/test_mcp_service.py -q` — 10 live Research API
-  smoke tests against `:8005` + 2 live Streamable HTTP MCP smoke tests against `:8006`.
+- `venv/bin/python -m pytest tests/test_service.py tests/test_mcp_service.py -q` — 11 live Research API
+  smoke tests against `:8005` + 2 live Streamable HTTP MCP smoke tests against `:8006` (13 total).
 - `venv/bin/python tools/validate_graph.py` — 24 graph invariants (W1–W3,
   schema, raw-subset reconciliation, hash determinism, W9–W11 v2 provenance,
   W12 empty/junk filer+lawfirm hygiene, W13 zero express filings, W14–W16
