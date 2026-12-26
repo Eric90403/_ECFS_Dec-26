@@ -57,7 +57,7 @@ SERVER_INSTRUCTIONS = (
     "or canonical EDOCS doc_number (DA-YY-NNN / FCC-YY-NN / DOC-NNNNNN) with ULS file_number(s) when docket-less.\n"
     "3. Every quoted claim MUST cite doc_id, page, and chunk_id (or doc_number + attachment_sha256 for EDOCS excerpts).\n"
     "4. Standard party filings only (express mass comments are excluded from the warehouse).\n"
-    "5. V2 extracted Issues/Positions/Arguments/Recommendations currently cover 9 enriched dockets "
+    "5. V2 extracted Issues/Positions/Arguments/Recommendations currently cover 13 enriched dockets "
     "(read ecfs://dockets for exact docket & Qdrant collection IDs; read ecfs://taxonomy/spectrum "
     "and ecfs://taxonomy/topics for certified band_id / topic_id values; read ecfs://contract for full rules).\n"
     "6. Never fabricate IDs, quotes, or citations — if the warehouse has no record, state that explicitly."

@@ -69,7 +69,7 @@ remains available as an immediate fallback if MCP registration stays unavailable
 
 ## 3. Data coverage & known caveats
 
-- **Curated Topic crosswalk (D86):** certified `policy_topics` vocabulary (4 topics under `video-market-structure`) and curated `MAPS_TO_TOPIC` edges (`match`, `primary`, `confidence`, `rationale`, `method='curated'`, `review_status='certified'`, reviewer/date/version) cover a priority-docket pilot (5 issues: `25-331:I07`, `25-168:I14`, `25-322:I02/I04/I11`); 450 of 455 pooled Issues remain explicitly unmapped. Use `GET /topic/{topic_id}/positions`; local `Issue` nodes remain docket-scoped evidence anchors and are never merged/deleted.
+- **Curated Topic crosswalk (D86):** certified `policy_topics` vocabulary (4 topics: `video-market-structure` and 3 child topics) and curated `MAPS_TO_TOPIC` edges (`match`, `primary`, `confidence`, `rationale`, `method='curated'`, `review_status='certified'`, reviewer/date/version) cover a priority-docket pilot (5 issues: `25-331:I07`, `25-168:I14`, `25-322:I02/I04/I11`); 450 of 455 pooled Issues remain explicitly unmapped. Use `GET /topic/{topic_id}/positions`; local `Issue` nodes remain docket-scoped evidence anchors and are never merged/deleted.
 - **V2 enrichment live for 13 dockets (100% Mistral 5 Nano, verified 2026-12-25):** `16-142`, `17-200`, `22-459`, `24-99`, `24-240`, `25-110`, `25-168`, `25-240`, `25-306`, `25-322`, `25-331`, `26-54`, `26-263` — **455** Issues, **17,446** Positions, **37,458** verbatim-quoted Arguments, **11,338** canonical Recommendations (`dockets.yaml` mirrors the enriched set, pinned by `W20`; see `docs/DATA_MODEL.md` for live counts):
   - `16-142` (*NextGen TV / ATSC 3.0*): 42 Issues · 4,822 Positions · 9,632 Arguments · 3,129 Recs (`fcc_16_142_trx`: 265,655 pts)
   - `25-110` (*PNT*): 38 Issues · 3,394 Positions · 6,525 Arguments · 1,804 Recs (`fcc_25_110_trx`: 7,875 pts)
@@ -105,11 +105,11 @@ remains available as an immediate fallback if MCP registration stays unavailable
   `LicensingPhilosophy` nodes are live and pinned by `W14–W16`. Level-3 inline
   children include 470–608 MHz `T-Band`/`512–608` TV sub-bands and Docket
   26-54 SDARS/WCS blocks (`band-sdars-2320-2345`, WCS A/B/C/D blocks).
-- **Temporal corporate lineage & FCC agency signals (P3.B / D76):** `11`
+- **Temporal corporate lineage & FCC agency signals (P3.B / D76, D91):** `11`
   certified `SUCCEEDED_BY` M&A edges (`Sprint→T-Mobile`, `Tribune→Nexstar`,
-  `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,318` `TOUCHES_BAND` and
-  `733` `SIGNALS_PHILOSOPHY` edges carrying verbatim `evidence_span` and
-  explicit `review_status` (`certified` vs. `heuristic`).
+  `Belo→Gannett→TEGNA`, `DISH→EchoStar`, etc.) plus `1,325` `TOUCHES_BAND`
+  (`1,318` FR/FAHF + `6` EDOCS + `1` EDOCS-enriched ECFS) and `733` `SIGNALS_PHILOSOPHY`
+  edges carrying verbatim `evidence_span` and explicit `review_status` (`certified` vs. `heuristic`).
 - **Filing spectrum mention evidence (D88/D89):** `64,240`
   `(:Filing)-[:MENTIONS_SPECTRUM_TERM]->(:SpectrumBand)` edges over 2,249
   filings across 12 processed dockets (deterministic certified matcher over

@@ -138,7 +138,7 @@ point to its decision number.
 | `ecfs-research.service` | service | always | read-only Research API :8005 (18 research routes + `/health`) |
 | `ecfs-mcp.service` | service | always | read-only Streamable HTTP MCP sidecar :8006 (`load/mcp_server.py`, D90/D91) |
 | `ecfs-etl-daily.timer` → `.service` | oneshot | 05:30 | filings walk (resumable), FR sync, load_filings, EDOCS RSS/Daily Digest sync & load (D91), validation suite (campaign step disabled, D38) |
-| `ecfs-radar-daily.timer` → `.service` | oneshot | 06:30 | daily regulatory-radar digest (`tools/radar_daily.sh`, Priority Docket Watch `26-263` + `25-168`, D81) |
+| `ecfs-radar-daily.timer` → `.service` | oneshot | 06:30 | daily regulatory-radar digest (`tools/radar_daily.sh`, Priority Docket Watch `26-263` + `25-168` [D81] & Docket-Less EDOCS Bureau Actions Section 6 [D91]) |
 | `ecfs-etl-weekly.timer` → `.service` | oneshot | Mon 04:30 | proceedings refresh, eCFR section sync, truth-spine reload |
 | `ecfs-backup.timer` → `.service` | oneshot | 03:30 | stop neo4j → `neo4j-admin dump` → start; keep 14 |
 
@@ -185,7 +185,7 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
   default onboarding exits `10` (`EXIT_WAITING_GATE`) at `issue_spine`
   (required) and `pilot_eval` (skippable via `--skip-pilot`). Passing `--auto`
   auto-approves `issue_spine` and skips `pilot_extract` to run Stages 0–8 in a
-  single zero-pause invocation (while keeping all quality, backup, `23/23`
+  single zero-pause invocation (while keeping all quality, backup, `24/24`
   graph-invariant, and `:8005` checks active, passing `--pending-v2-enriched`
   during W20 validation, restoring curated `MAPS_TO_TOPIC` edges via
   `load/load_topics.py` after `--replace-docket`, and marking `v2_enriched: true`
@@ -228,15 +228,16 @@ docket through 9 resumable stages (`preflight` → `v1_ingest` → `entity_hygie
   `Qwen2Model` attention (patched 2026-12-14; `docs/embedding.md` §3B). All
   `*_trx` collections are built in that bidirectional vector space.
 
-## Test + validation gates (D48, D53, D73–D90)
+## Test + validation gates (D48, D53, D73–D91)
 
 - `venv/bin/python -m pytest -q --ignore=tests/test_loaders.py --ignore=tests/test_service.py --ignore=tests/test_mcp_service.py` —
-  343 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
-  `is_commission_document`, `identity_key`, Research API Cypher/GDS contracts,
+  362 offline unit/regression tests (normalization v2 + `is_junk_lawfirm` +
+  `is_commission_document`, `identity_key`, EDOCS RSS/Daily Digest/search/full-page
+  parsing, dedupe & path-guarded excerpting, Research API Cypher/GDS contracts,
   MCP sidecar auth/rate-limit/truncation/CLI tests, OBQC validator, taxonomy & § 2.106 parsers, Brave/Wikipedia/Firecrawl
   guardrails, lossless ER merge, multi-attachment salvage, composite anchor
   discovery, stratified pilot sampling, map-reduce issue extraction, LLM startup
-  ramp & truncation guards, and pipeline orchestrator). Fast (~5s).
+  ramp & truncation guards, and pipeline orchestrator). Fast (~4s).
 - `venv/bin/python -m pytest tests/test_service.py tests/test_mcp_service.py -q` — 11 live Research API
   smoke tests against `:8005` + 2 live Streamable HTTP MCP smoke tests against `:8006` (13 total).
 - `venv/bin/python tools/validate_graph.py` — 24 graph invariants (W1–W3,

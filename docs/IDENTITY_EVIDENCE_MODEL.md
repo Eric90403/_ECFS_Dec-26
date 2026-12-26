@@ -267,6 +267,8 @@ that **every** raw string round-trips to its own row (no string is ever lost by 
 
 ## 8. Open questions for Eric
 
+*(Historical — all 4 resolved in `D71`–`D78`: v1 `:Filer` with `kind='law_firm'` is the single canonical identity space, v3 is privately archived, and Brave Search + Wikipedia API replaced bulk Firecrawl scraping. Preserved below for design provenance.)*
+
 1. **Docket gate for Organizations** — do we require `25-110 ∈ proceedings` for every type
    (dropping 45 of the 54 orgs from `verified`), or do we keep a separate
    `ecfs_filer_other_docket` rung and report both? The second is more informative; the first is

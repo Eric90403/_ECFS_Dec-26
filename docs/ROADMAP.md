@@ -129,9 +129,25 @@ See `docs/NORTH_STAR.md` for full rationale and competency questions.
      `POST /search/graphrag` (one-step Qdrant semantic search + BGE rerank +
      Neo4j canonical Filer/Proceeding/Band/Position hydration) to `:8005`.
    - Built `tools/radar_digest.py` (`P3.2`) generating deterministic Markdown
-     and JSON regulatory-radar digests (focus/NTIA band policy drift, new
-     standard filings, multi-filing stance shifts, coalition activity, `:8005`
-     health, and `validate_graph.py` status).
+     and JSON regulatory-radar digests (focus/NTIA band policy drift, priority
+     docket watch, new standard filings, multi-filing stance shifts, coalition
+     activity, docket-less EDOCS Bureau actions, `:8005` health, and
+     `validate_graph.py` status).
+5. **P3.3 — Docket-Less FCC Bureau/EDOCS Ingestion & `:8006` MCP Sidecar: DONE (D90, D91 / PR #9–#10, #17)**
+   - Shipped read-only Streamable HTTP MCP sidecar (`load/mcp_server.py`,
+     `ecfs-mcp.service` on `:8006`) exposing 19 read-only tools + 4 discovery
+     resources with hashed per-user Bearer auth, rate limits, heavy semaphore,
+     proportional truncation, and JSONL audit logging (`docs/MCP_SERVER.md`).
+   - Closed the docket-less Bureau blind spot (Issue #16, `9f32e43`): added
+     `lib/edocs.py`, rate-limit/curl-rc-guarded `lib/fetch.py:fetch_with_headers()`,
+     append-only `fetch/fetch_edocs.py` (`api2.fcc.gov` Bureau RSS + Daily Digest
+     with 3-business-day Addenda lookback + ULS `fileNumber` / `doc-number` lookup
+     under `/mnt/data/_ECFS_/raw/edocs/`), offline-replayable `load/load_edocs.py`
+     (`(:Document)-[:ISSUED_BY]->(:Bureau)`, non-destructive dedup coexisting with
+     `load_truth_spine.py` and `load_agency_signals.py`), read-only
+     `:8005/documents/edocs{,/{doc_number}}` + MCP tools (`search_edocs_documents`,
+     `get_edocs_document`), `etl_daily.sh` + `radar_digest.py` Section 6, and Gate
+     **`W23`** (`24/24` invariants green; `1,325` total `TOUCHES_BAND`).
 
 ## P4 — Surgical Revival of v3 Deep Document Graph (Later)
 
